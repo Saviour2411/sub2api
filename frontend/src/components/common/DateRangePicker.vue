@@ -1,5 +1,5 @@
 <template>
-  <div class="relative" ref="containerRef">
+  <div class="relative min-w-0 max-w-full" ref="containerRef">
     <button
       type="button"
       @click="toggle"
@@ -46,36 +46,42 @@
           <div class="date-picker-divider"></div>
 
           <!-- 自定义日期范围 -->
-          <div class="date-picker-custom">
+          <div class="date-picker-custom" :class="{ 'date-picker-custom-time': withTime }">
             <div class="date-picker-field">
-              <label class="date-picker-label">{{ t('dates.startDate') }}</label>
+              <label :for="`${instanceId}-start`" class="date-picker-label">{{ t(withTime ? 'dates.startDateTime' : 'dates.startDate') }}</label>
               <input
-                type="date"
+                :id="`${instanceId}-start`"
+                :type="withTime ? 'datetime-local' : 'date'"
+                :step="withTime ? 1 : undefined"
                 v-model="localStartDate"
-                :max="localEndDate || tomorrow()"
+                :max="localEndDate || maximumDate()"
                 class="date-picker-input"
                 @change="onDateChange"
               />
             </div>
-            <div class="date-picker-separator">
+            <div v-if="!withTime" class="date-picker-separator">
               <Icon name="arrowRight" size="sm" class="text-gray-400" />
             </div>
             <div class="date-picker-field">
-              <label class="date-picker-label">{{ t('dates.endDate') }}</label>
+              <label :for="`${instanceId}-end`" class="date-picker-label">{{ t(withTime ? 'dates.endDateTimeExclusive' : 'dates.endDate') }}</label>
               <input
-                type="date"
+                :id="`${instanceId}-end`"
+                :type="withTime ? 'datetime-local' : 'date'"
+                :step="withTime ? 1 : undefined"
                 v-model="localEndDate"
                 :min="localStartDate"
-                :max="tomorrow()"
+                :max="maximumDate()"
                 class="date-picker-input"
                 @change="onDateChange"
               />
             </div>
           </div>
 
+          <p v-if="!rangeValid" class="px-3 pb-2 text-xs text-rose-600" role="alert">{{ t('dates.invalidRange') }}</p>
+
           <!-- 应用按钮 -->
           <div class="date-picker-actions">
-            <button @click="apply" class="date-picker-apply">
+            <button @click="apply" :disabled="!rangeValid" class="date-picker-apply">
               {{ t('dates.apply') }}
             </button>
           </div>
@@ -89,6 +95,7 @@
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
+import { formatLocalDateTime, getLast24HoursRange, parseRangeBoundary, toDateTimeInput } from '@/utils/dateTimeRange'
 
 interface DatePreset {
   labelKey: string
@@ -99,6 +106,7 @@ interface DatePreset {
 interface Props {
   startDate: string
   endDate: string
+  withTime?: boolean
 }
 
 interface Emits {
@@ -107,7 +115,7 @@ interface Emits {
   (e: 'change', range: { startDate: string; endDate: string; preset: string | null }): void
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), { withTime: false })
 const emit = defineEmits<Emits>()
 
 const { t, locale } = useI18n()
@@ -115,13 +123,15 @@ const { t, locale } = useI18n()
 const instanceId = `date-picker-${Math.random().toString(36).substring(2, 9)}`
 const dropdownViewportPadding = 12
 const dropdownPreferredWidth = 320
+const inputValue = (value: string, end = false) => props.withTime ? toDateTimeInput(value, end) : value
 
 const isOpen = ref(false)
 const containerRef = ref<HTMLElement | null>(null)
 const dropdownRef = ref<HTMLElement | null>(null)
-const localStartDate = ref(props.startDate)
-const localEndDate = ref(props.endDate)
+const localStartDate = ref(inputValue(props.startDate))
+const localEndDate = ref(inputValue(props.endDate, true))
 const activePreset = ref<string | null>('last24Hours')
+let appliedPreset: { start: string; end: string; value: string | null } | null = null
 const triggerRect = ref<DOMRect | null>(null)
 const dropdownPosition = ref<'bottom' | 'top'>('bottom')
 
@@ -159,6 +169,14 @@ const tomorrow = () => {
   d.setDate(d.getDate() + 1)
   return formatDateToString(d)
 }
+
+const maximumDate = () => props.withTime ? `${tomorrow()}T23:59:59` : tomorrow()
+const rangeValid = computed(() => {
+  const start = parseRangeBoundary(localStartDate.value)
+  const end = parseRangeBoundary(localEndDate.value, !props.withTime)
+  const maximum = parseRangeBoundary(maximumDate(), !props.withTime)
+  return !!start && !!end && !!maximum && end > start && end <= maximum
+})
 
 // 按本地时区格式化为 YYYY-MM-DD。
 const formatDateToString = (date: Date): string => {
@@ -253,6 +271,13 @@ const presets: DatePreset[] = [
   }
 ]
 
+const getPresetRange = (preset: DatePreset) => {
+  if (!props.withTime) return preset.getRange()
+  if (preset.value === 'last24Hours') return getLast24HoursRange()
+  const range = preset.getRange()
+  return { start: toDateTimeInput(range.start), end: toDateTimeInput(range.end, true) }
+}
+
 const displayValue = computed(() => {
   if (activePreset.value) {
     const preset = presets.find((p) => p.value === activePreset.value)
@@ -270,6 +295,10 @@ const displayValue = computed(() => {
 })
 
 const formatDate = (dateStr: string): string => {
+  if (props.withTime) {
+    const date = parseRangeBoundary(dateStr)
+    return date ? formatLocalDateTime(date).replace('T', ' ') : dateStr
+  }
   const date = new Date(dateStr + 'T00:00:00')
   const dateLocale = locale.value === 'zh' ? 'zh-CN' : 'en-US'
   return date.toLocaleDateString(dateLocale, { month: 'short', day: 'numeric' })
@@ -280,7 +309,7 @@ const isPresetActive = (preset: DatePreset): boolean => {
 }
 
 const selectPreset = (preset: DatePreset) => {
-  const range = preset.getRange()
+  const range = getPresetRange(preset)
   localStartDate.value = range.start
   localEndDate.value = range.end
   activePreset.value = preset.value
@@ -289,8 +318,12 @@ const selectPreset = (preset: DatePreset) => {
 const onDateChange = () => {
   // 同步判断当前日期是否命中预设范围。
   activePreset.value = null
+  if (appliedPreset?.start === localStartDate.value && appliedPreset?.end === localEndDate.value) {
+    activePreset.value = appliedPreset.value
+    return
+  }
   for (const preset of presets) {
-    const range = preset.getRange()
+    const range = getPresetRange(preset)
     if (range.start === localStartDate.value && range.end === localEndDate.value) {
       activePreset.value = preset.value
       break
@@ -329,6 +362,10 @@ const calculateDropdownPosition = () => {
 }
 
 const apply = () => {
+  if (!rangeValid.value) return
+  localStartDate.value = inputValue(localStartDate.value)
+  localEndDate.value = inputValue(localEndDate.value, true)
+  appliedPreset = { start: localStartDate.value, end: localEndDate.value, value: activePreset.value }
   emit('update:startDate', localStartDate.value)
   emit('update:endDate', localEndDate.value)
   emit('change', {
@@ -355,11 +392,11 @@ const handleEscape = (event: KeyboardEvent) => {
   }
 }
 
-// Restore the applied range after dismissal, including parent updates from Apply.
+// 关闭时恢复已应用的范围，同时等待父组件处理应用事件。
 watch(isOpen, (open) => {
   if (open) return
-  localStartDate.value = props.startDate
-  localEndDate.value = props.endDate
+  localStartDate.value = inputValue(props.startDate)
+  localEndDate.value = inputValue(props.endDate, true)
   onDateChange()
 }, { flush: 'post' })
 
@@ -367,7 +404,7 @@ watch(isOpen, (open) => {
 watch(
   () => props.startDate,
   (val) => {
-    localStartDate.value = val
+    localStartDate.value = inputValue(val)
     onDateChange()
   }
 )
@@ -375,7 +412,7 @@ watch(
 watch(
   () => props.endDate,
   (val) => {
-    localEndDate.value = val
+    localEndDate.value = inputValue(val, true)
     onDateChange()
   }
 )
@@ -396,6 +433,7 @@ onMounted(() => {
   document.addEventListener('keydown', handleEscape)
   // 初始化当前预设识别。
   onDateChange()
+  appliedPreset = { start: localStartDate.value, end: localEndDate.value, value: activePreset.value }
 })
 
 onUnmounted(() => {
@@ -408,7 +446,7 @@ onUnmounted(() => {
 
 <style scoped>
 .date-picker-trigger {
-  @apply flex items-center gap-2;
+  @apply flex max-w-full items-center gap-2;
   @apply rounded-lg px-3 py-2 text-sm;
   @apply bg-white dark:bg-dark-800;
   @apply border border-gray-200 dark:border-dark-600;
@@ -428,7 +466,7 @@ onUnmounted(() => {
 }
 
 .date-picker-value {
-  @apply font-medium;
+  @apply min-w-0 break-words text-left font-medium;
 }
 
 .date-picker-chevron {
@@ -467,8 +505,12 @@ onUnmounted(() => {
   @apply flex items-end gap-2 p-3;
 }
 
+.date-picker-custom-time {
+  @apply grid grid-cols-1 gap-3;
+}
+
 .date-picker-field {
-  @apply flex-1;
+  @apply min-w-0 flex-1;
 }
 
 .date-picker-label {
@@ -505,6 +547,7 @@ onUnmounted(() => {
   @apply bg-primary-600 text-white;
   @apply hover:bg-primary-700;
   @apply transition-colors duration-150;
+  @apply disabled:cursor-not-allowed disabled:opacity-50;
 }
 
 /* 下拉动画 */

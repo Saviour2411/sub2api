@@ -93,6 +93,11 @@ export interface AdminUsageQueryParams extends UsageQueryParams {
   status_code?: number | null
 }
 
+export interface AdminUsagePage extends PaginatedResponse<AdminUsageLog> {
+  total_exact: boolean
+  has_more: boolean
+}
+
 // ==================== API Functions ====================
 
 /**
@@ -103,11 +108,16 @@ export interface AdminUsageQueryParams extends UsageQueryParams {
 export async function list(
   params: AdminUsageQueryParams,
   options?: { signal?: AbortSignal }
-): Promise<PaginatedResponse<AdminUsageLog>> {
-  const { data } = await apiClient.get<PaginatedResponse<AdminUsageLog>>('/admin/usage', {
+): Promise<AdminUsagePage> {
+  const { data } = await apiClient.get<AdminUsagePage>('/admin/usage', {
     params,
     signal: options?.signal
   })
+  return data
+}
+
+export async function getCount(params: AdminUsageQueryParams, options?: { signal?: AbortSignal }): Promise<{ total: number }> {
+  const { data } = await apiClient.get<{ total: number }>('/admin/usage/count', { params, signal: options?.signal })
   return data
 }
 
@@ -217,6 +227,7 @@ export async function exportPage(
 
 export const adminUsageAPI = {
   list,
+  getCount,
   exportPage,
   getStats,
   searchUsers,

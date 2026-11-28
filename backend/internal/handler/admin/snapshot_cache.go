@@ -17,6 +17,9 @@ type snapshotCacheEntry struct {
 	ExpiresAt time.Time
 }
 
+// 秒级自定义范围会产生较多缓存键，限制常驻条目，避免过期键长期累积。
+const snapshotCacheMaxEntries = 256
+
 type snapshotCache struct {
 	mu    sync.RWMutex
 	ttl   time.Duration
@@ -73,6 +76,23 @@ func (c *snapshotCache) Set(key string, payload any) snapshotCacheEntry {
 		return entry
 	}
 	c.mu.Lock()
+	if len(c.items) >= snapshotCacheMaxEntries {
+		now := time.Now()
+		oldestKey := ""
+		var oldestExpiry time.Time
+		for existingKey, existing := range c.items {
+			if !existing.ExpiresAt.After(now) {
+				delete(c.items, existingKey)
+				continue
+			}
+			if oldestKey == "" || existing.ExpiresAt.Before(oldestExpiry) {
+				oldestKey, oldestExpiry = existingKey, existing.ExpiresAt
+			}
+		}
+		if _, exists := c.items[key]; !exists && len(c.items) >= snapshotCacheMaxEntries {
+			delete(c.items, oldestKey)
+		}
+	}
 	c.items[key] = entry
 	c.mu.Unlock()
 	return entry

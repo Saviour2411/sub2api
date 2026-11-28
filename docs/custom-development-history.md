@@ -207,7 +207,7 @@ CI 测试夹具修复：隔离 Nginx 初次 warmup 曾在 TLS 就绪前执行而
 - 本次同步范围：`a60a29549..b8dece9000`，62个上游提交（43个非合并、19个合并）；63项既有能力族编号全部保留，无跳过或延期提交；本地覆盖、实际验证和未覆盖范围见本轮同步记录
 - 历史识别统计（2026-09-02，`5097b3145..35c28e324`）：919 个差异文件，新增130491行、删除5976行、本地独有512个提交；此为历史快照，不代表本次同步后的统计
 - 2026-09-05 历史代码基线差异（`ab99d56e9..289a00a46`）：926个文件，新增130999行、删除6037行；本地独有517个提交（不含最后记录补记）
-- 当前共有 71 项能力，分布在 9 个功能域。2026-11-26 新增 `CUST-OBS-005` 渠道检测网页工作台；2026-11-24 新增 `CUST-GW-017`。2026-11-19恢复同一归档编号`CUST-OBS-004`并扩展并发诊断；2026-11-05新增`CUST-PROTO-009`；2026-11-01新增`CUST-BILL-008`；2026-09-20核对59项已有清单（含`CUST-GW-014`）并新增`CUST-OPS-006`，2026-09-21新增`CUST-OPS-007`，2026-09-22新增`CUST-GW-015`，2026-09-23新增`CUST-OPS-008`，2026-10-09新增`CUST-GW-016`，2026-10-15新增`CUST-OBS-003`，2026-10-18新增`CUST-UI-006`；全部编号保留，不复用或删除
+- 当前共有 72 项能力，分布在 9 个功能域。2026-11-28 新增 `CUST-UI-007` 使用记录秒级查询与按需计数跳页（本地实现，未部署）。2026-11-26 新增 `CUST-OBS-005` 渠道检测网页工作台；2026-11-24 新增 `CUST-GW-017`。2026-11-19恢复同一归档编号`CUST-OBS-004`并扩展并发诊断；2026-11-05新增`CUST-PROTO-009`；2026-11-01新增`CUST-BILL-008`；2026-09-20核对59项已有清单（含`CUST-GW-014`）并新增`CUST-OPS-006`，2026-09-21新增`CUST-OPS-007`，2026-09-22新增`CUST-GW-015`，2026-09-23新增`CUST-OPS-008`，2026-10-09新增`CUST-GW-016`，2026-10-15新增`CUST-OBS-003`，2026-10-18新增`CUST-UI-006`；全部编号保留，不复用或删除
 
 这组数字只用于确认分析边界，不能直接等同于功能数量。生成代码、测试、文案、上游提交的本地适配和同一能力的连续修复均会放大差异规模。
 
@@ -360,6 +360,7 @@ CI 测试夹具修复：隔离 Nginx 初次 warmup 曾在 TLS 就绪前执行而
 | `CUST-UI-004` | 表格和导航稳定性 | 保留账号列表禁用虚拟化、查询后滚动重置、分页大小持久化、侧边栏滚动位置，以及日期和列设置下拉浮层不被表格 sticky 表头覆盖；用量窗口统一展示，隐藏的缓存 tooltip 不再撑出横向滚动，账号到期时间按本地时区严格解析。 账号列表接入 lite DTO 和编辑时详情回取；本地禁用虚拟化、分页/滚动和列设置 Teleport 浮层保留。请求 ID/上游 ID 默认隐藏，测试卸载浮层实例避免跨用例串扰。 本次上游适配：账号操作菜单、用量密钥分页和清单编辑即时更新纳入，保留 DataTable 非虚拟化及本地浮层与列配置。 2026-09-15 上游适配：账号创建复用本地 upstreamModelSyncPreviewRequest；OpenCode adaptive 协议进入同一预览路径，模型白名单测试对齐本地接口并保留原断言。 2026-09-18 上游适配：API Key 批量编辑与本地列设置入口同时保留，不以新增批量弹窗替换列配置。 2026-09-24 上游适配：日期弹层保留 Teleport、固定定位及窄屏边界，同时接入关闭放弃草稿、应用后保留和跨午夜刷新。 2026-10-09 上游适配：接入选择器、弹窗及异步页面的过期响应隔离，保留用量表自定义列、导出进度和本地主题。 2026-10-11：账号筛选取消折叠，平台、状态、类型、Privacy 和分组默认展示；用量统计缓存明细及账号、分组、用户、余额、接口地址、运维诊断共 33 处提示统一使用页面根节点浮层，公共组件按视口边界换向、限宽和滚动，保留键盘与复制交互；窄屏统计卡片改为单列避免数值截断。 2026-10-13 上游适配：Gemini 配额条件显示、多语言分组及新缓存开关合入，保留根节点 HelpTooltip、账号常显筛选、失败策略与 Pool 继承。 2026-10-16 上游适配：上游恢复账号内联筛选时保留本地常显、窄屏两列和可访问名称，不删除筛选测试。 2026-11-12 上游适配：账号刷新保留已有行和额度，设置保存浮标合入，现有常显筛选与表格交互保留。 2026-11-18 上游适配：账号用量组件接入刷新与快照修复，保留本地帮助提示、类型和显示行为。 2026-11-27 上游适配：滚动定位测试按本地 HelpTooltip 视口坐标、翻转、限宽限高和滚动规则适配。 | `frontend/src/components/admin/account/AccountTableFilters.vue`、`frontend/src/components/common/HelpTooltip.vue`、`frontend/src/components/admin/usage/UsageStatsCards.vue`、`frontend/src/components/common/DataTable.vue`、`frontend/src/components/common/ColumnSettingsDropdown.vue`、`frontend/src/components/layout/TablePageLayout.vue`、`frontend/src/components/layout/AppSidebar.vue` | 生效中 |
 | `CUST-UI-005` | 认证页加载与存储容错 | 注册页等待公共设置后再开放输入和提交，登录协议、Captcha 与 OAuth 开关使用同一设置快照；local/session storage 不可用时安全降级，刷新令牌并发时防止旧会话覆盖换号后的新会话；仅从 auth store 恢复 pending OAuth 时不会复用普通邮箱注册残留的邀请码。 本次上游适配：注册入口可见性和验证码加载状态纳入；本地认证存储容错保留，SDK 夹具显式按 host:port 绕过代理。 2026-09-18 上游适配：确认密码和缓存公开设置接入现有注册加载保护，确认密码输入及显示切换沿用 registrationInputDisabled；加载容错与缓存设置两组 mock 同时保留。 | `frontend/src/views/auth/RegisterView.vue`、`frontend/src/views/auth/EmailVerifyView.vue`、`frontend/src/stores/auth.ts`、`frontend/src/api/tokenRefresh.ts`、`frontend/src/utils/browserStorage.ts` | 生效中 |
 | `CUST-UI-006` | 自定义页面身份透传保护 | 自定义菜单逐页分别配置 `pass_user_id` 和 `pass_auth_token`，只有显式为 true 才附加当前用户身份；新增菜单及缺少字段的旧配置默认关闭。iframe 与新窗口共用同一构造器，普通用户和管理员专属菜单遵循相同规则；来源 `src_url` 始终移除查询参数及片段，保留目标 URL 自有参数和展示上下文。后端 DTO、管理保存和公开配置保留开关，管理端提示完整登录 Token 可读取 API Key，仅为完全可信页面开启。选择性适配上游未合并 PR #8125 的固定提交，不改变完整同步基线；Markdown、隐藏按钮和拖动行为保留。 | `frontend/src/utils/embedded-url.ts`、`frontend/src/views/user/CustomPageView.vue`、`frontend/src/views/admin/SettingsView.vue`、`backend/internal/handler/dto/settings.go` | 已随 v0.1.259 发布 |
+| `CUST-UI-007` | 使用记录秒级查询与按需计数跳页 | 管理员使用记录支持时分秒及固定滚动24小时范围；带时间的查询使用左闭右开区间，旧日期接口仍包含结束当天。列表、统计、图表、错误记录和导出沿用同一时间边界；趋势仅复用完整已结束桶，边界查明细，夏令时切换附近的小时查询保守回源。默认列表不执行 COUNT，返回 total_exact/has_more；总数未知时可直接输入页号，主动计数使用相同列表筛选、30秒缓存和10秒查询预算，相关快照缓存每实例最多256项。空深页或失败保留原页，筛选变化取消旧请求。清理仍按日期且必须独立明确选择，不将秒级查询自动扩大成整日删除。 | `frontend/src/views/admin/UsageView.vue`、`frontend/src/components/common/DateRangePicker.vue`、`frontend/src/components/common/Pagination.vue`、`backend/internal/pkg/usagestats/time_range.go`、`backend/internal/handler/admin/usage_handler.go`、`backend/internal/repository/usage_trend_boundaries.go` | 本地实现，未部署 |
 
 ### CI、发布与生产约束
 
@@ -1172,3 +1173,12 @@ CUST-ACC-003的快照测试新增字段完成gofmt空白对齐；断言和运行
 - 生成、判题与历史重判使用各自请求ID及冻结密钥、用户、分组关联用量；失败回查最后错误账号，缺失记录不猜测。管理员详情刷新迟到关联，身份变化清除缓存，作品iframe不接收私有数据。
 - 生产交叉核验确认网关不会沿用来请求的标识。本轮补充保存X-Client-Request-Id响应头中的实际计费标识，覆盖四种协议成功、HTTP错误及正文超时；历史仅有发出标识或响应头前超时的记录不猜测账号。
 - 沿用固定提交本地验收和蓝绿发布，不更新版本或tag、不走CI；没有新增迁移。已消耗的旧槽一次性强退授权不扩展至本轮。验收与发布记录见docs/operations/2026-11-28-model-quality-svg-privacy.md。
+
+## 2026-11-28 使用记录秒级查询与直接跳页
+
+- 新增 `CUST-UI-007`。管理员时间控件启用时分秒，近24小时为精确滚动24小时，点击应用后固定上下界；其他页面默认日期模式不变。兼容旧 `YYYY-MM-DD` 参数；新日期时间和整秒RFC3339参数的结束值不包含该时刻，校验时区、非法日期和倒序范围。
+- 列表默认免计数，返回 `total_exact` 和 `has_more`，不再把“当前页加一”的估算当成真实总页数。桌面和手机均可直接输入任意合法正整数页码；空页或超时保留旧页，成功后才更新页码及排序，筛选变化取消旧列表与旧计数响应。新增 `/admin/usage/count`，与列表共用全部筛选，不复用可能不同筛选的顶部统计数；按需计数缓存30秒。
+- 管理员明细和计数查询使用10秒context预算；深页仍采用OFFSET，未新增未经实测的硬页数限制，也不承诺大跨度深页一定快速。时间条件仍直接比较 `created_at`，不新增索引或迁移。趋势复用完整已结束小时/日汇总，两端不足一桶的范围查询明细；无可用汇总时保留明细回源，夏令时切换附近小时桶保守回源。沿用已有汇总刷新机制，不宣称跨请求事务快照一致。
+- 相关内存快照缓存每实例限制256项，避免秒级范围产生无界键累积。清理记录仍是日期级危险操作，来自秒级查询时先清空待清理日期，要求重新明确选择，不能静默扩大删除范围。
+- 本地验证：前端9组72项测试、类型检查、定向ESLint和生产构建通过；本机WSL的时间解析、分页、管理员handler、repository、routes相关包单元测试通过，快照缓存并发淘汰与单次回源的race检查通过；独立PostgreSQL18/Redis8.4环境验证微秒边界记录的包含/排除、分页总数及小时/日趋势合并一致。Windows初次包级回归中三项既有备份测试缺少sh，已在WSL以原断言通过，未跳过测试。
+- Playwright本地模拟数据验证1440px与390px布局、秒级输入及零长度拒绝、第1000页跳转、按需总数、空页/超时保留原页和清理日期保护；请求记录确认翻页不重复加载统计与图表。截图在 `output/playwright/usage-query/`。本轮未连接远程服务器、未提交/推送/部署，不改版本tag、生产资源、3600秒响应头超时或5秒usage任务超时；未做生产数据规模性能压测。

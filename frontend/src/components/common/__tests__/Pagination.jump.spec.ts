@@ -13,6 +13,31 @@ function mountPagination() {
 }
 
 describe('pagination jump input', () => {
+  it('总数未知时可直接跳过尚未访问的页面', async () => {
+    const wrapper = mount(Pagination, { props: { total: 21, page: 1, pageSize: 20, showJump: true, totalKnown: false, hasMore: true }, global: { stubs: { Icon: true } } })
+    expect(wrapper.get('input').attributes('max')).toBeUndefined()
+    await wrapper.get('input').setValue('1000')
+    await wrapper.get('.btn').trigger('click')
+    expect(wrapper.emitted('update:page')).toEqual([[1000]])
+    expect(wrapper.text()).toContain('pagination.totalUnknown')
+  })
+
+  it.each(['0', '-1', '2.5', '9007199254740991'])('拒绝非法或溢出页码 %s', async value => {
+    const wrapper = mountPagination()
+    await wrapper.get('input').setValue(value)
+    await wrapper.get('.btn').trigger('click')
+    expect(wrapper.emitted('update:page')).toBeUndefined()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+  })
+
+  it('计数只响应明确的统计操作，加载时禁止重复跳页', async () => {
+    const wrapper = mount(Pagination, { props: { total: 21, page: 1, pageSize: 20, totalKnown: false, showCount: true, showJump: true, loading: true }, global: { stubs: { Icon: true } } })
+    expect(wrapper.emitted('request:total')).toBeUndefined()
+    expect(wrapper.get('input').attributes('disabled')).toBeDefined()
+    await wrapper.setProps({ loading: false })
+    await wrapper.findAll('button').find(b => b.text().includes('pagination.countTotal'))!.trigger('click')
+    expect(wrapper.emitted('request:total')).toHaveLength(1)
+  })
   it.each(['click', 'enter'])('jumps to the entered numeric page using %s', async (action) => {
     const wrapper = mountPagination()
     const input = wrapper.get('input[type="number"]')

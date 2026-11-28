@@ -1045,7 +1045,16 @@ export default {
     goToPage: '跳转到第 {page} 页',
     jumpTo: '跳转页',
     jumpPlaceholder: '页码',
-    jumpAction: '跳转'
+    jumpAction: '跳转',
+    navigation: '分页',
+    currentPage: '第 {page} 页',
+    totalUnknown: '总数未统计',
+    countTotal: '统计总数',
+    counting: '统计中',
+    invalidPage: '请输入有效的正整数页码',
+    emptyPage: '目标页没有记录，已保留当前页',
+    countChanged: '统计期间记录已变化，请刷新后重试',
+    queryTimeout: '查询超过 10 秒，请缩小时间范围或增加筛选条件'
   },
 
   // Errors
@@ -1075,6 +1084,9 @@ export default {
     custom: '自定义',
     startDate: '开始日期',
     endDate: '结束日期',
+    startDateTime: '开始时间（含）',
+    endDateTimeExclusive: '结束时间（不含）',
+    invalidRange: '请选择有效范围，结束时间须晚于开始时间',
     apply: '应用',
     selectDateRange: '选择日期范围'
   },

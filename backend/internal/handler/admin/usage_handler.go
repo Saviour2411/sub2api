@@ -25,6 +25,7 @@ type UsageHandler struct {
 	apiKeyService  *service.APIKeyService
 	adminService   service.AdminService
 	cleanupService *service.UsageCleanupService
+	countCache     *snapshotCache
 }
 
 // NewUsageHandler creates a new admin usage handler
@@ -39,6 +40,7 @@ func NewUsageHandler(
 		apiKeyService:  apiKeyService,
 		adminService:   adminService,
 		cleanupService: cleanupService,
+		countCache:     newSnapshotCache(30 * time.Second),
 	}
 }
 
@@ -60,15 +62,29 @@ type CreateUsageCleanupTaskRequest struct {
 // List handles listing all usage records with filters
 // GET /api/v1/admin/usage
 func (h *UsageHandler) List(c *gin.Context) {
-	h.list(c, false)
+	h.list(c, usageQueryList)
 }
 
 // Export 与管理员列表共用筛选及脱敏映射，仅切换为有界的游标查询。
 func (h *UsageHandler) Export(c *gin.Context) {
-	h.list(c, true)
+	h.list(c, usageQueryExport)
 }
 
-func (h *UsageHandler) list(c *gin.Context, exporting bool) {
+// Count 与明细共用所有筛选条件，仅在用户主动请求时统计总数。
+func (h *UsageHandler) Count(c *gin.Context) {
+	h.list(c, usageQueryCount)
+}
+
+type usageQueryMode uint8
+
+const (
+	usageQueryList usageQueryMode = iota
+	usageQueryExport
+	usageQueryCount
+	usageQueryTimeout = 10 * time.Second
+)
+
+func (h *UsageHandler) list(c *gin.Context, mode usageQueryMode) {
 	page, pageSize := response.ParsePagination(c)
 	exactTotal := false
 	if exactTotalRaw := strings.TrimSpace(c.Query("exact_total")); exactTotalRaw != "" {
@@ -168,27 +184,10 @@ func (h *UsageHandler) list(c *gin.Context, exporting bool) {
 		upstreamModelMismatch = &value
 	}
 
-	// Parse date range
-	var startTime, endTime *time.Time
-	userTZ := c.Query("timezone") // Get user's timezone from request
-	if startDateStr := c.Query("start_date"); startDateStr != "" {
-		t, err := timezone.ParseInUserLocation("2006-01-02", startDateStr, userTZ)
-		if err != nil {
-			response.BadRequest(c, "Invalid start_date format, use YYYY-MM-DD")
-			return
-		}
-		startTime = &t
-	}
-
-	if endDateStr := c.Query("end_date"); endDateStr != "" {
-		t, err := timezone.ParseInUserLocation("2006-01-02", endDateStr, userTZ)
-		if err != nil {
-			response.BadRequest(c, "Invalid end_date format, use YYYY-MM-DD")
-			return
-		}
-		// Use half-open range [start, end), move to next calendar day start (DST-safe).
-		t = t.AddDate(0, 0, 1)
-		endTime = &t
+	startTime, endTime, err := usagestats.ParseTimeRange(c.Query("start_date"), c.Query("end_date"), c.Query("timezone"))
+	if err != nil {
+		response.BadRequest(c, err.Error())
+		return
 	}
 
 	params := pagination.PaginationParams{
@@ -214,9 +213,10 @@ func (h *UsageHandler) list(c *gin.Context, exporting bool) {
 		StartTime:             startTime,
 		EndTime:               endTime,
 		ExactTotal:            exactTotal,
+		SkipTotal:             !exactTotal,
 	}
 
-	if exporting {
+	if mode == usageQueryExport {
 		options, err := usagestats.ParseExportPageOptions(c.Query("cursor"), c.Query("page_size"))
 		if err != nil {
 			response.BadRequest(c, err.Error())
@@ -235,13 +235,46 @@ func (h *UsageHandler) list(c *gin.Context, exporting bool) {
 		return
 	}
 
-	records, result, err := h.usageService.ListWithFilters(c.Request.Context(), params, filters)
-	if err != nil {
-		response.ErrorFrom(c, err)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), usageQueryTimeout)
+	defer cancel()
+	if mode == usageQueryCount {
+		entry, hit, countErr := h.countCache.GetOrLoad(usageStatsCacheKey(filters), func() (any, error) {
+			return h.usageService.CountWithFilters(ctx, filters)
+		})
+		if countErr != nil {
+			respondUsageQueryError(c, ctx, countErr)
+			return
+		}
+		c.Header("X-Usage-Count-Cache", cacheStatusValue(hit))
+		response.Success(c, gin.H{"total": entry.Payload, "total_exact": true})
 		return
 	}
 
-	response.Paginated(c, adminUsageLogResponses(c, records), result.Total, page, pageSize)
+	records, result, err := h.usageService.ListWithFilters(ctx, params, filters)
+	if err != nil {
+		respondUsageQueryError(c, ctx, err)
+		return
+	}
+
+	response.Success(c, struct {
+		response.PaginatedData
+		TotalExact bool `json:"total_exact"`
+		HasMore    bool `json:"has_more"`
+	}{
+		PaginatedData: response.PaginatedData{
+			Items: adminUsageLogResponses(c, records), Total: result.Total,
+			Page: page, PageSize: pageSize, Pages: result.Pages,
+		},
+		TotalExact: result.TotalExact, HasMore: result.HasMore,
+	})
+}
+
+func respondUsageQueryError(c *gin.Context, ctx context.Context, err error) {
+	if ctx.Err() == context.DeadlineExceeded {
+		response.ErrorWithDetails(c, http.StatusServiceUnavailable, "查询超过 10 秒，请缩小时间范围或增加筛选条件", "USAGE_QUERY_TIMEOUT", nil)
+		return
+	}
+	response.ErrorFrom(c, err)
 }
 
 // Stats handles getting usage statistics with filters
@@ -342,20 +375,17 @@ func (h *UsageHandler) Stats(c *gin.Context) {
 	startDateStr := c.Query("start_date")
 	endDateStr := c.Query("end_date")
 
-	if startDateStr != "" && endDateStr != "" {
-		var err error
-		startTime, err = timezone.ParseInUserLocation("2006-01-02", startDateStr, userTZ)
+	if startDateStr != "" || endDateStr != "" {
+		start, end, err := usagestats.ParseTimeRange(startDateStr, endDateStr, userTZ)
 		if err != nil {
-			response.BadRequest(c, "Invalid start_date format, use YYYY-MM-DD")
+			response.BadRequest(c, err.Error())
 			return
 		}
-		endTime, err = timezone.ParseInUserLocation("2006-01-02", endDateStr, userTZ)
-		if err != nil {
-			response.BadRequest(c, "Invalid end_date format, use YYYY-MM-DD")
+		if start == nil || end == nil {
+			response.BadRequest(c, "开始和结束时间必须同时提供")
 			return
 		}
-		// 与 SQL 条件 created_at < end 对齐，使用次日 00:00 作为上边界（DST-safe）。
-		endTime = endTime.AddDate(0, 0, 1)
+		startTime, endTime = *start, *end
 	} else {
 		period := c.DefaultQuery("period", "today")
 		switch period {

@@ -6,11 +6,12 @@
       <div class="space-y-4">
         <div class="card p-4">
           <div class="flex flex-wrap items-center gap-4">
-            <div class="flex items-center gap-2">
-              <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.timeRange') }}:</span>
+            <div class="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+              <span class="shrink-0 text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.timeRange') }}:</span>
               <DateRangePicker
                 v-model:start-date="startDate"
                 v-model:end-date="endDate"
+                with-time
                 @change="onDateRangeChange"
               />
             </div>
@@ -134,7 +135,22 @@
             @userClick="handleUserClick"
             @ipGeoBatchFailed="handleIpGeoBatchFailed"
           />
-          <Pagination v-if="pagination.total > 0" :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" />
+          <Pagination
+            v-if="usageLogs.length > 0 || pagination.page > 1"
+            :page="pagination.page"
+            :total="pagination.total"
+            :page-size="pagination.page_size"
+            :total-known="pagination.totalKnown"
+            :has-more="pagination.hasMore"
+            :item-count="usageLogs.length"
+            :loading="loading"
+            :count-loading="countLoading"
+            show-jump
+            show-count
+            @update:page="handlePageChange"
+            @update:pageSize="handlePageSizeChange"
+            @request:total="loadTotal"
+          />
         </div>
         <div v-show="activeTab === 'errors'" class="overflow-hidden rounded-b-2xl">
           <OpsErrorLogTable
@@ -192,6 +208,7 @@ import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { formatReasoningEffort } from '@/utils/format'
 import { exportUsagePages, isExportCanceled, USAGE_EXPORT_PAGE_SIZE } from '@/utils/usageExport'
 import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usageRequestType'
+import { getLast24HoursRange, parseRangeBoundary, toRangeISO } from '@/utils/dateTimeRange'
 import AppLayout from '@/components/layout/AppLayout.vue'; import Pagination from '@/components/common/Pagination.vue'; import Select from '@/components/common/Select.vue'; import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import UsageStatsCards from '@/components/admin/usage/UsageStatsCards.vue'; import UsageFilters from '@/components/admin/usage/UsageFilters.vue'
 import UsageTable from '@/components/admin/usage/UsageTable.vue'; import UsageExportProgress from '@/components/admin/usage/UsageExportProgress.vue'
@@ -231,6 +248,8 @@ const upstreamEndpointStats = ref<EndpointStat[]>([])
 const endpointPathStats = ref<EndpointStat[]>([])
 const endpointStatsLoading = ref(false)
 let abortController: AbortController | null = null; let exportAbortController: AbortController | null = null
+let countAbortController: AbortController | null = null
+const countLoading = ref(false)
 let chartReqSeq = 0
 let statsReqSeq = 0
 let modelStatsReqSeq = 0
@@ -276,31 +295,15 @@ const handleRankingSelectUser = (userId: number, email: string) => {
 }
 
 const granularityOptions = computed(() => [{ value: 'day', label: t('admin.dashboard.day') }, { value: 'hour', label: t('admin.dashboard.hour') }])
-// Use local timezone to avoid UTC timezone issues
-const formatLD = (d: Date) => {
-  const year = d.getFullYear()
-  const month = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-const getLast24HoursRangeDates = (): { start: string; end: string } => {
-  const end = new Date()
-  const start = new Date(end.getTime() - 24 * 60 * 60 * 1000)
-  return {
-    start: formatLD(start),
-    end: formatLD(end)
-  }
-}
 const getGranularityForRange = (start: string, end: string): 'day' | 'hour' => {
-  const startTime = new Date(`${start}T00:00:00`).getTime()
-  const endTime = new Date(`${end}T00:00:00`).getTime()
-  const daysDiff = Math.ceil((endTime - startTime) / (1000 * 60 * 60 * 24))
-  return daysDiff <= 1 ? 'hour' : 'day'
+  const startTime = parseRangeBoundary(start)?.getTime() ?? 0
+  const endTime = parseRangeBoundary(end, true)?.getTime() ?? 0
+  return endTime - startTime <= 86400000 ? 'hour' : 'day'
 }
-const defaultRange = getLast24HoursRangeDates()
+const defaultRange = getLast24HoursRange()
 const startDate = ref(defaultRange.start); const endDate = ref(defaultRange.end)
 const filters = ref<AdminUsageQueryParams>({ user_id: undefined, model: undefined, group_id: undefined, request_type: undefined, native_compaction_v2: null, billing_type: null, start_date: startDate.value, end_date: endDate.value })
-const pagination = reactive({ page: 1, page_size: getPersistedPageSize(), total: 0 })
+const pagination = reactive({ page: 1, page_size: getPersistedPageSize(), total: 0, totalKnown: false, hasMore: false })
 const sortState = reactive({
   sort_by: 'created_at',
   sort_order: 'desc' as 'asc' | 'desc'
@@ -389,15 +392,72 @@ const buildUsageListParams = (
   }
 }
 
-const loadLogs = async () => {
+const invalidateTotal = () => {
+  countAbortController?.abort()
+  countAbortController = null
+  countLoading.value = false
+  pagination.totalKnown = false
+  pagination.total = 0
+}
+
+const showQueryError = (error: any) => {
+  appStore.showError(t(error?.reason === 'USAGE_QUERY_TIMEOUT' ? 'pagination.queryTimeout' : 'admin.usage.failedToLoad'))
+}
+
+const loadLogs = async (page = pagination.page, pageSize = pagination.page_size, sort = { ...sortState }) => {
   abortController?.abort(); const c = new AbortController(); abortController = c; loading.value = true
   try {
     const res = await adminAPI.usage.list(
-      buildUsageListParams(pagination.page, pagination.page_size, false),
+      { ...buildUsageListParams(page, pageSize, false), ...sort },
       { signal: c.signal }
     )
-    if(!c.signal.aborted) { usageLogs.value = res.items; pagination.total = res.total }
-  } catch (error: any) { if(error?.name !== 'AbortError') console.error('Failed to load usage logs:', error) } finally { if(abortController === c) loading.value = false }
+    if (c.signal.aborted) return
+    if (page > 1 && res.items.length === 0) {
+      appStore.showWarning(t('pagination.emptyPage'))
+      invalidateTotal()
+      return
+    }
+    usageLogs.value = res.items
+    Object.assign(sortState, sort)
+    pagination.page = page
+    pagination.page_size = pageSize
+    pagination.hasMore = res.has_more ?? res.total > page * pageSize
+    if (res.total_exact || (page === 1 && res.items.length === 0)) {
+      countAbortController?.abort()
+      countLoading.value = false
+      pagination.total = res.total
+      pagination.totalKnown = true
+    } else if (!pagination.totalKnown || res.total > pagination.total) {
+      pagination.totalKnown = false
+      pagination.total = res.total
+    }
+  } catch (error: any) {
+    if (!c.signal.aborted) showQueryError(error)
+  } finally {
+    if (abortController === c) loading.value = false
+  }
+}
+
+const loadTotal = async () => {
+  if (countLoading.value || pagination.totalKnown) return
+  const c = new AbortController()
+  countAbortController = c
+  countLoading.value = true
+  try {
+    const result = await adminAPI.usage.getCount(buildUsageListParams(1, 1, false), { signal: c.signal })
+    if (c.signal.aborted) return
+    const minimum = (pagination.page - 1) * pagination.page_size + usageLogs.value.length + (pagination.hasMore ? 1 : 0)
+    if (result.total < minimum) {
+      appStore.showWarning(t('pagination.countChanged'))
+      return
+    }
+    pagination.total = result.total
+    pagination.totalKnown = true
+  } catch (error: any) {
+    if (!c.signal.aborted) showQueryError(error)
+  } finally {
+    if (countAbortController === c) countLoading.value = false
+  }
 }
 const loadStats = async (force = false) => {
   const seq = ++statsReqSeq
@@ -520,6 +580,9 @@ const loadChartData = async () => {
 }
 const applyFilters = () => {
   pagination.page = 1
+  pagination.hasMore = false
+  usageLogs.value = []
+  invalidateTotal()
   invalidateModelStatsCache()
   loadLogs()
   loadStats()
@@ -533,6 +596,7 @@ const applyFilters = () => {
   }
 }
 const refreshData = () => {
+  invalidateTotal()
   invalidateModelStatsCache()
   loadLogs()
   loadStats(true)
@@ -542,20 +606,17 @@ const refreshData = () => {
   if (rankingMounted.value) rankingRef.value?.reload()
 }
 const resetFilters = () => {
-  const range = getLast24HoursRangeDates()
+  const range = getLast24HoursRange()
   startDate.value = range.start
   endDate.value = range.end
   filters.value = { start_date: startDate.value, end_date: endDate.value, request_type: undefined, native_compaction_v2: null, billing_type: null, billing_mode: undefined }
   granularity.value = getGranularityForRange(startDate.value, endDate.value)
   applyFilters()
 }
-const handlePageChange = (p: number) => { pagination.page = p; loadLogs() }
-const handlePageSizeChange = (s: number) => { pagination.page_size = s; pagination.page = 1; loadLogs() }
+const handlePageChange = (p: number) => { void loadLogs(p) }
+const handlePageSizeChange = (s: number) => { void loadLogs(1, s) }
 const handleSort = (key: string, order: 'asc' | 'desc') => {
-  sortState.sort_by = key
-  sortState.sort_order = order
-  pagination.page = 1
-  loadLogs()
+  void loadLogs(1, pagination.page_size, { sort_by: key, sort_order: order })
 }
 
 const handleIpGeoBatchFailed = () => {
@@ -819,10 +880,6 @@ const errSortOrder = ref<'asc' | 'desc'>('desc')
 const showErrorModal = ref(false)
 const selectedErrorId = ref<number | null>(null)
 
-// 注意：'YYYY-MM-DDT00:00:00' 无时区后缀，按本地时区解析后再转 UTC——与页面其它日期处理语义一致，刻意如此，勿改成 'T00:00:00Z'
-const toRFC3339 = (d: string | undefined, endOfDay = false): string | undefined =>
-  d ? new Date(d + (endOfDay ? 'T23:59:59.999' : 'T00:00:00')).toISOString() : undefined
-
 const loadAdminErrors = async () => {
   errLoading.value = true
   try {
@@ -830,8 +887,8 @@ const loadAdminErrors = async () => {
       page: errPage.value,
       page_size: errPageSize.value,
       view: 'all',
-      start_time: toRFC3339(filters.value.start_date),
-      end_time: toRFC3339(filters.value.end_date, true),
+      start_time: toRangeISO(filters.value.start_date),
+      end_time: toRangeISO(filters.value.end_date, true),
       user_id: filters.value.user_id ?? undefined,
       api_key_id: filters.value.api_key_id ?? undefined,
       account_id: filters.value.account_id ?? undefined,
@@ -877,6 +934,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   abortController?.abort()
+  countAbortController?.abort()
   exportAbortController?.abort()
 })
 

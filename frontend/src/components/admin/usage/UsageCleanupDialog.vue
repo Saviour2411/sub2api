@@ -1,6 +1,10 @@
 <template>
   <BaseDialog :show="show" :title="t('admin.usage.cleanup.title')" width="wide" @close="handleClose">
     <div class="space-y-4">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-sm text-gray-600 dark:text-gray-300">{{ t('admin.usage.cleanup.range') }}</span>
+        <DateRangePicker v-model:start-date="localStartDate" v-model:end-date="localEndDate" />
+      </div>
       <UsageFilters
         v-model="localFilters"
         v-model:startDate="localStartDate"
@@ -87,7 +91,7 @@
         <button type="button" class="btn btn-secondary" @click="handleClose">
           {{ t('common.cancel') }}
         </button>
-        <button type="button" class="btn btn-danger" :disabled="submitting" @click="openConfirm">
+        <button type="button" class="btn btn-danger" :disabled="submitting || !localStartDate || !localEndDate" @click="openConfirm">
           {{ submitting ? t('admin.usage.cleanup.submitting') : t('admin.usage.cleanup.submit') }}
         </button>
       </div>
@@ -122,6 +126,8 @@ import { useAppStore } from '@/stores/app'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Pagination from '@/components/common/Pagination.vue'
+import DateRangePicker from '@/components/common/DateRangePicker.vue'
+import { isDateOnly } from '@/utils/dateTimeRange'
 import UsageFilters from '@/components/admin/usage/UsageFilters.vue'
 import { adminUsageAPI } from '@/api/admin/usage'
 import type { AdminUsageQueryParams, UsageCleanupTask, CreateUsageCleanupTaskRequest } from '@/api/admin/usage'
@@ -161,8 +167,10 @@ const noop = () => {}
 
 const resetFilters = () => {
   localFilters.value = { ...props.filters }
-  localStartDate.value = props.startDate
-  localEndDate.value = props.endDate
+  // 清理仍按整日执行，精确查询不得被静默扩大成整日删除范围。
+  const wholeDays = isDateOnly(props.startDate) && isDateOnly(props.endDate)
+  localStartDate.value = wholeDays ? props.startDate : ''
+  localEndDate.value = wholeDays ? props.endDate : ''
   localFilters.value.start_date = localStartDate.value
   localFilters.value.end_date = localEndDate.value
   tasksPage.value = 1

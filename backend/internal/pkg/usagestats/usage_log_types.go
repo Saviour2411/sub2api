@@ -288,6 +288,8 @@ type UsageLogFilters struct {
 	EndTime               *time.Time
 	// ExactTotal requests exact COUNT(*) for pagination. Default false for fast large-table paging.
 	ExactTotal bool
+	// SkipTotal 仅由明确选择免计数的调用方设置，不改变其他列表的默认行为。
+	SkipTotal bool
 }
 
 // UsageStats represents usage statistics

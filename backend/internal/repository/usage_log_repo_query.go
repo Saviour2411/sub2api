@@ -176,8 +176,18 @@ func shouldUseFastUsageLogTotal(filters UsageLogFilters) bool {
 	if filters.ExactTotal {
 		return false
 	}
+	if filters.SkipTotal {
+		return true
+	}
 	// 强选择过滤下记录集通常较小，保留精确总数。
 	return filters.UserID == 0 && filters.APIKeyID == 0 && filters.AccountID == 0
+}
+
+func (r *usageLogRepository) CountWithFilters(ctx context.Context, filters UsageLogFilters) (int64, error) {
+	whereClause, args := usageLogFilterWhere(filters)
+	var total int64
+	err := scanSingleRow(ctx, r.sql, "SELECT COUNT(*) FROM usage_logs "+whereClause, args, &total)
+	return total, err
 }
 
 func (r *usageLogRepository) listUsageLogsWithPagination(ctx context.Context, whereClause string, args []any, params pagination.PaginationParams) ([]service.UsageLog, *pagination.PaginationResult, error) {
@@ -195,7 +205,10 @@ func (r *usageLogRepository) listUsageLogsWithPagination(ctx context.Context, wh
 	if err != nil {
 		return nil, nil, err
 	}
-	return logs, paginationResultFromTotal(total, params), nil
+	page := paginationResultFromTotal(total, params)
+	page.TotalExact = true
+	page.HasMore = total > int64(params.Offset())+int64(len(logs))
+	return logs, page, nil
 }
 
 func (r *usageLogRepository) listUsageLogsWithFastPagination(ctx context.Context, whereClause string, args []any, params pagination.PaginationParams) ([]service.UsageLog, *pagination.PaginationResult, error) {
@@ -224,7 +237,15 @@ func (r *usageLogRepository) listUsageLogsWithFastPagination(ctx context.Context
 		total = int64(offset) + int64(limit) + 1
 	}
 
-	return logs, paginationResultFromTotal(total, params), nil
+	// 跳到空的深页只能说明该页不存在，不能推断真实总数等于偏移量。
+	exact := !hasMore && (len(logs) > 0 || offset == 0)
+	if len(logs) == 0 && offset > 0 {
+		total = 0
+	}
+	page := paginationResultFromTotal(total, params)
+	page.TotalExact = exact
+	page.HasMore = hasMore
+	return logs, page, nil
 }
 
 func usageLogOrderBy(params pagination.PaginationParams) string {

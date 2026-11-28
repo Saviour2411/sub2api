@@ -25,6 +25,9 @@ type PaginationResult struct {
 	Page     int
 	PageSize int
 	Pages    int
+	// 以下元信息由支持免计数分页的仓储显式填写。
+	TotalExact bool
+	HasMore    bool
 }
 
 // DefaultPagination 默认分页参数

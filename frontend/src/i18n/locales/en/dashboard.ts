@@ -1041,7 +1041,16 @@ export default {
     goToPage: 'Go to page {page}',
     jumpTo: 'Jump to',
     jumpPlaceholder: 'Page',
-    jumpAction: 'Go'
+    jumpAction: 'Go',
+    navigation: 'Pagination',
+    currentPage: 'Page {page}',
+    totalUnknown: 'Total not counted',
+    countTotal: 'Count total',
+    counting: 'Counting',
+    invalidPage: 'Enter a valid positive whole page number',
+    emptyPage: 'No records on that page. The current page was kept.',
+    countChanged: 'Records changed during counting. Refresh and try again.',
+    queryTimeout: 'The query exceeded 10 seconds. Narrow the time range or add filters.'
   },
 
   // Errors
@@ -1071,6 +1080,9 @@ export default {
     custom: 'Custom',
     startDate: 'Start Date',
     endDate: 'End Date',
+    startDateTime: 'Start time (inclusive)',
+    endDateTimeExclusive: 'End time (exclusive)',
+    invalidRange: 'Select a valid range with the end after the start',
     apply: 'Apply',
     selectDateRange: 'Select date range'
   },

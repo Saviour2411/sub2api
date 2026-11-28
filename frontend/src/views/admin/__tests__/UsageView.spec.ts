@@ -3,8 +3,11 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
 
 import UsageView from '../UsageView.vue'
+import Pagination from '@/components/common/Pagination.vue'
+import DateRangePicker from '@/components/common/DateRangePicker.vue'
+import { formatLocalDateTime } from '@/utils/dateTimeRange'
 
-const { list, exportList, showError, getStats, getSnapshotV2, getById, getModelStats, listErrorLogs, routeQuery, aoaToSheet, sheetAddAoa, saveAs, xlsxWrite } = vi.hoisted(() => {
+const { list, exportList, showError, showWarning, getCount, getStats, getSnapshotV2, getById, getModelStats, listErrorLogs, routeQuery, aoaToSheet, sheetAddAoa, saveAs, xlsxWrite } = vi.hoisted(() => {
   vi.stubGlobal('localStorage', {
     getItem: vi.fn(() => null),
     setItem: vi.fn(),
@@ -13,6 +16,8 @@ const { list, exportList, showError, getStats, getSnapshotV2, getById, getModelS
 
   return {
     list: vi.fn(),
+		getCount: vi.fn(),
+		showWarning: vi.fn(),
 		showError: vi.fn(),
 		exportList: vi.fn(),
     getStats: vi.fn(),
@@ -45,17 +50,11 @@ const messages: Record<string, string> = {
 	'common.no': 'No',
 }
 
-const formatLocalDate = (date: Date): string => {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     usage: {
       list,
+      getCount,
       getStats,
     },
     dashboard: {
@@ -94,7 +93,7 @@ vi.mock('@/api/admin/ops', () => ({
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
     showError,
-    showWarning: vi.fn(),
+    showWarning,
     showSuccess: vi.fn(),
     showInfo: vi.fn(),
   }),
@@ -176,7 +175,161 @@ const mountRouteFilteredUsageView = () => mount(UsageView, {
     DateRangePicker: true, Icon: true, TokenUsageTrend: true,
     ModelDistributionChart: true, GroupDistributionChart: true,
     EndpointDistributionChart: true, UserTokenRanking: true,
+    OpsErrorLogTable: true, OpsErrorDetailModal: true,
   } },
+})
+
+describe('管理员使用记录秒级查询与免计数跳页', () => {
+  let wrapper: ReturnType<typeof mountRouteFilteredUsageView> | undefined
+  const initialItems = [{ id: 1 }, { id: 2 }]
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 10, 28, 12, 34, 56))
+    Object.keys(routeQuery).forEach(key => delete routeQuery[key])
+    list.mockReset().mockResolvedValue({ items: initialItems, total: 3, total_exact: false, has_more: true })
+    getCount.mockReset().mockResolvedValue({ total: 120000, total_exact: true })
+    getStats.mockReset().mockResolvedValue({ total_requests: 3 })
+    getModelStats.mockReset().mockResolvedValue({ models: [] })
+    getSnapshotV2.mockReset().mockResolvedValue({ trend: [], groups: [] })
+    listErrorLogs.mockReset().mockResolvedValue({ items: [], total: 0 })
+    exportList.mockReset().mockResolvedValue({ items: [], next_cursor: '' })
+    showWarning.mockClear()
+    showError.mockClear()
+  })
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = undefined
+    vi.useRealTimers()
+  })
+
+  const openView = async () => {
+    wrapper = mountRouteFilteredUsageView()
+    vi.advanceTimersByTime(120)
+    await flushPromises()
+    return wrapper
+  }
+
+  it('默认24小时和自定义范围在列表、图表、统计、错误与导出之间保持相同秒边界', async () => {
+    const view = await openView()
+    const expected = {
+      start_date: formatLocalDateTime(new Date(2026, 10, 27, 12, 34, 56)),
+      end_date: formatLocalDateTime(new Date(2026, 10, 28, 12, 34, 56)),
+    }
+    expect(list).toHaveBeenCalledWith(expect.objectContaining(expected), expect.anything())
+    expect(getSnapshotV2).toHaveBeenCalledWith(expect.objectContaining(expected))
+    expect(view.findComponent(DateRangePicker).props('withTime')).toBe(true)
+
+    const range = { startDate: '2026-11-28T10:15:20', endDate: '2026-11-28T12:30:40', preset: null }
+    view.findComponent(DateRangePicker).vm.$emit('change', range)
+    await flushPromises()
+    vi.advanceTimersByTime(15000)
+    const params = { start_date: range.startDate, end_date: range.endDate }
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining(params), expect.anything())
+    for (const request of [getStats, getSnapshotV2, getModelStats]) {
+      expect(request).toHaveBeenLastCalledWith(expect.objectContaining(params))
+    }
+    await (view.vm as any).loadAdminErrors()
+    expect(listErrorLogs).toHaveBeenCalledWith(expect.objectContaining({
+      start_time: new Date(range.startDate).toISOString(), end_time: new Date(range.endDate).toISOString(),
+    }))
+    await (view.vm as any).exportToExcel()
+    expect(exportList).toHaveBeenCalledWith(expect.objectContaining(params), expect.anything())
+  })
+
+  it('总数未知仍可跳到第1000页，翻页不请求统计或总数', async () => {
+    const view = await openView()
+    const pager = view.findComponent(Pagination)
+    expect(pager.props('totalKnown')).toBe(false)
+    list.mockResolvedValueOnce({ items: [{ id: 1000 }], total: 100001, total_exact: false, has_more: true })
+    getStats.mockClear()
+    getModelStats.mockClear()
+    getSnapshotV2.mockClear()
+    pager.vm.$emit('update:page', 1000)
+    await flushPromises()
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1000, exact_total: false }), expect.anything())
+    expect(pager.props('page')).toBe(1000)
+    expect(pager.props('totalKnown')).toBe(false)
+    expect(getCount).not.toHaveBeenCalled()
+    for (const request of [getStats, getSnapshotV2, getModelStats]) expect(request).not.toHaveBeenCalled()
+  })
+
+  it('空深页或查询超时保留当前页面与记录', async () => {
+    const view = await openView()
+    list.mockResolvedValueOnce({ items: [], total: 0, total_exact: false, has_more: false })
+    view.findComponent(Pagination).vm.$emit('update:page', 1000)
+    await flushPromises()
+    expect(view.findComponent(Pagination).props('page')).toBe(1)
+    expect((view.vm as any).usageLogs).toEqual(initialItems)
+    expect(showWarning).toHaveBeenCalledWith('pagination.emptyPage')
+    expect(view.findComponent(Pagination).props('totalKnown')).toBe(false)
+
+    list.mockRejectedValueOnce({ reason: 'USAGE_QUERY_TIMEOUT' })
+    view.findComponent(Pagination).vm.$emit('update:page', 1000)
+    await flushPromises()
+    expect(view.findComponent(Pagination).props('page')).toBe(1)
+    expect((view.vm as any).usageLogs).toEqual(initialItems)
+    expect(showError).toHaveBeenCalledWith('pagination.queryTimeout')
+    expect(view.findComponent(Pagination).props('loading')).toBe(false)
+  })
+
+  it('只有主动统计总数才展示确定总页数，计数不会重新读取列表', async () => {
+    const view = await openView()
+    list.mockClear()
+    view.findComponent(Pagination).vm.$emit('request:total')
+    await flushPromises()
+    expect(getCount).toHaveBeenCalledTimes(1)
+    expect(getCount).toHaveBeenCalledWith(expect.objectContaining({ start_date: '2026-11-27T12:34:56', end_date: '2026-11-28T12:34:56' }), expect.anything())
+    expect(view.findComponent(Pagination).props('totalKnown')).toBe(true)
+    expect(view.findComponent(Pagination).props('total')).toBe(120000)
+    expect(list).not.toHaveBeenCalled()
+  })
+
+  it('改变筛选取消旧计数且忽略迟到响应', async () => {
+    const view = await openView()
+    let resolveCount!: (value: { total: number }) => void
+    getCount.mockReturnValueOnce(new Promise(resolve => { resolveCount = resolve }))
+    view.findComponent(Pagination).vm.$emit('request:total')
+    await flushPromises()
+    const signal = getCount.mock.calls[0][1].signal as AbortSignal
+    view.findComponent(DateRangePicker).vm.$emit('change', { startDate: '2026-11-28T10:00:00', endDate: '2026-11-28T11:00:00', preset: null })
+    await flushPromises()
+    expect(signal.aborted).toBe(true)
+    resolveCount({ total: 999999 })
+    await flushPromises()
+    expect(view.findComponent(Pagination).props('totalKnown')).toBe(false)
+    expect(view.findComponent(Pagination).props('countLoading')).toBe(false)
+  })
+
+  it('连续跳页只接受最后一次查询结果', async () => {
+    const view = await openView()
+    let resolveOldPage!: (value: unknown) => void
+    list.mockReturnValueOnce(new Promise(resolve => { resolveOldPage = resolve }))
+    view.findComponent(Pagination).vm.$emit('update:page', 1000)
+    await flushPromises()
+    const signal = list.mock.calls.at(-1)![1].signal as AbortSignal
+    list.mockResolvedValueOnce({ items: [{ id: 2000 }], total: 200001, total_exact: false, has_more: true })
+    view.findComponent(Pagination).vm.$emit('update:page', 2000)
+    await flushPromises()
+    expect(signal.aborted).toBe(true)
+    resolveOldPage({ items: [{ id: 1000 }], total: 100001, total_exact: false, has_more: true })
+    await flushPromises()
+    expect(view.findComponent(Pagination).props('page')).toBe(2000)
+    expect((view.vm as any).usageLogs).toEqual([{ id: 2000 }])
+  })
+
+  it('排序失败不会提前覆盖成功页码或排序状态', async () => {
+    const view = await openView()
+    list.mockResolvedValueOnce({ items: [{ id: 4 }], total: 100, total_exact: false, has_more: true })
+    await (view.vm as any).loadLogs(3)
+    list.mockRejectedValueOnce({ reason: 'USAGE_QUERY_TIMEOUT' })
+    ;(view.vm as any).handleSort('model', 'asc')
+    await flushPromises()
+    expect(view.findComponent(Pagination).props('page')).toBe(3)
+    expect((view.vm as any).sortState).toEqual({ sort_by: 'created_at', sort_order: 'desc' })
+    expect((view.vm as any).usageLogs).toEqual([{ id: 4 }])
+  })
 })
 
 describe('admin UsageView route filters', () => {
@@ -439,8 +592,8 @@ describe('admin UsageView distribution metric toggles', () => {
     const now = new Date()
     const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000)
     expect(getSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({
-      start_date: formatLocalDate(yesterday),
-      end_date: formatLocalDate(now),
+      start_date: formatLocalDateTime(yesterday),
+      end_date: formatLocalDateTime(now),
       granularity: 'hour'
     }))
 

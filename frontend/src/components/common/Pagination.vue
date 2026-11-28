@@ -1,39 +1,42 @@
 <template>
   <div
-    class="flex items-center justify-between border-t border-gray-200 bg-white px-4 py-3 dark:border-dark-700 dark:bg-dark-800 sm:px-6"
+    class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 bg-white px-4 py-3 dark:border-dark-700 dark:bg-dark-800 sm:px-6"
   >
-    <div class="flex flex-1 items-center justify-between sm:hidden">
+    <div class="flex w-full items-center justify-between sm:hidden">
       <!-- Mobile pagination -->
       <button
         @click="goToPage(page - 1)"
-        :disabled="page === 1"
+        :disabled="loading || page <= 1"
         class="relative inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-600 dark:bg-dark-700 dark:text-gray-200 dark:hover:bg-dark-600"
       >
         {{ t('pagination.previous') }}
       </button>
       <span class="text-sm text-gray-700 dark:text-gray-300">
-        {{ t('pagination.pageOf', { page, total: totalPages }) }}
+        {{ totalKnown ? t('pagination.pageOf', { page, total: totalPages }) : t('pagination.currentPage', { page }) }}
       </span>
       <button
         @click="goToPage(page + 1)"
-        :disabled="page === totalPages"
+        :disabled="loading || !canNext"
         class="relative ml-3 inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-600 dark:bg-dark-700 dark:text-gray-200 dark:hover:bg-dark-600"
       >
         {{ t('pagination.next') }}
       </button>
     </div>
 
-    <div class="hidden sm:flex sm:flex-1 sm:items-center sm:justify-between">
+    <div class="hidden min-w-0 flex-wrap gap-3 sm:flex sm:w-full sm:items-center sm:justify-between">
       <!-- Desktop pagination info -->
-      <div class="flex items-center space-x-4">
+      <div class="flex flex-wrap items-center gap-3">
         <p class="text-sm text-gray-700 dark:text-gray-300">
           {{ t('pagination.showing') }}
           <span class="font-medium">{{ fromItem }}</span>
           {{ t('pagination.to') }}
           <span class="font-medium">{{ toItem }}</span>
-          {{ t('pagination.of') }}
-          <span class="font-medium">{{ total }}</span>
+          <template v-if="totalKnown">
+            {{ t('pagination.of') }}
+            <span class="font-medium">{{ total }}</span>
+          </template>
           {{ t('pagination.results') }}
+          <span v-if="!totalKnown" class="ml-2 text-gray-400">{{ t('pagination.totalUnknown') }}</span>
         </p>
 
         <!-- Page size selector -->
@@ -45,37 +48,23 @@
             <Select
               :model-value="pageSize"
               :options="pageSizeSelectOptions"
+              :disabled="loading"
               @update:model-value="handlePageSizeChange"
             />
           </div>
         </div>
 
-        <div v-if="showJump" class="flex items-center space-x-2">
-          <span class="text-sm text-gray-700 dark:text-gray-300">{{ t('pagination.jumpTo') }}</span>
-          <input
-            v-model="jumpPage"
-            type="number"
-            min="1"
-            :max="totalPages"
-            class="input w-20 text-sm"
-            :placeholder="t('pagination.jumpPlaceholder')"
-            @keyup.enter="submitJump"
-          />
-          <button type="button" class="btn btn-ghost btn-sm" @click="submitJump">
-            {{ t('pagination.jumpAction') }}
-          </button>
-        </div>
       </div>
 
       <!-- Desktop pagination buttons -->
       <nav
         class="relative z-0 inline-flex -space-x-px rounded-md shadow-sm"
-        aria-label="Pagination"
+        :aria-label="t('pagination.navigation')"
       >
         <!-- Previous button -->
         <button
           @click="goToPage(page - 1)"
-          :disabled="page === 1"
+          :disabled="loading || page <= 1"
           class="relative inline-flex items-center rounded-l-md border border-gray-300 bg-white px-2 py-2 text-sm font-medium text-gray-500 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-600 dark:bg-dark-700 dark:text-gray-400 dark:hover:bg-dark-600"
           :aria-label="t('pagination.previous')"
         >
@@ -87,7 +76,7 @@
           v-for="(pageNum, index) in visiblePages"
           :key="`${pageNum}-${index}`"
           @click="typeof pageNum === 'number' && goToPage(pageNum)"
-          :disabled="typeof pageNum !== 'number'"
+          :disabled="loading || typeof pageNum !== 'number'"
           :class="[
             'relative inline-flex items-center border px-4 py-2 text-sm font-medium',
             pageNum === page
@@ -106,13 +95,49 @@
         <!-- Next button -->
         <button
           @click="goToPage(page + 1)"
-          :disabled="page === totalPages"
+          :disabled="loading || !canNext"
           class="relative inline-flex items-center rounded-r-md border border-gray-300 bg-white px-2 py-2 text-sm font-medium text-gray-500 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-600 dark:bg-dark-700 dark:text-gray-400 dark:hover:bg-dark-600"
           :aria-label="t('pagination.next')"
         >
           <Icon name="chevronRight" size="md" />
         </button>
       </nav>
+    </div>
+    <div v-if="showJump || showCount" class="flex w-full flex-wrap items-center justify-end gap-3">
+      <span v-if="!totalKnown" class="mr-auto text-sm text-gray-500 sm:hidden">{{ t('pagination.totalUnknown') }}</span>
+      <button
+        v-if="showCount && !totalKnown"
+        type="button"
+        class="btn btn-ghost btn-sm"
+        :disabled="countLoading || loading"
+        @click="emit('request:total')"
+      >
+        <Icon :name="countLoading ? 'refresh' : 'calculator'" size="sm" :class="{ 'animate-spin': countLoading }" />
+        {{ t(countLoading ? 'pagination.counting' : 'pagination.countTotal') }}
+      </button>
+      <form v-if="showJump" class="flex items-center gap-2" @submit.prevent="submitJump">
+        <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+          {{ t('pagination.jumpTo') }}
+          <input
+            v-model="jumpPage"
+            type="number"
+            inputmode="numeric"
+            min="1"
+            step="1"
+            :max="totalKnown ? totalPages : undefined"
+            :disabled="loading"
+            class="input w-20 text-sm"
+            :placeholder="t('pagination.jumpPlaceholder')"
+            :aria-label="t('pagination.jumpTo')"
+            @input="jumpError = false"
+            @keyup.enter.prevent="submitJump"
+          />
+        </label>
+        <button type="button" class="btn btn-ghost btn-sm h-9 w-9 px-0" :disabled="loading" :title="t('pagination.jumpAction')" :aria-label="t('pagination.jumpAction')" @click="submitJump">
+          <Icon name="arrowRight" size="sm" />
+        </button>
+      </form>
+      <p v-if="jumpError" class="w-full text-right text-xs text-rose-600" role="alert">{{ t('pagination.invalidPage') }}</p>
     </div>
   </div>
 </template>
@@ -134,29 +159,43 @@ interface Props {
   pageSizeOptions?: number[]
   showPageSizeSelector?: boolean
   showJump?: boolean
+  totalKnown?: boolean
+  hasMore?: boolean
+  itemCount?: number
+  loading?: boolean
+  showCount?: boolean
+  countLoading?: boolean
 }
 
 interface Emits {
   (e: 'update:page', page: number): void
   (e: 'update:pageSize', pageSize: number): void
+  (e: 'request:total'): void
 }
 
 const props = withDefaults(defineProps<Props>(), {
   pageSizeOptions: () => getConfiguredTablePageSizeOptions(),
   showPageSizeSelector: true,
-  showJump: false
+  showJump: false,
+  totalKnown: true,
+  hasMore: false,
+  loading: false,
+  showCount: false,
+  countLoading: false
 })
 
 const emit = defineEmits<Emits>()
 
 const totalPages = computed(() => Math.ceil(props.total / props.pageSize))
+const canNext = computed(() => props.totalKnown ? props.page < totalPages.value : props.hasMore)
 
 const fromItem = computed(() => {
-  if (props.total === 0) return 0
+  if (props.totalKnown ? props.total === 0 : props.itemCount === 0) return 0
   return (props.page - 1) * props.pageSize + 1
 })
 
 const toItem = computed(() => {
+  if (!props.totalKnown && props.itemCount !== undefined) return props.itemCount > 0 ? (props.page - 1) * props.pageSize + props.itemCount : 0
   const to = props.page * props.pageSize
   return to > props.total ? props.total : to
 })
@@ -176,11 +215,12 @@ const pageSizeSelectOptions = computed(() => {
 })
 
 const jumpPage = ref('')
+const jumpError = ref(false)
 
 const visiblePages = computed(() => {
   const pages: (number | string)[] = []
   const maxVisible = 7
-  const total = totalPages.value
+  const total = props.totalKnown ? totalPages.value : props.page + (props.hasMore ? 1 : 0)
 
   if (total <= maxVisible) {
     // Show all pages if total is small
@@ -217,12 +257,13 @@ const visiblePages = computed(() => {
 })
 
 const goToPage = (newPage: number) => {
-  if (newPage >= 1 && newPage <= totalPages.value && newPage !== props.page) {
+  if (!props.loading && Number.isSafeInteger(newPage) && newPage >= 1 && (!props.totalKnown || newPage <= totalPages.value) && newPage !== props.page) {
     emit('update:page', newPage)
   }
 }
 
 const handlePageSizeChange = (value: string | number | boolean | null) => {
+  if (props.loading) return
   if (value === null || typeof value === 'boolean') return
   const newPageSize = normalizeTablePageSize(typeof value === 'string' ? parseInt(value, 10) : value)
   setPersistedPageSize(newPageSize)
@@ -232,9 +273,13 @@ const handlePageSizeChange = (value: string | number | boolean | null) => {
 const submitJump = () => {
   const value = String(jumpPage.value).trim()
   if (!value) return
-  const pageNum = Number.parseInt(value, 10)
-  if (Number.isNaN(pageNum)) return
-  const nextPage = Math.min(Math.max(pageNum, 1), totalPages.value)
+  const pageNum = Number(value)
+  if (!Number.isSafeInteger(pageNum) || pageNum < 1 || !Number.isSafeInteger(pageNum * props.pageSize)) {
+    jumpError.value = true
+    return
+  }
+  const nextPage = props.totalKnown ? Math.min(pageNum, totalPages.value) : pageNum
+  jumpError.value = false
   jumpPage.value = ''
   goToPage(nextPage)
 }

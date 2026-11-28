@@ -16,7 +16,7 @@ async function openDialog() {
   listCleanupTasks.mockResolvedValueOnce(page(1))
   const wrapper = mount(UsageCleanupDialog, {
     props: { show: false, filters: {}, startDate: '2026-09-01', endDate: '2026-09-02' },
-    global: { stubs: { BaseDialog: { template: '<div><slot/><slot name="footer"/></div>' }, UsageFilters: true, ConfirmDialog: true, Pagination: true } },
+    global: { stubs: { BaseDialog: { template: '<div><slot/><slot name="footer"/></div>' }, UsageFilters: true, ConfirmDialog: true, Pagination: true, DateRangePicker: true } },
   })
   await wrapper.setProps({ show: true })
   await flushPromises()
@@ -24,6 +24,14 @@ async function openDialog() {
 }
 
 describe('cleanup task pagination', () => {
+  it('不把秒级查询范围自动扩大成整日清理', async () => {
+    const wrapper = await openDialog()
+    await wrapper.setProps({ show: false, startDate: '2026-11-28T10:15:20', endDate: '2026-11-28T10:15:21' })
+    listCleanupTasks.mockResolvedValueOnce(page(1))
+    await wrapper.setProps({ show: true })
+    expect(wrapper.get('.btn-danger').attributes('disabled')).toBeDefined()
+    expect(wrapper.findComponent({ name: 'DateRangePicker' }).props()).toMatchObject({ startDate: '', endDate: '' })
+  })
   it.each(['success', 'failure'])('ignores an older page request that completes with %s', async (outcome) => {
     const wrapper = await openDialog()
     let resolve!: (value: object) => void
