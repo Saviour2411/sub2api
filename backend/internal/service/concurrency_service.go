@@ -423,9 +423,8 @@ func (s *ConcurrencyService) IncrementWaitCount(ctx context.Context, userID int6
 
 	result, err := s.cache.IncrementWaitCount(ctx, userID, maxWait)
 	if err != nil {
-		// On error, allow the request to proceed (fail open)
 		logger.LegacyPrintf("service.concurrency", "Warning: increment wait count failed for user %d: %v", userID, err)
-		return true, nil
+		return false, &SlotOperationError{Phase: "wait", SlotType: "user", Err: err}
 	}
 	return result, nil
 }
@@ -455,7 +454,7 @@ func (s *ConcurrencyService) IncrementAccountWaitCount(ctx context.Context, acco
 	result, err := s.cache.IncrementAccountWaitCount(ctx, accountID, maxWait)
 	if err != nil {
 		logger.LegacyPrintf("service.concurrency", "Warning: increment wait count failed for account %d: %v", accountID, err)
-		return true, nil
+		return false, &SlotOperationError{Phase: "wait", SlotType: "account", Err: err}
 	}
 	return result, nil
 }

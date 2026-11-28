@@ -783,6 +783,13 @@ func (s *GatewayService) SelectAccountWithLoadAwareness(ctx context.Context, gro
 		if !s.checkAndRegisterSession(ctx, acc, sessionHash) {
 			continue // 会话限制已满，尝试下一个账号
 		}
+		// 负载因子和等待快照不等同于硬并发上限；有空槽时不应被残留等待挡住。
+		if acquired, acquireErr := s.tryAcquireAccountSlot(ctx, acc.ID, acc.Concurrency); acquireErr == nil && acquired.Acquired {
+			if sessionHash != "" && s.cache != nil {
+				_ = s.bindGatewayStickySessionDuringSelection(ctx, groupID, sessionHash, acc.ID)
+			}
+			return s.newSelectionResult(ctx, acc, true, acquired.ReleaseFunc, nil)
+		}
 		return s.newSelectionResult(ctx, acc, false, nil, &AccountWaitPlan{
 			AccountID:      acc.ID,
 			MaxConcurrency: acc.Concurrency,

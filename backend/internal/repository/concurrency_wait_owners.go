@@ -11,7 +11,7 @@ import (
 // 花括号内容与旧key完全相同，使两键在Redis Cluster落入相同slot。
 func waitOwnersKey(key string) string { return "concurrency:wait_owners:{" + key + "}" }
 
-// 旧版本的字符串计数只读兼容；新版本只增减自己的字段，不重置同伴或旧进程计数。
+// 旧版本的字符串计数只读兼容；只纠正本实例字段，不重置同伴或旧进程计数。
 const readWaitOwnersLua = `
 redis.replicate_commands()
 local now=tonumber(redis.call('TIME')[1])
@@ -26,20 +26,29 @@ end
 
 const mutateWaitOwnersLua = `
 local owner=ARGV[1]
-local delta=tonumber(ARGV[2])
+local count=tonumber(ARGV[2])
 local limit=tonumber(ARGV[3])
 local ttl=tonumber(ARGV[4])
-local count=tonumber((string.match(redis.call('HGET',KEYS[2],owner) or '', '^(%d+):'))) or 0
-if delta>0 and total>=limit then return {0,now} end
-if delta<0 and count==0 then return {0,now} end
-count=math.max(0,count+delta)
+local sequence=tonumber(ARGV[5])
+local previous,result=string.match(redis.call('GET',KEYS[3]) or '', '^(%d+):(%d+)$')
+if previous and tonumber(previous)>=sequence then
+ if tonumber(previous)==sequence then return {tonumber(result),now} end
+ return {0,now}
+end
+local owned=tonumber((string.match(redis.call('HGET',KEYS[2],owner) or '', '^(%d+):'))) or 0
+total=total-owned+count
+local allowed=1
+if tonumber(ARGV[6])>0 then
+ if total>=limit then allowed=0 else count=count+1 end
+end
 if count==0 then redis.call('HDEL',KEYS[2],owner)
 else
  redis.call('HSET',KEYS[2],owner,tostring(count)..':'..tostring(now+ttl))
  local remaining=redis.call('TTL',KEYS[2])
  if remaining<ttl then redis.call('EXPIRE',KEYS[2],ttl) end
 end
-return {1,now}
+redis.call('SET',KEYS[3],tostring(sequence)..':'..tostring(allowed),'EX',math.max(120,ttl*2))
+return {allowed,now}
 `
 
 var mutateWaitOwnersScript = redis.NewScript(readWaitOwnersLua + mutateWaitOwnersLua)
@@ -48,29 +57,41 @@ func (c *concurrencyCache) readWait(ctx context.Context, cmd redis.Scripter, key
 	return cmd.Eval(ctx, readWaitOwnersLua+`return total`, []string{key, waitOwnersKey(key)})
 }
 func (c *concurrencyCache) mutateWait(ctx context.Context, key string, delta, maxWait int) (int64, int64, error) {
+	// 请求已经结束等待，即使取锁或 Redis 失败也不能继续把它视为活跃等待。
+	// 零计数保留到纠偏获确认，后台续租会重试绝对值写入，而不是重复减一。
+	if delta < 0 {
+		c.ownedMu.Lock()
+		c.waitKeys[key] = max(0, c.waitKeys[key]-1)
+		c.ownedMu.Unlock()
+	}
 	unlock, err := c.lockWaitKey(ctx, key)
 	if err != nil {
 		return 0, 0, err
 	}
 	defer unlock()
-	result, now, err := runScriptInt64Pair(ctx, c.rdb, mutateWaitOwnersScript, []string{key, waitOwnersKey(key)}, c.owner, delta, maxWait, c.waitQueueTTLSeconds)
+	c.ownedMu.Lock()
+	count := c.waitKeys[key]
+	c.waitKeys[key] = count
+	c.waitSequence++
+	sequence := c.waitSequence
+	c.ownedMu.Unlock()
+	revisionKey := "concurrency:wait_revision:{" + key + "}:" + c.owner
+	result, now, err := runScriptInt64Pair(ctx, c.rdb, mutateWaitOwnersScript,
+		[]string{key, waitOwnersKey(key), revisionKey}, c.owner, count, maxWait, c.waitQueueTTLSeconds, sequence, max(delta, 0))
 	if err == nil {
 		c.ownedMu.Lock()
 		defer c.ownedMu.Unlock()
 		if result == 1 && delta > 0 {
 			c.waitKeys[key]++
 		}
-		if delta < 0 {
-			c.waitKeys[key]--
-			if c.waitKeys[key] <= 0 {
-				delete(c.waitKeys, key)
-			}
+		if count == 0 && c.waitKeys[key] == 0 {
+			delete(c.waitKeys, key)
 		}
 	}
 	return result, now, err
 }
 
-// RefreshOwnedLeases只刷新本进程仍持有的槽和等待字段；不复活已释放的槽。
+// RefreshOwnedLeases 续租仍在使用的槽，并按本地真实等待数纠偏本实例字段。
 func (c *concurrencyCache) RefreshOwnedLeases(ctx context.Context) error {
 	type lease struct{ key, member string }
 	var slots []lease
@@ -86,7 +107,7 @@ func (c *concurrencyCache) RefreshOwnedLeases(ctx context.Context) error {
 	}
 	c.ownedMu.Unlock()
 	const batchSize = 128
-	for len(slots) > 0 || len(waits) > 0 {
+	for len(slots) > 0 {
 		pipe := c.rdb.Pipeline()
 		n := 0
 		for len(slots) > 0 && n < batchSize {
@@ -99,13 +120,13 @@ func (c *concurrencyCache) RefreshOwnedLeases(ctx context.Context) error {
 			}
 			pipe.Eval(ctx, renewOwnedSlotLua, []string{slot.key, index}, slot.member, c.slotTTLSeconds, strings.TrimPrefix(slot.key, prefix))
 		}
-		for len(waits) > 0 && n < batchSize {
-			key := waits[0]
-			waits = waits[1:]
-			n++
-			pipe.Eval(ctx, readWaitOwnersLua+mutateWaitOwnersLua, []string{key, waitOwnersKey(key)}, c.owner, 0, 0, c.waitQueueTTLSeconds)
-		}
 		if _, err := pipe.Exec(ctx); err != nil {
+			return err
+		}
+	}
+	for _, key := range waits {
+		// 与准入按键协调，取锁后读取最新计数，旧快照不能恢复已释放的等待。
+		if _, _, err := c.mutateWait(ctx, key, 0, 0); err != nil {
 			return err
 		}
 	}

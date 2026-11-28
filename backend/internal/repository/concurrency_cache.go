@@ -274,6 +274,7 @@ type concurrencyCache struct {
 	ownedSlots          map[string]map[string]bool
 	waitKeys            map[string]int
 	waitLocks           map[string]*waitKeyLock
+	waitSequence        uint64
 	rdb                 *redis.Client
 	slotTTLSeconds      int // 槽位过期时间（秒）
 	waitQueueTTLSeconds int // 等待队列过期时间（秒）

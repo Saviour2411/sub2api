@@ -858,6 +858,34 @@ func TestInvalidateAvailableModelsCache_ByDimensions(t *testing.T) {
 	})
 }
 
+func TestSelectAccountWithLoadAwareness_FallbackChecksRealCapacity(t *testing.T) {
+	for _, acquired := range []bool{true, false} {
+		t.Run(map[bool]string{true: "free_slot", false: "hard_limit"}[acquired], func(t *testing.T) {
+			factor := 1
+			account := Account{ID: 1102, Platform: PlatformAnthropic, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true, Concurrency: 10000, LoadFactor: &factor}
+			cache := stubConcurrencyCache{
+				loadMap:        map[int64]*AccountLoadInfo{1102: {AccountID: 1102, CurrentConcurrency: 16, WaitingCount: 100, LoadRate: 11600}},
+				acquireResults: map[int64]bool{1102: acquired},
+			}
+			svc := &GatewayService{
+				accountRepo:        stubOpenAIAccountRepo{accounts: []Account{account}},
+				concurrencyService: NewConcurrencyService(cache),
+				cfg:                &config.Config{RunMode: config.RunModeStandard, Gateway: config.GatewayConfig{Scheduling: config.GatewaySchedulingConfig{LoadBatchEnabled: true, FallbackWaitTimeout: time.Second, FallbackMaxWaiting: 100}}},
+			}
+			ctx := context.WithValue(context.Background(), ctxkey.ForcePlatform, PlatformAnthropic)
+			result, err := svc.SelectAccountWithLoadAwareness(ctx, nil, "", "", nil, "", int64(0))
+			require.NoError(t, err)
+			require.Equal(t, acquired, result.Acquired)
+			if acquired {
+				require.Nil(t, result.WaitPlan, "有真实空槽时不应被旧实例残留的满队列挡住")
+				result.ReleaseFunc()
+			} else {
+				require.NotNil(t, result.WaitPlan, "真实硬并发限制必须继续生效")
+			}
+		})
+	}
+}
+
 func TestSelectAccountWithLoadAwareness_StickyReadReuse(t *testing.T) {
 	now := time.Now().Add(-time.Minute)
 	account := Account{

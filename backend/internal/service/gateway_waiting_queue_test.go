@@ -83,20 +83,21 @@ func TestWaitingQueueFull_Returns429Signal(t *testing.T) {
 	require.False(t, allowed, "账号等待队列满时应返回 false")
 }
 
-// TestWaitingQueue_FailOpen_OnCacheError 测试 Redis 故障时 fail-open
-func TestWaitingQueue_FailOpen_OnCacheError(t *testing.T) {
+// Redis 结果未知必须向处理器暴露，不能触发不属于当前请求的计数释放。
+func TestWaitingQueue_CacheErrorIsNotSuccessfulAdmission(t *testing.T) {
 	cache := &stubConcurrencyCacheForTest{waitErr: errors.New("redis connection refused")}
 	svc := NewConcurrencyService(cache)
 
-	// 用户级：Redis 错误时允许通过
 	allowed, err := svc.IncrementWaitCount(context.Background(), 1, 25)
-	require.NoError(t, err, "Redis 错误不应向调用方传播")
-	require.True(t, allowed, "Redis 故障时应 fail-open 放行")
+	var operation *SlotOperationError
+	require.ErrorAs(t, err, &operation)
+	require.Equal(t, "user", operation.SlotType)
+	require.False(t, allowed)
 
-	// 账号级：同样 fail-open
 	allowed, err = svc.IncrementAccountWaitCount(context.Background(), 1, 10)
-	require.NoError(t, err, "Redis 错误不应向调用方传播")
-	require.True(t, allowed, "Redis 故障时应 fail-open 放行")
+	require.ErrorAs(t, err, &operation)
+	require.Equal(t, "account", operation.SlotType)
+	require.False(t, allowed)
 }
 
 // TestCalculateMaxWait_Scenarios 测试最大等待队列大小计算

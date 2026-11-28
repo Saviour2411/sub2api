@@ -1,5 +1,13 @@
 # 二次开发功能台账
 
+## 2026-11-28 等待计数超时泄漏与假性队满修复
+
+关联 `CUST-BILL-008`、`CUST-OPS-001`。生产账号1102在20:15出现102次等待计数释放超时，活动实例继续续租残留的100个等待，导致Claude-AWSB-VIP普通请求被本地429拒绝。修复将本实例真实等待数作为纠偏依据：请求结束即减少本地计数，零值保留到Redis确认，既有续租任务补偿失败；绝对值写入和单调操作序号防止重复增减、旧快照及迟到命令恢复已结束的等待。保留旧计数格式及同伴实例字段，不清空共享Redis。
+
+计数准入结果未知时不再伪装已成功计数；用户排队返回503，账号路径仍可继续尝试硬并发槽但不误减其他请求。Anthropic通用调度的兜底排队先核验真实并发槽，避免负载因子或旧实例残留等待在有空位时阻断请求；硬并发、会话配额、模型和利润门约束不变。不修改生产负载因子、资源、响应头超时、扣费串行及5秒usage task预算，不增加数据库迁移。
+
+用户授权本地验收构建并蓝绿发布，保持0.1.272，不运行CI、不更新tag；仅允许回收当前遗留蓝槽i53989889673a4d11bd960a13acbb21da，新切流形成的旧绿槽不包含在强退授权中。验收与实际发布结果见 `docs/operations/2026-11-28-wait-queue-recovery.md`。
+
 ## 2026-11-24 客户端响应型号配置
 
 新增 `CUST-GW-017`。管理员可在「二开功能 → 网关配置 → 客户端响应型号」开启全局回写，选择返回客户端原始请求型号，或将响应声明的型号写为空字符串。开关默认关闭。协议没有声明型号的增量、工具参数和正文原样交付。用量审计继续记录上游声明的型号。
@@ -304,7 +312,7 @@ CI 测试夹具修复：隔离 Nginx 初次 warmup 曾在 TLS 就绪前执行而
 | `CUST-BILL-006` | 高并发余额扣费整流 | 单实例内对同一用户的余额扣费事务串行排队，不同用户仍可并行；usage worker 使用 `SubmitKeyed(userID)` 在执行前按用户聚合，同一热用户只占一个 worker，任务真正开始执行时再创建超时 context，默认及生产继续保持 5 秒 usage task 超时。WS 每轮独立结算 usage，余额事务 gate 继续在 `BeginTx` 前提供最终进程内串行。 2026-09-24 上游适配：简易模式新增可选API Key时间窗口检查，不改变按用户串行扣费、既有队列和5秒任务超时。 2026-09-30 上游适配：实际流 usage、账号成本门禁和失败去重合入后，按用户串行扣费及5秒任务超时保持不变。 2026-10-13 上游适配：GatewayHandler 必记账任务改用 SubmitKeyed(userID)，同步回退由10秒统一到5秒；队列满或已停止仍执行，计费完成后释放在途预留。 2026-11-07 配额镜像落库在原 usage task 中执行，继承剩余 deadline，最多五秒，不追加独立执行预算；失败保留告警。 2026-11-18 上游适配：保留SubmitKeyed按用户串行及更短deadline；上游批量仓储和合并器保留代码与测试，但生产注入继续直连原仓储，不启用重置截止时间的合并器。 2026-11-20 上游适配：按用户 SubmitKeyed 串行扣费、5秒用量任务超时与现有仓储注入保持，未启用替代合并器。 | `backend/internal/repository/usage_billing_repo.go`、`backend/internal/service/gateway_usage_billing.go`、`backend/internal/service/usage_record_worker_pool.go` | 生效中 |
 
 | `CUST-BILL-007` | 一次性自动授信 | 默认关闭，按用户配置阈值（默认1000）和固定正向金额，单位与账户余额一致、保留8位精度。独立后台启动即查，此后每60秒分批检查正常用户；仅 `users.balance` 严格小于阈值且本代次未使用时入账。锁定用户和配置，在单事务中写余额、授信流水、`temporary_credit` 充值历史及鉴权缓存失效事件，以用户＋代次唯一约束防止多实例和重试重复加款；余额缓存失败持久重试并延迟二次删除。只通过校验当前代次的独立确认操作恢复机会，普通保存、开关切换、充值和重置链接均不恢复；不自动扣回，不计真实充值累计，不产生返佣和充值赠送。网关扣费路径、按用户串行和5秒用量任务超时不变。 | `backend/internal/service/temporary_credit_worker.go`、`backend/internal/repository/user_customization_repo.go`、`backend/migrations/237_user_customizations.sql` | 生效中 |
-| `CUST-BILL-008` | 在途预留可靠性与 Redis 并发保护 | 余额、订阅及 API Key 预留幂等，结果未知保留清理责任，释放有确认状态与有界补偿；余额被在途请求占用返回 429。共享模式和代次支持蓝绿兼容与累计，正常累计不全量求和，每批最多清理 128 条。槽位获取含客户端重试共用两秒预算，结果未知幂等清理；网络调用移出全局锁，槽位与索引合并更新，续租有界且不复活已释放成员。保留按用户扣费串行、5 秒 usage task 超时和生产资源参数。 2026-11-07 上游同步保留在途预留交接、按用户串行扣费与真实 Redis 保护。 2026-11-18 上游适配：上游汇总结算优化不改变在途预留引用交接、释放补偿和5秒usage task预算。 | `backend/internal/repository/billing_inflight.lua`、`backend/internal/service/billing_inflight_reservation.go`、`backend/internal/pkg/cleanupqueue/queue.go`、`backend/internal/repository/concurrency_wait_owners.go`、`deploy/blue-green/deploy.py` | 生效中 |
+| `CUST-BILL-008` | 在途预留可靠性与 Redis 并发保护 | 余额、订阅及 API Key 预留幂等，结果未知保留清理责任，释放有确认状态与有界补偿；余额被在途请求占用返回 429。共享模式和代次支持蓝绿兼容与累计，正常累计不全量求和，每批最多清理 128 条。槽位获取含客户端重试共用两秒预算，结果未知幂等清理；网络调用移出全局锁，槽位与索引合并更新，续租有界且不复活已释放成员。等待释放失败也更新本地真实计数，续租按本实例绝对值纠偏，操作序号阻止重复和迟到写入；准入未知不误计数，兜底排队先检查真实硬并发槽。保留同伴及旧版计数、按用户扣费串行、5 秒 usage task 超时和生产资源参数。 2026-11-07 上游同步保留在途预留交接、按用户串行扣费与真实 Redis 保护。 2026-11-18 上游适配：上游汇总结算优化不改变在途预留引用交接、释放补偿和5秒usage task预算。 | `backend/internal/repository/billing_inflight.lua`、`backend/internal/service/billing_inflight_reservation.go`、`backend/internal/pkg/cleanupqueue/queue.go`、`backend/internal/repository/concurrency_wait_owners.go`、`deploy/blue-green/deploy.py` | 生效中 |
 
 `CUST-BILL-005` 使用明细补充：管理员和用户共用 `UsageTable.vue` 在延时列总耗时下显示首字后平均估算输出速率（两位小数、`tk/s`），口径为 `output_tokens × 1000 ÷ (duration_ms − first_token_ms)`。仅有有效时间数据的 HTTP 流式文本和 WS 文本逐轮适用；非流式、媒体、Live、缺失时间、非正输出或非正时间差显示 `-`。不新增用量数据库字段，不改运维看板及导出口径；入口为 `frontend/src/utils/usageOutputRate.ts` 和共用 `UsageTable.vue`。
 

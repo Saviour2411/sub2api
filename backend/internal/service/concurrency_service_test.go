@@ -536,14 +536,13 @@ func TestIncrementWaitCount_QueueFull(t *testing.T) {
 	require.False(t, allowed)
 }
 
-func TestIncrementWaitCount_FailOpen(t *testing.T) {
-	// Redis 错误时应 fail-open（允许请求通过）
+func TestIncrementWaitCount_BackendErrorIsNotCounted(t *testing.T) {
 	cache := &stubConcurrencyCacheForTest{waitErr: errors.New("redis timeout")}
 	svc := NewConcurrencyService(cache)
 
 	allowed, err := svc.IncrementWaitCount(context.Background(), 1, 25)
-	require.NoError(t, err, "Redis 错误不应传播")
-	require.True(t, allowed, "Redis 错误时应 fail-open")
+	require.Error(t, err)
+	require.False(t, allowed, "结果未知不能伪装成功并导致后续误减其他等待")
 }
 
 func TestIncrementWaitCount_NilCache(t *testing.T) {
@@ -600,13 +599,13 @@ func TestGetAccountConcurrencyBatch(t *testing.T) {
 	}
 }
 
-func TestIncrementAccountWaitCount_FailOpen(t *testing.T) {
+func TestIncrementAccountWaitCount_BackendErrorIsNotCounted(t *testing.T) {
 	cache := &stubConcurrencyCacheForTest{waitErr: errors.New("redis error")}
 	svc := NewConcurrencyService(cache)
 
 	allowed, err := svc.IncrementAccountWaitCount(context.Background(), 1, 10)
-	require.NoError(t, err, "Redis 错误不应传播")
-	require.True(t, allowed, "Redis 错误时应 fail-open")
+	require.Error(t, err)
+	require.False(t, allowed, "结果未知不能伪装成功并导致后续误减其他等待")
 }
 
 func TestIncrementAccountWaitCount_NilCache(t *testing.T) {
