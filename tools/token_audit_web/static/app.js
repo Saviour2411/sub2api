@@ -108,7 +108,7 @@ function renderSignatures(job) {
     }));
   }
   const signatures = rows.filter(row => row.test === "signature");
-  if (signatures.length) html += '<h3>签名变更矩阵</h3>'+table(["序号", "场景 / 样本", "测试项", "HTTP", "结果", "原样对照", "证据"], signatures.map(row => [row.round, esc(row.signature.scenario+' / '+row.signature.sample), esc(row.signature.label), esc(row.result.http_status), tag(row.signature.outcome), tag(row.signature.controls_valid?'pass':'unknown'), evidenceButton(row.request_ref)]));
+  if (signatures.length) html += '<h3>签名变更矩阵</h3>'+table(["序号", "场景 / 样本", "测试项 / 实际操作", "HTTP", "结果", "原样对照", "证据"], signatures.map(row => [row.round, esc(row.signature.scenario+' / '+row.signature.sample), requestOperationMarkup(row), esc(row.result.http_status), tag(row.signature.outcome), tag(row.signature.controls_valid?'pass':'unknown'), evidenceButton(row.request_ref)]));
   $("#view-signatures").innerHTML = html || '<div class="empty-state"><i data-lucide="shield-question"></i><h2>暂无签名样本</h2></div>';
 }
 function renderRequests(job){renderEvidenceRequests(job);}

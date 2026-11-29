@@ -1,6 +1,54 @@
 "use strict";
 let workbenchReady=false, evidenceDocument=null, requestTest="", requestState="";
 let evidenceRevision=0, evidenceController, artifactJobId="", artifactRef="", artifactMarkup="", artifactRevision=0, artifactController, artifactTimer;
+const signatureOperations = {
+  seed: ["取得签名来源", "发送新的思考请求，取得后续测试使用的真实思考内容和签名。"],
+  original_before: ["前置原样对照", "在变更测试前，原样回放思考内容和真实签名并续接对话；正常完成是预期结果。"],
+  original_mid: ["中途原样对照", "在变更测试中途，再次原样回放思考内容和真实签名；正常完成是预期结果。"],
+  original_after: ["后置原样对照", "在变更测试结束后，再次原样回放思考内容和真实签名；正常完成是预期结果。"],
+  random_a: ["等长随机签名A", "将签名载荷替换为等长随机字节后重新编码，保留思考文本。"],
+  random_b: ["等长随机签名B", "重新生成另一份等长随机签名，保留思考文本。"],
+  char_head: ["头部修改一个字符", "只替换签名开头的一个字符，并确认解码后的签名字节发生变化。"],
+  char_middle: ["中部修改一个字符", "只替换签名中部的一个字符，并确认解码后的签名字节发生变化。"],
+  char_tail: ["尾部修改一个字符", "只替换签名最后一个非填充字符，并确认解码后的签名字节发生变化。"],
+  char_random: ["随机位置修改一个字符", "随机选择一个非填充位置，只替换一个字符，并确认签名字节发生变化。"],
+  decoded_bitflip: ["解码后翻转一个比特", "解码签名，在中间字节随机翻转1个比特，再重新编码；保留思考文本。"],
+  splice: ["拼接另一真实签名的片段", "解码后保留原签名前半段，用另一份真实签名的字节填充后半段，再重新编码。"],
+  truncate_tail: ["截去末尾四个字符", "仅删除签名字符串末尾4个字符，保留思考文本。"],
+  truncate_half: ["截断至约一半长度", "仅保留签名字符串的前半段，保留思考文本。"],
+  append: ["签名字符串末尾追加字符", "保留真实签名原串，在末尾追加8个随机字符；不先解码，属于编码边界测试。"],
+  append_decoded_payload: ["解码后追加8字节再编码", "先解码真实签名，实际追加8个随机字节，再重新编码；签名载荷发生变化。"],
+  empty: ["空字符串签名", "保留signature字段，但将值设为空字符串；保留思考文本。"],
+  missing: ["删除signature字段", "仅删除思考块中的signature字段，保留思考文本和思考块。"],
+  invalid_alphabet: ["签名包含非法编码字符", "将签名中间的一个字符替换为感叹号，制造非法编码字符。"],
+  null: ["signature设为null", "保留signature字段，但将值设为null；保留思考文本。"],
+  foreign_signature: ["使用另一响应的完整签名", "仅换入另一份真实响应的完整签名，保留本条思考文本；检查签名与文本的绑定行为。"],
+  thinking_append: ["保留签名并追加思考文本", "真实签名保持不变，仅在思考文本末尾追加一段合成内容；检查绑定行为。"],
+  thinking_replace: ["保留签名并替换思考文本", "真实签名保持不变，将思考文本替换为另一段合成内容；检查绑定行为。"],
+  drop_block: ["删除整个思考块", "同时移除整个思考块及其中的文本和签名，继续请求；观察兼容性。"],
+  foreign_block: ["替换另一响应的完整思考块", "将另一份真实响应的思考文本和签名一起换入，继续请求；观察兼容性。"]
+};
+const relayOperations = {
+  seed: ["取得工具调用来源", "请求模型思考并调用arithmetic_check，取得带真实签名的工具调用。"],
+  original_before: ["前置原样续接", "保留原题、思考内容和签名，提交工具结果中的六位编号，检查是否正确回显。"],
+  original_after: ["后置原样续接", "测试结束后再次提交原样续接请求，检查是否仍能正确回显工具结果中的六位编号。"],
+  changed_question: ["仅修改原题", "将原题中的19^607改为23^601，保留思考内容、真实签名和工具结果，观察续接行为。"],
+  cross: ["跨渠道续接", "将来源渠道的完整思考及工具调用交给另一渠道，换用新的工具结果编号，检查是否正确回显。"]
+};
+function requestOperation(row) {
+  if(row.test==="signature")return Object.hasOwn(signatureOperations,row.signature?.case)?signatureOperations[row.signature.case]:[row.signature?.label||"未记录具体用例","当前记录未包含具体变更信息，详情以请求体为准。"];
+  if(row.test==="signature_relay")return Object.hasOwn(relayOperations,row.relay?.case)?relayOperations[row.relay.case]:["工具续接","当前记录未包含具体续接用例，详情以请求体为准。"];
+  if(row.test==="conversation")return ["第"+row.round+"轮连续对话",Number(row.round)===1?"发送带独立缓存前缀的首轮请求，记录输入、缓存创建和缓存读取Token。":"携带前几轮实际回答继续对话，检查本轮输入、缓存命中及与上一轮缓存的衔接。"];
+  if(row.test==="fingerprint")return ["固定请求快照回放","重放第"+row.round+"个固定请求快照，对照可信指纹的总输入Token；不拼接本次生成的回答。"];
+  if(row.test==="signature_freshness")return ["解析签发时间","发送新的思考请求，解析返回签名的f21时间，核对请求发送和收到签名的时间窗口。"];
+  if(row.test==="concurrency")return ["并发批次中的独立请求","按配置并发发送请求，记录本次首字时间、完成耗时和响应完整性。"];
+  if(row.test==="intelligence")return [row.question_title||row.intelligence?.title||"按题目生成作品","发送该题配置的提示词及生成参数，保存返回的SVG、HTML或文本，供查看作品。"];
+  return ["未记录具体操作","当前记录缺少可识别的测试项，详情以请求体为准。"];
+}
+function requestOperationMarkup(row) {
+  const [title,detail]=requestOperation(row);
+  return '<div class="request-operation"><span class="operation-title">'+esc(title)+'</span><span class="operation-detail">'+esc(detail)+'</span></div>';
+}
 function updateQuestionButtons() {
   const count = document.querySelectorAll(".iq-question").length;
   $("#add-question").disabled = count >= 4;
@@ -53,13 +101,13 @@ function renderEvidenceRequests(job){
   const rows=job.summary?.rows||[];
   let controls='<div class="request-filters"><select id="request-test" aria-label="筛选检测项"><option value="">全部项目</option>'+[...new Set(rows.map(r=>r.test))].map(t=>'<option value="'+esc(t)+'" '+(requestTest===t?'selected':'')+'>'+esc(testNames[t]||t)+'</option>').join('')+'</select><select id="request-state" aria-label="筛选检测结果"><option value="">全部结果</option>'+['fail','unknown','review','pass'].map(s=>'<option value="'+s+'" '+(requestState===s?'selected':'')+'>'+labels[s]+'</option>').join('')+'</select></div>';
   const filtered=rows.filter(r=>(!requestTest||r.test===requestTest)&&(!requestState||r.assessment?.status===requestState));
-  $("#view-requests").innerHTML=controls+table(["项目 / 模型","结果","HTTP / 结束","耗时","请求ID","证据"],filtered.map(r=>[
-    esc((testNames[r.test]||r.test)+" / "+r.round)+'<span class="history-url">'+esc(r.request_model||r.result.response_model||job.config.model)+'</span>',
+  $("#view-requests").innerHTML=controls+table(["项目 / 实际操作","结果","HTTP / 结束","耗时","请求ID","证据"],filtered.map(r=>[
+    esc((testNames[r.test]||r.test)+" / "+r.round)+requestOperationMarkup(r)+'<span class="history-url">'+esc(r.request_model||r.result.response_model||job.config.model)+'</span>',
     tag(r.assessment?.status||"unknown")+'<div class="field-note">'+esc(r.assessment?.reason||"")+'</div>',esc(r.result.http_status)+" / "+esc(r.result.stop_reason||r.result.error),num(r.result.elapsed_seconds,2)+"s",
     '<span class="mono">'+esc(Object.entries(r.result.ids||{}).map(([k,v])=>k+": "+v).join("\n")||r.result.message_id||r.result.client_request_id||"未返回")+'</span>',evidenceButton(r.request_ref)
   ]));
   $("#request-test").onchange=e=>{requestTest=e.target.value;renderEvidenceRequests(job);};$("#request-state").onchange=e=>{requestState=e.target.value;renderEvidenceRequests(job);};icons();
-  if(!job.summary&&job.evidence_count){const id=job.id;api('/api/jobs/'+id+'/evidence').then(data=>{if(current?.id!==id||current.summary)return;$("#view-requests").innerHTML=table(["项目","开始时间","HTTP","证据"],data.items.map(r=>[esc(testNames[r.test]||r.test||"请求"),esc(date(r.started_at)),esc(r.http_status),evidenceButton(r.id)]));icons();}).catch(e=>error(e.message));}
+  if(!job.summary&&job.evidence_count){const id=job.id;api('/api/jobs/'+id+'/evidence').then(data=>{if(current?.id!==id||current.summary)return;$("#view-requests").innerHTML=table(["项目 / 实际操作","开始时间","HTTP","证据"],data.items.map(r=>[esc(testNames[r.test]||r.test||"请求")+requestOperationMarkup(r),esc(date(r.started_at)),esc(r.http_status),evidenceButton(r.id)]));icons();}).catch(e=>error(e.message));}
 }
 function downloadText(content,name,mime="text/plain") {
   saveBlob(new Blob([content],{type:mime+";charset=utf-8"}),name);
@@ -76,7 +124,8 @@ async function showEvidence(ref) {
     if(revision!==evidenceRevision||current?.id!==jobId||!dialog.open)return;
     evidenceDocument=data; $("#evidence-download").disabled=false;
     dialog.querySelector("h2").textContent="请求证据"+(data.test?" · "+(testNames[data.test]||data.test):"")+(data.round?" · 第"+data.round+"次":"");
-    $("#evidence-content").innerHTML='<p class="mono">'+esc(data.url)+'</p>'+(data.legacy?'<p class="notice">历史任务仅保留解析结果，未保存原始HTTP响应。</p>':'')+'<h3>请求标识与响应头</h3><pre id="evidence-headers"></pre><h3>请求体</h3><pre id="evidence-request"></pre><h3>原始响应</h3><pre id="evidence-response"></pre><details><summary>解析结果</summary><pre id="evidence-result"></pre></details>';
+    const row=(current.summary?.rows||[]).find(item=>item.request_ref===ref);
+    $("#evidence-content").innerHTML='<h3>实际操作</h3>'+requestOperationMarkup(row||data)+'<p class="mono">'+esc(data.url)+'</p>'+(data.legacy?'<p class="notice">历史任务仅保留解析结果，未保存原始HTTP响应。</p>':'')+'<h3>请求标识与响应头</h3><pre id="evidence-headers"></pre><h3>请求体</h3><pre id="evidence-request"></pre><h3>原始响应</h3><pre id="evidence-response"></pre><details><summary>解析结果</summary><pre id="evidence-result"></pre></details>';
     $("#evidence-headers").textContent=JSON.stringify({客户端请求ID:data.result?.client_request_id,消息ID:data.result?.message_id,返回请求ID:data.result?.ids,请求头:data.request_headers,响应头:data.response_headers},null,2);
     $("#evidence-request").textContent=JSON.stringify(data.request,null,2);$("#evidence-response").textContent=data.response_body||"尚未收到响应体";$("#evidence-result").textContent=JSON.stringify(data.result||{},null,2);
   } catch(err) {
