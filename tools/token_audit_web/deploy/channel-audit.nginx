@@ -20,7 +20,7 @@ server {
     ssl_certificate /etc/letsencrypt/live/audit.87-76-198-249.sslip.io/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/audit.87-76-198-249.sslip.io/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
-    client_max_body_size 32k;
+    client_max_body_size 256k;
     client_body_timeout 15s;
     client_header_timeout 15s;
     keepalive_timeout 30s;

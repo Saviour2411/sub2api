@@ -281,7 +281,7 @@ class WorkflowTests(WorkspaceTest):
         for index in range(3):
             self.assertEqual(calls[index + 3][1], FIXTURE["cases"][index]["request"])
             self.assertIsNone(summary["rows"][index + 3]["cache_check"])
-        for path in output.iterdir():
+        for path in (p for p in output.rglob("*") if p.is_file()):
             self.assertNotIn(KEY, path.read_text(encoding="utf-8-sig"))
         self.assertNotIn(KEY, console)
 
@@ -318,7 +318,7 @@ class WorkflowTests(WorkspaceTest):
         self.assertEqual(code, 3)
         self.assertEqual(len(calls), 1)
         self.assertNotIn(KEY, text)
-        for path in output.iterdir():
+        for path in (p for p in output.rglob("*") if p.is_file()):
             self.assertNotIn(KEY, path.read_text(encoding="utf-8-sig"))
 
     def test_refusal_does_not_fabricate_next_turn(self):
@@ -344,7 +344,7 @@ class WorkflowTests(WorkspaceTest):
         self.assertEqual(code, 3)
         self.assertEqual(calls, ["/target/v1/messages"])
         self.assertNotIn(KEY, console)
-        for path in output.iterdir():
+        for path in (p for p in output.rglob("*") if p.is_file()):
             self.assertNotIn(KEY, path.read_text(encoding="utf-8-sig"))
 
     def test_model_mismatch_invalidates_reference_comparison(self):

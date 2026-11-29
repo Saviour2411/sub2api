@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import copy
+import re
 import json
 import math
 import os
@@ -35,6 +37,11 @@ def parser():
     p.add_argument("--key", help="目标API Key；也可设TOKEN_AUDIT_API_KEY环境变量")
     p.add_argument("--model", help="测试模型；默认" + DEFAULT_MODEL + "，指定指纹文件时默认使用其模型")
     p.add_argument("--tests", default="conversation,fingerprint", help="逗号分隔测试项，默认conversation,fingerprint")
+    p.add_argument("--test-models", default=os.environ.get("TOKEN_AUDIT_TEST_MODELS", "{}"), help="专用项模型映射JSON")
+    p.add_argument("--iq-questions", default=os.environ.get("TOKEN_AUDIT_IQ_QUESTIONS"), help="智商题JSON数组，默认内置SVG题")
+    p.add_argument("--iq-effort", choices=("max", "high", "medium", "low", "none"), default="max", help="智商题思考强度，none关闭")
+    p.add_argument("--iq-max-tokens", type=int, default=128000, help="智商题输出上限，默认128000")
+    p.add_argument("--iq-timeout", type=int, default=1200, help="智商题每题超时秒数，默认1200")
     p.add_argument("--list-tests", action="store_true", help="列出可用测试项，不发起请求")
     p.add_argument("--list-models", action="store_true", help="列出自带指纹的模型，不代表上游完整模型列表")
     p.add_argument("--fingerprint-file", type=Path, help="载入自定义可信指纹JSON")
@@ -76,6 +83,13 @@ def workspace_path(path):
 
 
 def validate(args):
+    from token_audit.intelligence import DEFAULT_QUESTIONS, validate_questions
+    args.iq_questions = validate_questions(json.loads(args.iq_questions) if args.iq_questions else copy.deepcopy(DEFAULT_QUESTIONS))
+    if not 1 <= args.iq_max_tokens <= 128000 or not 10 <= args.iq_timeout <= 3600:
+        raise ValueError("智商题输出上限1至128000，超时10至3600秒")
+    args.test_models = json.loads(args.test_models)
+    if not isinstance(args.test_models, dict) or any(k not in ("fingerprint", "signature", "signature_relay") or not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9._:/-]{1,150}", v) for k, v in args.test_models.items()):
+        raise ValueError("专用项模型配置无效")
     selected = [part.strip() for part in args.tests.split(",")]
     if not selected or len(selected) != len(set(selected)) or any(name not in TESTS for name in selected):
         raise ValueError("测试项无效或重复，请使用--list-tests查看")
@@ -150,7 +164,7 @@ def validate(args):
     return selected, fingerprint
 
 
-def main(argv=None):
+def _main(argv=None):
     p = parser()
     args = p.parse_args(argv)
     if args.list_tests:
@@ -164,10 +178,12 @@ def main(argv=None):
     try:
         selected, fingerprint = validate(args)
         plan = {"model": args.model, "url": args.url, "tests": selected,
-                "target_requests_max": sum(TESTS[name].request_limit(args) for name in selected if name != "fingerprint" or args.model == fingerprint["model"]),
+                "target_requests_max": sum(TESTS[name].request_limit(args) for name in selected if name != "fingerprint" or args.test_models.get(name, args.model) == fingerprint["model"]),
                 "reference_requests_max": 3 if args.reference_url else 0,
-                "fingerprint_id": fingerprint["id"] if "fingerprint" in selected and fingerprint["model"] == args.model else None,
-                "fingerprint_expected_totals": [sum(c["expected_usage"][k] for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")) for c in fingerprint["cases"]] if "fingerprint" in selected and fingerprint["model"] == args.model else None,
+                "fingerprint_id": fingerprint["id"] if "fingerprint" in selected and fingerprint["model"] == args.test_models.get("fingerprint", args.model) else None,
+                "fingerprint_expected_totals": [sum(c["expected_usage"][k] for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")) for c in fingerprint["cases"]] if "fingerprint" in selected and fingerprint["model"] == args.test_models.get("fingerprint", args.model) else None,
+                "test_models": args.test_models,
+                "intelligence": {"questions": len(args.iq_questions), "effort": args.iq_effort, "max_tokens": args.iq_max_tokens, "timeout": args.iq_timeout} if "intelligence" in selected else None,
                 "reference_url": args.reference_url,
                 "peer_url": args.peer_url,
                 "peer_requests_max": 5 if args.peer_url and "signature_relay" in selected else 0,
@@ -194,6 +210,8 @@ def main(argv=None):
         client = MessagesClient(args.url, args.key, args.timeout, args.auth)
         reference = MessagesClient(args.reference_url, args.reference_key, args.timeout, args.reference_auth) if args.reference_url else None
         args.output.mkdir(parents=True, exist_ok=False)
+        os.environ["TOKEN_AUDIT_EVIDENCE_DIR"] = str(args.output / "evidence")
+        os.environ["TOKEN_AUDIT_REDACT_SECRETS"] = json.dumps(secrets)
         (args.output / "plan.json").write_text(json.dumps(redact(plan, secrets), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         print("配置错误：" + redact(str(exc), secrets), file=sys.stderr)
@@ -206,7 +224,14 @@ def main(argv=None):
             if context.stop_reason:
                 context.skips.append({"test": name, "reason": context.stop_reason})
                 continue
-            TESTS[name].run(context)
+            context.active_test = name
+            original_model = args.model
+            args.model = args.test_models.get(name, original_model)
+            try:
+                TESTS[name].run(context)
+            finally:
+                args.model = original_model
+        context.active_test = "conversation"
         run_live_reference(context)
         if args.save_fingerprint:
             captured = fingerprint_from_conversation([r for r in context.rows if r["test"] == "conversation"], args.model)
@@ -246,6 +271,19 @@ def main(argv=None):
         context.say("- " + message)
     context.say("报告：" + str(args.output / "report.md"))
     return 130 if interrupted else summary["exit_code"]
+
+
+def main(argv=None):
+    names = ("TOKEN_AUDIT_EVIDENCE_DIR", "TOKEN_AUDIT_REDACT_SECRETS")
+    previous = {name: os.environ.get(name) for name in names}
+    try:
+        return _main(argv)
+    finally:
+        for name, value in previous.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
 
 
 if __name__ == "__main__":
