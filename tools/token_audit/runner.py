@@ -15,6 +15,7 @@ from .signatures import run_signature, signature_request_limit, summarize_signat
 from .concurrency import run_concurrency, report_lines as concurrency_report
 from .freshness import run_freshness, request_limit as freshness_limit, report_lines as freshness_report
 from .relay import run_relay, request_limit as relay_limit, report_lines as relay_report
+from .intelligence import run_intelligence
 
 
 @dataclass(frozen=True)
@@ -116,6 +117,8 @@ class RunContext:
         self.concurrency_summary = None
         self.freshness_summary = None
         self.relay_summary = None
+        self.intelligence_summary = None
+        self.active_test = None
 
     def emit(self, kind, **data):
         event = redact({"kind": kind, **data}, self.secrets)
@@ -126,14 +129,19 @@ class RunContext:
         print(redact(text, self.secrets), flush=True)
 
     def note(self, code, message, level="incomplete", row=None):
-        (row["observations"] if row is not None else self.notes).append(observation(code, message, level))
+        item = observation(code, message, level)
+        if self.active_test:
+            item["test"] = self.active_test
+        (row["observations"] if row is not None else self.notes).append(item)
 
     def call(self, test_name, number, body, session, *, capture_content=False, check_usage=True, details=None, client=None, endpoint_role="A"):
         if self.stop_reason:
             raise ValueError(self.stop_reason)
         self.say("[" + test_name + "] 第" + str(number) + "轮请求中")
         self.emit("request_start", test=test_name, round=number, started_at=utc_now(), request=body, **(details or {}))
-        result = (client or self.client).generate(body, session, capture_content=capture_content)
+        active_client = client or self.client
+        active_client.evidence_context = {"test": test_name, "round": number, "endpoint_role": endpoint_role, **(details or {})}
+        result = active_client.generate(body, session, capture_content=capture_content)
         if redact(result, self.secrets) != result:
             result["success"] = False
             result["protocol_success"] = False
@@ -265,15 +273,27 @@ def run_live_reference(context):
             break
 
 
+@register("intelligence", "可配置智商题与SVG/HTML作品，质量待人工评阅", max_requests=lambda options: len(options.iq_questions))
+def intelligence(context):
+    run_intelligence(context)
+
+
 def summarize(context, selected):
-    signature_summary = summarize_signatures(context) if "signature" in selected else None
+    original_model = context.options.model
+    context.options.model = getattr(context.options, "test_models", {}).get("signature", original_model)
+    try:
+        context.active_test = "signature"
+        signature_summary = summarize_signatures(context) if "signature" in selected else None
+    finally:
+        context.options.model = original_model
+        context.active_test = None
     notes = list(context.notes)
     for row in context.rows:
         notes.extend(row["observations"])
     for name in selected:
         attempted = [r for r in context.rows if r["test"] == name]
         if len(attempted) != TESTS[name].request_limit(context.options):
-            notes.append(observation("test_incomplete", name + "未取得全部预期轮次", "incomplete"))
+            notes.append({**observation("test_incomplete", name + "未取得全部预期轮次", "incomplete"), "test": name})
     if context.reference and any(r["test"] == "conversation" and r.get("comparison") is None for r in context.rows):
         notes.append(observation("reference_incomplete", "部分对话没有完成实时参照", "incomplete"))
     incomplete = bool(context.skips or any(n["level"] == "incomplete" for n in notes))
@@ -290,8 +310,10 @@ def summarize(context, selected):
             "compared_requests": len(comparisons), "input_quantity_evaluated": bool(comparisons),
             "tolerance_tokens": context.options.tolerance_tokens, "tolerance_ratio": context.options.tolerance_ratio,
             "skipped_tests": context.skips, "observations": notes, "rows": context.rows,
+            "expected_requests": {name: TESTS[name].request_limit(context.options) for name in selected},
             "signature": signature_summary, "concurrency": context.concurrency_summary,
-            "signature_freshness": context.freshness_summary, "signature_relay": context.relay_summary}
+            "signature_freshness": context.freshness_summary, "signature_relay": context.relay_summary,
+            "intelligence": context.intelligence_summary, "test_models": getattr(context.options, "test_models", {})}
 
 
 def request_id(result):
@@ -335,6 +357,10 @@ def report_text(summary):
         lines.append("- " + message.replace("\n", " "))
     for skipped in summary["skipped_tests"]:
         lines.append("- " + skipped["test"] + "：" + skipped["reason"])
+    if summary.get("intelligence"):
+        lines.extend(["", "## 智商题作品", "", "生成成功与题目质量分开；作品待人工评阅，不自动给智商分数。"] )
+        for case in summary["intelligence"]["cases"]:
+            lines.append("- " + case["title"] + "：" + case["status"] + "，格式=" + case["format"] + "，请求证据=" + str(case.get("evidence_id")))
     lines.extend(["", "## 请求定位", "", "| 测试项 | 轮次 | 开始时间（UTC） | 请求或消息ID |", "|---|---:|---|---|"])
     for row in summary["rows"]:
         lines.append("| " + row["test"] + " | " + str(row["round"]) + " | " + row["result"]["started_at"] + " | " + str(request_id(row["result"])) + " |")

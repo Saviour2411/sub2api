@@ -197,6 +197,7 @@ def run_concurrency(context):
     run_id = uuid.uuid4()
     client = MessagesClient(context.client.url, context.client.key, options.timeout, options.auth,
                             ssl_context=ssl.create_default_context(), connect_timeout=min(30.0, options.timeout))
+    client.evidence_context = {"test": "concurrency", "endpoint_role": "A"}
     barrier = threading.Barrier(options.concurrency + 1)
     clock = {}
     rows = []
@@ -210,7 +211,7 @@ def run_concurrency(context):
         barrier.wait(timeout=60)
         started = time.perf_counter()
         result = client.generate(body, session)
-        result.update(sequence=index, requested_model=options.model, client_request_id=session,
+        result.update(sequence=index, requested_model=options.model,
                       start_offset_seconds=started - clock["start"],
                       end_offset_seconds=started - clock["start"] + result["elapsed_seconds"])
         result["success"] = bool(result["success"] and result["response_model"] == options.model)

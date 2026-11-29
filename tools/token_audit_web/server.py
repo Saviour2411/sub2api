@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import hmac
+import html
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
@@ -25,15 +27,18 @@ from urllib.parse import urlsplit
 
 from token_audit.protocol import MessagesClient, endpoint_url, redact, utc_now
 from token_audit.freshness import catalog
+from token_audit.intelligence import DEFAULT_QUESTIONS, EFFORTS, validate_questions, output_format
+from token_audit_web.assessment import annotate
 
 TOOLS = Path(__file__).resolve().parents[1]
 STATIC = Path(__file__).resolve().parent / "static"
 FILES = {"report.md", "summary.json", "events.jsonl", "rounds.csv", "signature-cases.csv", "concurrency.csv", "plan.json"}
-TESTS = ("conversation", "fingerprint", "signature_freshness", "signature_relay", "signature", "concurrency")
-DEFAULTS = {"model": "claude-opus-5-5", "freshness_models": "claude-opus-5-5,claude-sonnet-4-6",
+TESTS = ("conversation", "fingerprint", "signature_freshness", "signature_relay", "signature", "concurrency", "intelligence")
+DEFAULTS = {"model": "claude-opus-5-5", "freshness_models": "",
             "tests": ["conversation", "fingerprint", "signature_freshness"], "concurrency": 200,
             "timeout": 180, "signature_samples": 2, "freshness_samples": 2, "freshness_interval": 3,
-            "load_max_tokens": 2048, "auth": "x-api-key", "peer_auth": "x-api-key", "require_awsb": False}
+            "load_max_tokens": 2048, "auth": "x-api-key", "peer_auth": "x-api-key", "require_awsb": False,
+            "test_models": {}, "iq_questions": DEFAULT_QUESTIONS, "iq_effort": "max", "iq_max_tokens": 128000, "iq_timeout": 1200}
 
 
 def save_json(path, value):
@@ -54,11 +59,12 @@ def public_url(value, enforce=True):
     return url
 
 
-def normalize(data, enforce=True):
+def connection_config(data, enforce=True):
+    """目录查询只验证连接信息，不受尚未完成的测试配置影响。"""
     if not isinstance(data, dict):
         raise ValueError("请求必须是JSON对象")
-    config = {**DEFAULTS, **{k: data[k] for k in DEFAULTS if k in data}}
-    for name in ("url", "key", "peer_url", "peer_key", "label"):
+    config = {"auth": data.get("auth", "x-api-key")}
+    for name in ("url", "key"):
         value = data.get(name, "")
         if not isinstance(value, str):
             raise ValueError(name + "必须为字符串")
@@ -66,39 +72,63 @@ def normalize(data, enforce=True):
     if not config["url"]:
         raise ValueError("请填写渠道URL")
     config["url"] = public_url(config["url"], enforce)
+    key = config["key"]
+    if not key:
+        raise ValueError("请填写渠道Key")
+    if len(key) > 512 or any(ord(c) < 33 or ord(c) > 126 for c in key):
+        raise ValueError("Key必须是无空白的ASCII文本")
+    if config["auth"] not in ("x-api-key", "bearer"):
+        raise ValueError("认证方式无效")
+    if redact(config["url"], [key]) != config["url"]:
+        raise ValueError("渠道地址不得包含Key")
+    return config
+
+
+def normalize(data, enforce=True):
+    connection = connection_config(data, enforce)
+    config = {**copy.deepcopy(DEFAULTS), **{k: data[k] for k in DEFAULTS if k in data}}
+    config.update(connection)
+    for name in ("peer_url", "peer_key", "label"):
+        value = data.get(name, "")
+        if not isinstance(value, str):
+            raise ValueError(name + "必须为字符串")
+        config[name] = value.strip()
     if (not isinstance(config["tests"], list) or not config["tests"] or len(config["tests"]) != len(set(config["tests"]))
             or any(t not in TESTS for t in config["tests"])):
         raise ValueError("请选择有效且不重复的测试项")
     config["tests"] = [t for t in TESTS if t in config["tests"]]
-    for name in ("key", "peer_key"):
+    for name in ("peer_key",):
         value = config[name]
         if len(value) > 512 or (value and any(ord(c) < 33 or ord(c) > 126 for c in value)):
             raise ValueError("Key必须是无空白的ASCII文本")
-    if not config["key"]:
-        raise ValueError("请填写渠道Key")
     if config["peer_url"]:
         if "signature_relay" not in config["tests"] or not config["peer_key"]:
             raise ValueError("对端需要选择工具续接并填写对端Key")
         config["peer_url"] = public_url(config["peer_url"], enforce)
     elif config["peer_key"]:
         raise ValueError("请填写续接对端URL")
-    for name in ("auth", "peer_auth"):
+    for name in ("peer_auth",):
         if config[name] not in ("x-api-key", "bearer"):
             raise ValueError("认证方式无效")
     if type(config["require_awsb"]) is not bool or (config["require_awsb"] and "signature_freshness" not in config["tests"]):
         raise ValueError("AWSB标记要求启用现签测试")
     for name, low, high in (("concurrency", 1, 200), ("timeout", 10, 300), ("signature_samples", 2, 5),
-                            ("freshness_samples", 2, 5), ("freshness_interval", 1, 60), ("load_max_tokens", 128, 8192)):
+                            ("freshness_samples", 2, 5), ("freshness_interval", 1, 60), ("load_max_tokens", 128, 8192), ("iq_max_tokens", 1, 128000), ("iq_timeout", 10, 3600)):
         if type(config[name]) is not int or not low <= config[name] <= high:
             raise ValueError(name + "范围为" + str(low) + "至" + str(high))
     if not isinstance(config["model"], str) or not re.fullmatch(r"[A-Za-z0-9._:/-]{1,150}", config["model"]):
         raise ValueError("模型名格式无效")
     if not isinstance(config["freshness_models"], str):
         raise ValueError("现签模型格式无效")
-    models = [m.strip() for m in config["freshness_models"].split(",")]
+    models = [m.strip() for m in (config["freshness_models"] or config["model"]).split(",")]
     if not 1 <= len(models) <= 4 or len(set(models)) != len(models) or any(not re.fullmatch(r"[A-Za-z0-9._:/-]{1,150}", m) for m in models):
         raise ValueError("现签模型需为1至4个不重复模型")
-    config["freshness_models"] = ",".join(models)
+    config["freshness_models"] = ",".join(models) if config["freshness_models"].strip() else ""
+    if not isinstance(config["test_models"], dict) or any(k not in ("fingerprint", "signature", "signature_relay") or not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9._:/-]{1,150}", v) for k, v in config["test_models"].items()):
+        raise ValueError("专用项模型配置无效")
+    validate_questions(config["iq_questions"])
+    if config["iq_effort"] not in EFFORTS:
+        raise ValueError("智商题思考强度无效")
     if len(config["label"]) > 80:
         raise ValueError("渠道名称最多80字")
     config["label"] = config["label"] or urlsplit(config["url"]).netloc
@@ -110,8 +140,10 @@ def normalize(data, enforce=True):
 def command(config, output, dry=False):
     args = [sys.executable, "-B", "-u", str(TOOLS / "probe_token_audit.py"), "--url", config["url"], "--model", config["model"],
             "--tests", ",".join(config["tests"]), "--output", str(output), "--load-origin", "服务器2网页服务"]
-    for name in ("auth", "concurrency", "timeout", "signature_samples", "freshness_models", "freshness_samples", "freshness_interval", "load_max_tokens"):
+    for name in ("auth", "concurrency", "timeout", "signature_samples", "freshness_samples", "freshness_interval", "load_max_tokens", "iq_effort", "iq_max_tokens", "iq_timeout"):
         args.extend(["--" + name.replace("_", "-"), str(config[name])])
+    if config["freshness_models"]:
+        args.extend(["--freshness-models", config["freshness_models"]])
     if config["require_awsb"]:
         args.append("--require-awsb")
     if config["peer_url"]:
@@ -124,6 +156,8 @@ def command(config, output, dry=False):
 def environment(config, public_only):
     env = {k: v for k, v in os.environ.items() if not k.startswith("TOKEN_AUDIT_")}
     env.update(TOKEN_AUDIT_API_KEY=config["key"], TOKEN_AUDIT_PEER_KEY=config["peer_key"],
+               TOKEN_AUDIT_IQ_QUESTIONS=json.dumps(config["iq_questions"], ensure_ascii=False),
+               TOKEN_AUDIT_TEST_MODELS=json.dumps(config["test_models"]),
                TOKEN_AUDIT_PUBLIC_ONLY="1" if public_only else "0", PYTHONIOENCODING="utf-8", PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1")
     return env
 
@@ -262,8 +296,12 @@ class Jobs:
         summary = folder / "result" / "summary.json"
         if summary.exists() and job["state"] not in ("running", "cancelling"):
             job["summary"] = json.loads(summary.read_text(encoding="utf-8"))
-            # 网页列表保留诊断字段，完整提示词和签名仅通过报告下载获取。
+            annotate(job["summary"])
+            for index, row in enumerate(job["summary"]["rows"]):
+                row["request_ref"] = row["result"].get("evidence_id") or "legacy-" + str(index)
+            # 列表保持轻量；完整证据通过按需接口读取。
             for row in job["summary"]["rows"]:
+                row["request_model"] = (row.get("request") or {}).get("model", job["config"]["model"])
                 row.pop("request", None)
                 result = row["result"]
                 for key in ("assistant_content", "text", "error_excerpt"):
@@ -281,7 +319,32 @@ class Jobs:
                         completed += 1
         job["completed_requests"] = len(job["summary"]["rows"]) if job.get("summary") else completed
         job["files"] = [name for name in sorted(FILES) if (folder / "result" / name).is_file()]
+        job["evidence_count"] = sum(1 for _ in (folder / "result" / "evidence").glob("*.json"))
         return job
+
+    def evidence(self, job_id, evidence_id):
+        if re.fullmatch(r"legacy-[0-9]+", evidence_id):
+            summary = json.loads((self.root / job_id / "result" / "summary.json").read_text(encoding="utf-8"))
+            index = int(evidence_id[7:])
+            if index >= len(summary.get("rows", [])):
+                raise ValueError("请求记录不存在")
+            row = summary["rows"][index]
+            url = (summary.get("signature_relay") or {}).get("peer_url") if row.get("endpoint_role") == "B" else summary.get("url")
+            return {"id": evidence_id, "url": url, "test": row.get("test"), "round": row.get("round"), "request": row.get("request"), "result": row["result"], "legacy": True,
+                    "response_body": row["result"].get("error_excerpt") or row["result"].get("text", ""), "response_headers": row["result"].get("ids", {})}
+        if not re.fullmatch(r"[a-f0-9]{32}", evidence_id):
+            raise ValueError("请求证据编号无效")
+        folder = self.root / job_id / "result" / "evidence"
+        path = folder / (evidence_id + ".json")
+        if not path.is_file():
+            raise ValueError("该请求尚无原始证据，历史任务可能未启用记录")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        body = folder / (evidence_id + ".body.txt")
+        data["response_body"] = ""
+        if body.exists():
+            with body.open(encoding="utf-8", newline="") as handle:
+                data["response_body"] = handle.read()
+        return data
 
 
 class App(ThreadingHTTPServer):
@@ -309,11 +372,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.send_header("Content-Security-Policy", (headers or {}).get("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"))
         for key, value in (headers or {}).items():
-            self.send_header(key, value)
+            if key != "Content-Security-Policy":
+                self.send_header(key, value)
         self.end_headers()
-        self.wfile.write(raw)
+        if self.command != "HEAD":
+            self.wfile.write(raw)
 
     def body(self):
         if self.headers.get("Content-Type", "").split(";", 1)[0] != "application/json":
@@ -321,7 +386,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Transfer-Encoding"):
             raise ValueError("不支持分块请求体")
         size = int(self.headers.get("Content-Length", "0"))
-        if not 0 < size <= 32768:
+        if not 0 < size <= 262144:
             raise ValueError("请求体长度无效")
         self.connection.settimeout(15)
         value = json.loads(self.rfile.read(size))
@@ -391,14 +456,39 @@ class Handler(BaseHTTPRequestHandler):
             with self.server.jobs.lock:
                 jobs = [dict(j) for j in self.server.jobs.jobs.values()]
             return self.reply(200, {"jobs": sorted(jobs, key=lambda j: j["created_at"], reverse=True)})
-        if path in ("/api/jobs", "/api/plan", "/api/models") and method == "POST":
+        if path == "/api/models" and method == "POST":
+            config = connection_config(self.body(), self.server.jobs.public_only)
+            result = catalog(MessagesClient(config["url"], config["key"], 20, config["auth"]))
+            return self.reply(200, redact(result, [config["key"]]))
+        if path in ("/api/jobs", "/api/plan") and method == "POST":
             config = normalize(self.body(), self.server.jobs.public_only)
-            if path == "/api/models":
-                result = catalog(MessagesClient(config["url"], config["key"], 20, config["auth"]))
-                return self.reply(200, redact(result, [config["key"], config["peer_key"]]))
             if path == "/api/plan":
                 return self.reply(200, self.server.jobs.plan(config))
             return self.reply(201, self.server.jobs.add(config))
+        preview_match = re.fullmatch(r"/api/jobs/([a-f0-9]{24})/preview/([a-f0-9]{32}|legacy-[0-9]+)", path)
+        if method in ("GET", "HEAD") and preview_match:
+            job_id, evidence_id = preview_match.groups()
+            if job_id not in self.server.jobs.jobs:
+                return self.reply(404, {"error": "任务不存在"})
+            evidence = self.server.jobs.evidence(job_id, evidence_id)
+            kind, content = output_format(evidence.get("result", {}).get("text", ""))
+            if kind == "text":
+                content = "<pre style='white-space:pre-wrap;overflow-wrap:anywhere'>" + html.escape(content) + "</pre>"
+            policy = "sandbox; default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; frame-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+            return self.reply(200, content.encode("utf-8"), "text/html; charset=utf-8", {"Content-Security-Policy": policy})
+        evidence_match = re.fullmatch(r"/api/jobs/([a-f0-9]{24})/evidence(?:/([a-f0-9]{32}|legacy-[0-9]+))?", path)
+        if method == "GET" and evidence_match:
+            job_id, evidence_id = evidence_match.groups()
+            if job_id not in self.server.jobs.jobs:
+                return self.reply(404, {"error": "任务不存在"})
+            if evidence_id:
+                return self.reply(200, self.server.jobs.evidence(job_id, evidence_id))
+            folder = self.server.jobs.root / job_id / "result" / "evidence"
+            items = []
+            for file in sorted(folder.glob("*.json"), key=lambda p: p.stat().st_mtime):
+                item = json.loads(file.read_text(encoding="utf-8"))
+                items.append({k: item.get(k) for k in ("id", "test", "round", "url", "started_at", "http_status", "state")})
+            return self.reply(200, {"items": items})
         match = re.fullmatch(r"/api/jobs/([a-f0-9]{24})(?:/(cancel|delete|files/([^/]+)))?", path)
         if match:
             job_id, action, filename = match.groups()
@@ -428,6 +518,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.handle_method("GET")
+
+    def do_HEAD(self):
+        self.handle_method("HEAD")
 
     def do_POST(self):
         self.handle_method("POST")

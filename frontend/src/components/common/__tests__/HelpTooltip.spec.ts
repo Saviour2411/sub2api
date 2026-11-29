@@ -217,6 +217,26 @@ describe('HelpTooltip', () => {
     expect(tooltip.style.top).toBe('152px')
   })
 
+  it('keeps the tooltip inside a narrow mobile viewport', async () => {
+    vi.stubGlobal('innerWidth', 375)
+    const wrapper = mount(HelpTooltip, {
+      attachTo: document.body,
+      props: { content: 'edge details' },
+    })
+    const trigger = wrapper.get('.group')
+    const tooltip = getTooltipElement()
+    // 图标贴在视口左侧、靠近顶部：居中会向左溢出，上方也放不下
+    vi.spyOn(trigger.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 40, 16, 16))
+    vi.spyOn(tooltip, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 256, 80))
+    Object.defineProperty(tooltip.firstElementChild, 'scrollHeight', { configurable: true, value: 80 })
+
+    await trigger.trigger('mouseenter')
+    await nextTick()
+
+    expect(tooltip.style.left).toBe('8px')
+    expect(tooltip.style.top).toBe('64px')
+  })
+
   it.each(['window scroll', 'nested scroll', 'resize'] as const)(
     'recalculates viewport coordinates for an open tooltip on %s',
     async (change) => {

@@ -11,6 +11,8 @@ import os
 import socket
 import threading
 import time
+import uuid
+from .evidence import Evidence
 from datetime import datetime, timezone
 from urllib.parse import urlsplit, urlunsplit
 
@@ -114,6 +116,7 @@ class MessageParser:
         self.terminal_complete = False
         self.event_counts = {}
         self.text_chars = 0
+        self.max_text_chars = MAX_TEXT_CHARS
         self.thinking_chars = 0
         self.upstream_error = None
         self.timing_started = time.perf_counter()
@@ -125,7 +128,7 @@ class MessageParser:
         if not isinstance(text, str) or type(index) is not int or index < 0:
             raise ProtocolError("文本块格式无效")
         self.text_chars += len(text)
-        if self.text_chars > MAX_TEXT_CHARS:
+        if self.text_chars > self.max_text_chars:
             raise ProtocolError("回答文本超过上限")
         self.texts[index] = text if replace else self.texts.get(index, "") + text
         if text.strip():
@@ -361,6 +364,7 @@ class MessagesClient:
                   "connect_seconds": None, "request_sent_seconds": None, "headers_seconds": None,
                   "first_body_byte_seconds": None, "timed_out": False}
         parser = ContentMessageParser() if capture_content else MessageParser()
+        parser.max_text_chars = getattr(self, "max_text_chars", MAX_TEXT_CHARS)
         parser.timing_started = started
         parsed = urlsplit(self.url)
         conn_type = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
@@ -370,7 +374,16 @@ class MessagesClient:
         conn = conn_type(parsed.hostname, parsed.port, **kwargs)
         response, timer = None, None
         expired = threading.Event()
+        headers = {**CLIENT_HEADERS, "x-claude-code-session-id": session, "x-client-request-id": str(uuid.uuid4())}
+        headers["Authorization" if self.auth == "bearer" else "x-api-key"] = ("Bearer " if self.auth == "bearer" else "") + self.key
+        evidence = None
+        result["client_request_id"] = headers["x-client-request-id"]
         try:
+            if os.environ.get("TOKEN_AUDIT_EVIDENCE_DIR"):
+                secrets = [self.key, os.environ.get("TOKEN_AUDIT_API_KEY", ""), os.environ.get("TOKEN_AUDIT_PEER_KEY", ""), os.environ.get("TOKEN_AUDIT_REFERENCE_KEY", "")]
+                secrets.extend(json.loads(os.environ.get("TOKEN_AUDIT_REDACT_SECRETS", "[]")))
+                evidence = Evidence(self.url, body, session, headers, secrets, redact, result["started_at"], getattr(self, "evidence_context", None))
+                result["evidence_id"] = evidence.id
             conn.connect()
             check_public_peer(conn)
             result["connect_seconds"] = time.perf_counter() - started
@@ -390,12 +403,6 @@ class MessagesClient:
             timer = threading.Timer(remaining, expire)
             timer.daemon = True
             timer.start()
-            headers = {**CLIENT_HEADERS, "x-claude-code-session-id": session,
-                       "x-client-request-id": session}
-            if self.auth == "bearer":
-                headers["Authorization"] = "Bearer " + self.key
-            else:
-                headers["x-api-key"] = self.key
             raw = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             result["request_bytes"] = len(raw)
             result["stage"] = "send"
@@ -407,6 +414,8 @@ class MessagesClient:
             response = conn.getresponse()
             result["headers_seconds"] = time.perf_counter() - started
             result["http_status"] = response.status
+            if evidence:
+                evidence.headers(response.status, response.getheaders())
             result["ids"] = {k.lower(): v for k, v in response.getheaders()
                              if k.lower() in ("request-id", "cf-ray", "x-client-request-id") or k.lower().endswith("-request-id")}
             is_sse = "text/event-stream" in response.getheader("content-type", "").lower()
@@ -414,7 +423,7 @@ class MessagesClient:
             result["stage"] = "body"
             stream = SSEDecoder(parser)
             chunks, received = [], 0
-            limit = MAX_RESPONSE_BYTES if response.status == 200 else 16384
+            limit = getattr(self, "response_limit", MAX_RESPONSE_BYTES) if response.status == 200 else 16384
             while True:
                 chunk = response.read1(min(65536, limit - received + 1))
                 if not chunk:
@@ -422,7 +431,10 @@ class MessagesClient:
                 if result["first_body_byte_seconds"] is None:
                     result["first_body_byte_seconds"] = time.perf_counter() - started
                 received += len(chunk)
+                if evidence:
+                    evidence.feed(chunk[:max(0, limit - (received - len(chunk)))])
                 if received > limit:
+                    result["response_truncated"] = True
                     if response.status == 200:
                         raise ProtocolError("响应体超过上限")
                     chunks.append(chunk[:max(0, limit - sum(len(c) for c in chunks))])
@@ -462,10 +474,20 @@ class MessagesClient:
             if response:
                 response.close()
             conn.close()
+            if evidence:
+                try:
+                    evidence.close_body()
+                except OSError as exc:
+                    result["evidence_error"] = str(exc)
         result.update(parser.result())
         result.update(input_metrics(parser.usage))
         result["finished_at"] = utc_now()
         result["elapsed_seconds"] = observed_end - started
         result["protocol_success"] = result["http_status"] == 200 and parser.terminal_complete and not result["error"]
         result["success"] = bool(result["protocol_success"] and result["text"].strip() and parser.stop_reason == "end_turn")
+        if evidence:
+            try:
+                evidence.finish(result)
+            except OSError as exc:
+                result["evidence_error"] = str(exc)
         return result

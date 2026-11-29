@@ -191,7 +191,7 @@ class FreshnessIntegrationTests(WorkspaceTest):
 
     def test_key_never_persisted(self):
         code, data = self.run_test(Endpoint(), "secrets")
-        for path in (self.folder / "secrets").iterdir():
+        for path in (p for p in (self.folder / "secrets").rglob("*") if p.is_file()):
             self.assertNotIn(KEY.encode(), path.read_bytes())
 
 
@@ -212,7 +212,7 @@ class RelayTests(WorkspaceTest):
             source = next(r for r in data["rows"] if r["relay"]["case"] == "seed" and r["relay"]["source"] == row["relay"]["source"])
             self.assertEqual(row["request"]["messages"][0], source["request"]["messages"][0])
             self.assertEqual(row["request"]["messages"][1]["content"], source["result"]["assistant_content"])
-        for path in output.iterdir():
+        for path in (p for p in output.rglob("*") if p.is_file()):
             self.assertNotIn(b"second-key-private", path.read_bytes())
 
     def test_changed_question_acceptance_warns_and_refusal_invalidates(self):

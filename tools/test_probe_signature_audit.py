@@ -417,7 +417,7 @@ class SignatureWorkflowTests(WorkspaceTest):
                 self.assertEqual(code, 3)
                 self.assertEqual(len(endpoint.calls), 1)
                 self.assertNotIn(KEY, output)
-                for file in folder.iterdir():
+                for file in (p for p in folder.rglob("*") if p.is_file()):
                     self.assertNotIn(KEY, file.read_text(encoding="utf-8-sig"))
                 self.assertTrue(summary["rows"][0]["result"]["secret_echo"])
 

@@ -158,7 +158,7 @@ class ConcurrencyTests(WorkspaceTest):
             code, text, summary, directory = self.run_load(url, 2)
         self.assertEqual(code, 1, text)
         self.assertEqual(summary["concurrency"]["metrics"]["failure_counts"], {"secret_echo": 2})
-        for file in directory.iterdir():
+        for file in (p for p in directory.rglob("*") if p.is_file()):
             self.assertNotIn(KEY, file.read_text(encoding="utf-8-sig"))
         self.assertIn("'=1+1", (directory / "concurrency.csv").read_text(encoding="utf-8-sig"))
         self.assertNotIn(KEY, text)

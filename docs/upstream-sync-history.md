@@ -12986,3 +12986,409 @@ M	frontend/src/views/auth/__tests__/MCPOAuthAuthorizeView.spec.ts
 ```
 
 本记录形成时原main仍为LOCAL_PRE_SYNC_SHA。下一步提交本记录并进行获批的本地--ff-only；最终分支SHA、工作树状态与本地交付结果在对话总结及本轮state.json核对。未经新增明确授权，不推送或发布本地结果。
+
+
+## 2026-11-29 上游0.2.26执行记录（验证中）
+
+LOCAL_PRE_SYNC_SHA：8e6508cfe17b8cd8ba9ee829b5516c9b60f4aaf5。本地目标分支：codex/model-quality-preview-account-privacy。固定范围：4233cc3d8018bf2f399c4c366d94067c42eb697e（不含）至f53641e53c8da5efd959595c1eac696bdc0a3a57（包含）；实际merge-base等于旧基线，27个提交包括14个普通提交和13个merge。备份分支：backup/pre-upstream-sync-20261129-171635-8e6508cfe；同步分支：sync/upstream-20261129-f53641e53。
+
+用户已批准本地完整merge、逐块处理10个冲突文件及最终验证后的快进。保留本地产品版本0.1.272、自更新删除状态、账号和分组模板、统计卡片与HelpTooltip增强；新增手机测试只补内容高度夹具，原断言保留。上游来源更新为0.2.26及固定目标SHA。
+
+同步前基线使用独立源码、隔离PostgreSQL/Redis及本地模拟接口；已有竞态、Linux下Apple测试平台不兼容及用量浮层越界均留存证据，环境和夹具首次失败保留。候选必须在同一环境运行相同检查，并补新增上游用例与桌面/手机交互；此处不宣称同步或验收完成，逐提交状态、代码SHA和完整结果在最后一个记录提交中追加。
+
+## 2026-11-29 上游0.2.26本地同步最终验收
+
+### 范围、授权和提交映射
+
+- 状态：固定范围完整集成，验收与原基线对照后未发现新增失败；已知竞态和平台限制按下文保留，不表示所有检查通过。
+- 本地目标分支：`codex/model-quality-preview-account-privacy`；LOCAL_PRE_SYNC_SHA：`8e6508cfe17b8cd8ba9ee829b5516c9b60f4aaf5`。
+- 上游：`https://github.com/Wei-Shaw/sub2api`，远端HEAD核实的默认分支为`main`；UPSTREAM_OLD_SHA：`4233cc3d8018bf2f399c4c366d94067c42eb697e`；UPSTREAM_NEW_SHA：`f53641e53c8da5efd959595c1eac696bdc0a3a57`；实际merge-base等于旧基线，旧基线为本地及新上游的祖先。
+- LAST_FULLY_INTEGRATED_UPSTREAM_SHA：`f53641e53c8da5efd959595c1eac696bdc0a3a57`。完整merge纳入固定范围全部27个提交及其祖先；上游继续变化不扩大本轮范围。
+- 策略：备份原目标后在`sync/upstream-20261129-f53641e53`执行完整merge，按已集中批准方案逐块解决冲突；备份分支为`backup/pre-upstream-sync-20261129-171635-8e6508cfe`。
+- 上游merge代码提交：`fe5aa28612d5b987a55a5b92ba26dacfd7b13537`；双亲分别为LOCAL_PRE_SYNC_SHA和UPSTREAM_NEW_SHA。27个上游提交均映射至此代码提交。最后仅追加两份历史文档的验收记录，不改变已验收代码；记录提交自身及最终目标分支SHA只在交付总结报告。
+- 同步前原有工作已按用户“都提交推送下”的授权归档：`9a92aa51a0d9868bb3475327228e08c0cbd687d9`为渠道检测台专项模型、请求证据和作品预览，`8e6508cfe17b8cd8ba9ee829b5516c9b60f4aaf5`为发布准备和既有旧蓝槽授权执行记录；99项归档回归通过，北京时间17:13核实远端目标分支为后一个提交。此项推送授权不扩展到随后批准的本地上游同步。
+- 本轮上游同步未推送、未创建PR或tag、未部署、未连接远程服务器；本地main保持`80ec570bf761907a99dd9283b9c5766ec9f2776e`。最终仅在原目标仍指向LOCAL_PRE_SYNC_SHA时执行`git merge --ff-only sync/upstream-20261129-f53641e53`。
+
+### 逐提交处置
+
+范围为旧SHA不含、新SHA包含，共27个提交（14个普通提交、13个merge）：22个Applied、5个Applied + Overridden，Already Applied、Skipped、Deferred、Conflict均为0。Overridden表示保留获批的本地覆盖，同时保留完整上游祖先，不记作跳过。
+
+| 上游完整SHA | 状态 | 中文理由 |
+| --- | --- | --- |
+| `2e8b1ad7fa294f06282903d609db5396a3336a25` | Applied | 保留 Antigravity 配额利用率小数精度 |
+| `fa8c944053159221d0abc61a8d9eb893fd3b7cac` | Applied | 合入配额精度分支的上游祖先 |
+| `1cd583d501f3cdf490d04084e49addb98a0ea062` | Applied | 合入配额精度分支的主线祖先 |
+| `14f949cbe2d94ddba9aab81aed611c6673e65b55` | Applied | 适配配额小数类型的测试 |
+| `cd65afc0fde849d7eced7928e4f897587effc8c4` | Applied | 合入配额精度分支的主线祖先 |
+| `099818d1645d1992430b3fa5a1585b28c5b4ae8f` | Applied | 合入配额精度修复及完整历史 |
+| `5d3ec1aa16378c3ab61246049801faed73bcf65c` | Applied + Overridden | 用量明细浮层按视口定位；统计卡片继续使用本地 HelpTooltip |
+| `8cbd318de30a0b34f19853c0e0cf02e17640c2a5` | Applied + Overridden | 保留本地 HelpTooltip 的限宽限高、滚动、键盘、disabled、嵌套层级及账号和分组模板；接入手机测试 |
+| `8fbc096757a0c7a81eb5717ad7d56ee4b692dc3c` | Applied + Overridden | 合入浮层修复历史，并保留上述本地浮层实现 |
+| `a0522fae7f3a4ddd48c1f46888c6d2232e396ac7` | Applied | Chat 转 Responses 在 length 截断时输出 response.incomplete |
+| `60793b1bde7cc4e9eeb6be7ade3291d1097e772c` | Applied | 合入截断终态修复 |
+| `289791ab2b9022846a316facf990a5bf48228898` | Applied | Anthropic message_start 的已观测输出 Token 保留，后续累计值覆盖 |
+| `5b2498bac9c2daf799ee1ccd61d6b68810aee185` | Applied | 合入 Anthropic 初始输出用量修复 |
+| `418bcedbbd1538b504c35011f627a628758e987b` | Applied | 第三方首登建号始终显示邮件验证码入口，保留本地人机验证 |
+| `2eaf0e645d8e8927f6678f9eb12faa61e6e454d1` | Applied | 合入第三方首登表单修复 |
+| `c2f3bcfe3f7d55a2c062b99dd5d4c7cb1c25890f` | Applied | Antigravity 配额耗尽冷却并切号，积分尝试保留、裸429请求级限制保留 |
+| `a2336680151c7b82100df2f20174296f3b9f11a3` | Applied | 合入配额耗尽即时切号修复 |
+| `bb58d8103e45d7634379c1beb51c57ee160e7ded` | Applied | Responses 输入接受对象形式工具参数 |
+| `86bae77dab9f0955ddef242edc4a1a4639989edd` | Applied | 合入对象工具参数兼容 |
+| `63b5e11e0403915e140e590345760ddc2ee93471` | Applied | 合并工具调用前后的连续 assistant 说明 |
+| `8d5b3fda3c57e0b6d43b51aab57e5e7aa7b70fb1` | Applied | 合入工具调用说明顺序修复 |
+| `59caf6d08b812398dcfcd302251302138b683fb5` | Applied | 缺失 index 的并行工具调用保持分离，续片仍归属原调用 |
+| `122cda98960abe63f495796583abd6262d09635e` | Applied | 合入缺失工具 index 的流式修复 |
+| `efda6f6fb0f187668cb5fa9b52ff1791f2376d98` | Applied | 仅 AI Studio 主机补齐缺失工具思考签名，原签名和其他上游不变 |
+| `cd3a998434e104d250c7339536f781c662137517` | Applied | 合入 AI Studio 思考签名兼容 |
+| `9494105c7e350937a61bd78b3f913a5a10867f58` | Applied + Overridden | 合入更新器校验撤回历史，但继续删除本地已停用的自更新服务与测试 |
+| `f53641e53c8da5efd959595c1eac696bdc0a3a57` | Applied + Overridden | 上游来源记录 0.2.26；产品 VERSION 保留 0.1.272 |
+
+### 冲突处理与二开边界
+
+实际10个冲突文件包含8个文本冲突文件的42个块及2个修改/删除冲突，与批准预演一致。每块核验双方blob后修改，未使用整文件ours/theirs。
+
+| 文件 | 冲突块/类型 | 最终方案 |
+| --- | --- | --- |
+| `backend/cmd/server/VERSION` | 1 | 逐块保留获批本地实现；最终内容与同步前相同 |
+| `frontend/src/components/account/CreateAccountModal.vue` | 4 | 逐块保留获批本地实现；最终内容与同步前相同 |
+| `frontend/src/components/account/EditAccountModal.vue` | 4 | 逐块保留获批本地实现；最终内容与同步前相同 |
+| `frontend/src/components/admin/usage/UsageStatsCards.vue` | 2 | 逐块保留获批本地实现；最终内容与同步前相同 |
+| `frontend/src/components/admin/usage/__tests__/UsageStatsCards.spec.ts` | 2 | 逐块保留获批本地实现；最终内容与同步前相同 |
+| `frontend/src/components/common/HelpTooltip.vue` | 6 | 逐块保留获批本地实现；最终内容与同步前相同 |
+| `frontend/src/components/common/__tests__/HelpTooltip.spec.ts` | 1 | 接入上游窄屏用例；为本地滚动定位补scrollHeight=80夹具，保留断言 |
+| `frontend/src/views/admin/GroupsView.vue` | 22 | 逐块保留获批本地实现；最终内容与同步前相同 |
+| `backend/internal/service/update_service.go` | 修改/删除 | 保持本地已删除状态，未恢复自更新 |
+| `backend/internal/service/update_service_test.go` | 修改/删除 | 保持本地已删除状态，未恢复自更新 |
+
+GroupsView合并遗留的重复导入已清除。自动合并路径额外复核：Antigravity错误切号前仍执行`firstTokenAttempt.stopBeforeStreaming(resp)`，Gemini签名补齐仍处于本地attempt生命周期内。
+
+全部72个CUST编号保留；本轮8项受影响功能的清单和变更记录已在同一代码提交更新：
+
+| 编号 | 本轮边界 |
+| --- | --- |
+| `CUST-GW-001` | 2026-11-29 上游适配：Chat 截断终态、Anthropic 初始输出用量及 AI Studio 工具签名兼容继续经过本地首语义输出守卫、attempt 收尾、已输出禁止重放和一次结算。 |
+| `CUST-GW-004` | 2026-11-29 上游适配：Antigravity 明确配额耗尽时在既有积分尝试后立即冷却并切号；无配额原因的裸429仍按原同账号重试和请求级冷却限制执行，本地可配置失败策略保持。 |
+| `CUST-GW-008` | 2026-11-29 上游适配：签名或预算修正重试中的 Antigravity 切号信号转为既有 failover；原生 Anthropic 保留 message_start 已观测输出 Token，后续累计值覆盖，Chat length 截断使用 incomplete 终态。 |
+| `CUST-BILL-005` | 2026-11-29 上游适配：用量表 Token 和费用明细浮层按视口翻转及夹边，保留本地列设置、缓存分档、双成本与导出；统计卡片继续使用本地 HelpTooltip。 |
+| `CUST-UI-004` | 2026-11-29 上游适配：保留 HelpTooltip 的限宽限高、长内容滚动、键盘、disabled 和嵌套层级，以及账号与分组模板；接入上游窄屏测试并补充本地内容高度夹具。 |
+| `CUST-UI-005` | 2026-11-29 上游适配：第三方首登建号的邮箱验证码入口独立于全局邮箱验证开关，保留本地 Turnstile、腾讯和阿里人机验证及身份加载逻辑。 |
+| `CUST-OPS-006` | 2026-11-29 上游适配：更新器校验撤回提交仅纳入上游祖先历史，继续删除 update_service.go 及其测试，不恢复网页更新、回滚和重启入口。 |
+| `CUST-OPS-008` | 2026-11-29 上游适配：产品版本保留0.1.272，嵌入来源更新为上游0.2.26和f53641e53c8da5efd959595c1eac696bdc0a3a57；本轮同步仅本地，不创建发布标签或部署。 |
+
+保留首语义Token守卫、心跳、已输出禁止重放、一次结算、requested计费、严格缺价、按用户串行扣费、5秒usage任务、在途预留、签名绑定透传、客户端型号回写及人工审核。产品VERSION保留0.1.272，上游来源元数据记录0.2.26及固定完整SHA。依赖与锁文件、迁移、部署、CI和生命周期目录与同步前一致。未以保留编号代替行为验证，未覆盖的外部场景在限制项明确列出。
+
+### 修改文件
+
+相对LOCAL_PRE_SYNC_SHA共36个文件：7个新增、29个修改、0个删除；最终文档记录只追加已在清单中的两份历史文档。
+
+```text
+M	backend/internal/pkg/apicompat/chatcompletions_responses_bridge.go
+A	backend/internal/pkg/apicompat/chatcompletions_responses_null_tool_index_test.go
+M	backend/internal/pkg/apicompat/chatcompletions_responses_request_invariants_test.go
+M	backend/internal/pkg/apicompat/chatcompletions_responses_stream_lifecycle_test.go
+A	backend/internal/pkg/apicompat/chatcompletions_responses_terminal_event_test.go
+A	backend/internal/pkg/apicompat/responses_input_arguments_test.go
+M	backend/internal/pkg/apicompat/types.go
+M	backend/internal/pkg/buildmeta/upstream-sync.json
+M	backend/internal/service/account_usage_service.go
+M	backend/internal/service/antigravity_bare429_request_scope_test.go
+M	backend/internal/service/antigravity_gateway_claude.go
+M	backend/internal/service/antigravity_gateway_retry.go
+M	backend/internal/service/antigravity_gateway_service.go
+A	backend/internal/service/antigravity_quota_exhausted_switch_test.go
+M	backend/internal/service/antigravity_quota_fetcher.go
+M	backend/internal/service/antigravity_quota_fetcher_test.go
+M	backend/internal/service/gateway_anthropic_passthrough.go
+A	backend/internal/service/gateway_message_start_output_usage_test.go
+M	backend/internal/service/gateway_streaming_test.go
+M	backend/internal/service/gateway_upstream_response.go
+M	backend/internal/service/openai_gateway_cc_pipeline.go
+A	backend/internal/service/openai_gateway_gemini_thought_signature.go
+A	backend/internal/service/openai_gateway_gemini_thought_signature_test.go
+M	backend/internal/service/openai_gateway_native_anthropic_observation_test.go
+M	docs/custom-development-history.md
+M	docs/upstream-sync-history.md
+M	frontend/src/components/account/AccountUsageCell.vue
+M	frontend/src/components/account/UsageProgressBar.vue
+M	frontend/src/components/account/__tests__/AccountUsageCell.spec.ts
+M	frontend/src/components/account/__tests__/UsageProgressBar.spec.ts
+M	frontend/src/components/admin/usage/UsageTable.vue
+M	frontend/src/components/admin/usage/__tests__/UsageTable.spec.ts
+M	frontend/src/components/auth/PendingOAuthCreateAccountForm.vue
+M	frontend/src/components/auth/__tests__/PendingOAuthCreateAccountForm.spec.ts
+M	frontend/src/components/common/__tests__/HelpTooltip.spec.ts
+M	frontend/src/utils/floatingPanel.ts
+```
+
+### 验证环境与产物一致性
+
+北京时间2026-11-29，基线验证始于17:19，候选验证始于18:34；每次执行的精确起始时间、耗时、cwd、实际参数数组、源码SHA、退出码及原始日志SHA-256均保存在本轮证据JSON。基线源码固定LOCAL_PRE_SYNC_SHA，候选固定代码提交`fe5aa28612d5b987a55a5b92ba26dacfd7b13537`。
+
+- 隔离源码：Windows的`tmp/upstream-sync-20261129/{baseline,candidate}-source`和WSL tmpfs的`tmp/s1129/{b,c}`；只从固定Git提交导出。后端使用Go1.27.4、golangci-lint2.14.0、GOTOOLCHAIN=local、GOMAXPROCS=4、GOMEMLIMIT=3GiB、GOFLAGS=-p=1，前后命令一致。
+- 前端使用仓库锁文件及固定pnpm9.15.9，离线冻结安装，安装脚本不执行；frontend和Canvas分别类型检查、测试和构建。测试和构建均使用独立源码，不将主工作区混入。
+- 每组后端数据验证采用独立PostgreSQL18.1和Redis8.4测试容器，端口仅回环、数据在本轮tmpfs。测试凭据仅为本地夹具；清除继承的数据库、模型密钥等业务环境变量，价格远程源指向回环不可用端口。remote-deploy和强退测试均为本地模拟。
+- 基线归档SHA-256：`874673337078a14df1ee2d53e7863d778ec4f39f6fa8a7b2cce8e4a1e3c092b7`；候选最终LF归档：`b5232f278f982cb1368befc1d56ec57842d2fe4a057359f9d6a0361a47100419`。首次CRLF归档仅保留失败证据，SHA-256：`7f5a9aa3ffd92a06a64582dbc75f9b7c283a7dc4766313ee4dd5829e2ccceb6c`。
+- 源码完整性逐文件核验通过：基线5553、候选5560个受控文件，两平台独立目录及归档均匹配对应Git blob；前后保护边界检查通过。候选最终Vue/Canvas共218个内嵌产物文件（Canvas11个）与Linux embed目录逐文件摘要一致；Canvas构建完成后重新执行内嵌版本合约和E2E编译，均退出0。
+
+### 核心验证结果
+
+相同的40类主检查，基线和候选均为38项通过、2项已有失败；候选无新增主检查失败。补充的浏览器用量浮层边界检查由基线失败转为通过。新增上游定向竞态、apicompat全包竞态、前端定向回归均通过；监控与Grok单独竞态仍复现已有问题，不计通过。
+
+- 后端：build、默认全包、unit全包、integration全包、golangci-lint（0 issues）通过；CI流竞态、生命周期竞态、真实Redis在途预留通过。
+- 前端：基线431文件/3638用例，候选431文件/3647用例全部通过；定向6文件从173到182用例；Canvas均为8文件/34用例。lint、类型检查及构建通过。
+- 新增定向race覆盖Antigravity配额耗尽与裸429、message_start已观测用量、Gemini思考签名、配额精度、对象工具参数、assistant commentary顺序、无index并行工具调用以及length/incomplete终态。
+- 本地启动/API合约：全新数据库、既有管理员与旧环境变量、基线数据库升级三条路径的健康、原管理员登录和迁移账本通过；升级后既有分组开关及数据保持。三条路径迁移账本SHA-256均为`51d63c7b3fab74493ea78d5cd570cf6dd64a7a6630a425dc2fd699b6ba852e18`，无新增迁移。
+- 真实本地HTTP/SSE/WebSocket连续20轮切流：基线普通请求21866次、候选21626次，观察到的普通请求错误均为0；各121次上游测试请求对应121条用量记录，逐笔核对通过。报告及各22份应用日志已从tmpfs保存至本轮持久证据目录。此结果仅代表该隔离采样窗口，不等同生产峰值容量或绝对无中断。
+- Playwright使用真实受影响Vue组件和最终构建CSS、本地API夹具；1440×960、390×844、320×600三种视口验证HelpTooltip边界/滚动/键盘/disabled/点击/嵌套，用量Token和费用浮层边界，以及OAuth建号表单与配额显示。已查看手机截图；所有外部邮箱/身份服务均模拟，没有发送邮件。
+- OAuth全局邮箱验证关闭时，候选仍显示验证码入口，模拟发码200并提交验证码；基线原行为为不显示且提交空码。配额0.001%显示<0.01%、0.41%显示0.41%、53.25%显示53.25%，旧整数口径保持53%。基线用量浮层在390/320px越界，候选三视口的Token/费用浮层均保持在视口内。
+
+### 已有失败、首轮问题与未验证项
+
+1. `sync-regression`基线退出1，10份竞态报告分为监控捕获夹具、Grok共享Account.Extra和Gin全局模式三类；候选同命令退出1，5份报告均属于前两类。监控/Grok单独race前后均分别复现4/1份。竞态对照检查确认候选无新类别，访问涉及文件相对基线均未改动；未将本次未触发的Gin竞态描述为已修复。日志及对照结果保留，需另行处理原有并发测试/共享状态问题。
+2. `apple-mock`前后均退出1：Linux的stat不支持BSD参数`-f %Lp`，权限断言因此失败；未改测试绕过，Apple脚本语法通过，真实macOS容器流程未验证。
+3. 基线首次前端构建嵌套调用系统pnpm版本不符，锁配置检查失败；固定9.15.9 shim并离线冻结重装后原命令通过，未修改package或锁文件。
+4. 基线外层runner在运行中被插入XDG环境变量行，旧shell后续读取偏移导致尾部语法错误（wrapper退出1）；5项后端子命令及runtime各子命令均完整落盘并退出0。修正后bash -n通过，候选使用重新启动的脚本；首轮说明保存于`baseline/runner-compatibility-note.json`，没有伪造wrapper成功。
+5. 候选首轮git archive继承Windows autocrlf，CRLF引发compose-gateway、docker-resources、caddy-cache失败；停止本轮正在进行的build/default/unit/frontend-test，保留-15/1退出码。从同一代码SHA以`git -c core.autocrlf=false -c core.safecrlf=false archive`重导LF，重新解包并重跑全部候选主检查；三项静态检查和源码完整性通过。说明保存于`candidate/archive-environment-note.json`，产品源码和断言没有因此改变。
+6. 源码完整性首轮180秒超时，保留退出124；仅扩大执行预算至900秒，前后同一验证脚本均通过。基线浏览器长提示遮挡后续控件，补逐例Escape；本地API夹具按pathname匹配以支持timezone参数；候选OAuth脚本提示文案标点与实际locale不符，修正夹具预期后原交互通过。失败记录全部保留。
+7. 未验证：真实外部模型、邮件/短信/支付、真实第三方OAuth提供商、macOS运行、生产容量及生产切流、完整Security工作流。E2E仅编译，未将编译当作外部端到端成功。72项二开以现有单元/集成/定向用例覆盖，不声称穷尽所有业务组合。无远程CI、发布或生产操作，因此不能据本轮称生产已升级。
+
+### 实际验证命令与退出码
+
+证据根目录为`D:/project/sub2api/tmp/upstream-sync-20261129`。`baseline`的源码SHA固定为LOCAL_PRE_SYNC_SHA，`candidate`固定为上游merge代码提交；每行`阶段/id`对应同目录的`id.json`（含实际command参数数组、cwd、起始时间、耗时和source）及`id.log`。以下主命令展示候选实际参数数组，基线使用相同参数，仅独立源码路径、证据输出路径和phase不同；完整逐次真实参数以已校验摘要的JSON为准，重跑不覆盖首次结果。
+
+Go命令工作目录为对应Linux独立源码的backend，静态脚本为源码根，前端/Canvas为对应Windows独立源码根；前后环境由本轮run-linux.sh、run-backend-slice.sh和run-frontend.ps1记录。
+
+| 检查ID | 基线退出码 | 候选退出码 | 实际候选命令参数数组 |
+| --- | --- | --- | --- |
+| go-build | 0 | 0 | `["make","build"]` |
+| go-default | 0 | 0 | `["go","test","-count=1","./..."]` |
+| go-unit | 0 | 0 | `["go","test","-tags=unit","-count=1","./..."]` |
+| go-integration | 0 | 0 | `["go","test","-tags=integration","-count=1","./..."]` |
+| go-lint | 0 | 0 | `["golangci-lint","run","--timeout=30m","./..."]` |
+| ci-stream-race | 0 | 0 | `["go","test","-race","-tags=unit","-count=1","-run","TestKimi\|TestOpsErrorLoggerMiddleware_Kimi\|TestAnthropicStreamSafeRetry\|TestFirstTokenCleanup\|TestGatewayService_AnthropicAPIKeyPassthrough_StreamingIdleTimeout\|TestDecompressResponseBodyStreamClose\|TestDecompressedBodyClose\|TestOpenAIStreamTransportEvent\|TestOpsErrorLoggerMiddleware_StreamTransportCodesAreUpstream\|TestOpenAIFailoverExhaustedPreservesStreamTransportCode\|TestMonitorStream_","./internal/service","./internal/handler","./internal/repository"]` |
+| lifecycle-race | 0 | 0 | `["go","test","-race","-tags=unit","-count=1","./internal/pkg/lifecycle","./internal/pkg/cleanupqueue","./internal/service","./internal/repository","./internal/handler","-run","TestPeer\|TestAffinity\|TestPublicPeer\|TestLongSSE\|TestHijacked\|TestDetachedProducer\|TestControl\|TestDrain\|TestNewInstance\|TestLegacyWaits\|TestRenewal\|TestUsageRecordWorkerPool_StopRace\|TestStoppedKeyed\|TestOpenAIResponsesWebSocket_Ingress\|TestUpstreamVersion\|TestChannelMonitorRunnerRejected\|TestInflight\|TestCleanupQueue\|TestConcurrencySlowWait\|TestConcurrencyRenewal\|TestSlotAcquire\|TestBalanceInflight\|TestSlotBackend"]` |
+| sync-regression | 1 | 1 | `["go","test","-race","-tags=unit","-count=1","./internal/service","./internal/repository","./internal/handler","./internal/pkg/apicompat","./internal/pkg/antigravity","-run","Test.*(Quota\|QuotaExhausted\|ThoughtSignature\|MessageStart\|TerminalEvent\|Incomplete\|Indexless\|NullTool\|ResponseInput\|ResponsesInput\|AssistantCommentary\|Billing\|RequestedModel\|FirstToken\|Safety\|CacheWrite\|CacheControl\|Passthrough\|ResponseModel\|Sampling\|Strict\|MissingPrice\|BalanceInflight\|WaitCount\|WaitQueue)"]` |
+| apple-syntax | 0 | 0 | `["bash","-n","deploy/apple-container.sh"]` |
+| apple-mock | 1 | 1 | `["bash","deploy/tests/apple-container-test.sh"]` |
+| docker-deploy-syntax | 0 | 0 | `["bash","-n","deploy/docker-deploy.sh"]` |
+| remote-deploy-syntax | 0 | 0 | `["sh","-n","deploy/remote-deploy.sh"]` |
+| compose-security | 0 | 0 | `["sh","deploy/tests/docker-compose-security-test.sh"]` |
+| compose-gateway | 0 | 0 | `["sh","deploy/tests/docker-compose-gateway-env-test.sh"]` |
+| compose-simple | 0 | 0 | `["sh","deploy/tests/docker-compose-simple-mode-env-test.sh"]` |
+| docker-resources | 0 | 0 | `["sh","deploy/tests/docker-runtime-resources-test.sh"]` |
+| caddy-cache | 0 | 0 | `["sh","deploy/test-caddyfile-cache.sh"]` |
+| remote-deploy-mock | 0 | 0 | `["sh","deploy/tests/remote-deploy-test.sh"]` |
+| bluegreen-local | 0 | 0 | `["python3","deploy/tests/blue-green-local-test.py"]` |
+| bluegreen-unit | 0 | 0 | `["python3","deploy/tests/blue-green-test.py"]` |
+| bluegreen-evidence | 0 | 0 | `["python3","deploy/tests/blue-green-evidence-test.py"]` |
+| bluegreen-preflight | 0 | 0 | `["python3","deploy/tests/blue-green-preflight-test.py"]` |
+| metadata-unit | 0 | 0 | `["python3","-m","unittest","discover","-s","tools","-p","test_check_upstream_sync_metadata.py"]` |
+| workflow-unit | 0 | 0 | `["python3","-m","unittest","discover","-s","tools","-p","test_workflow_usage_policy.py"]` |
+| release-unit | 0 | 0 | `["python3","-m","unittest","discover","-s",".github/release-tools","-p","test_release_matrix.py"]` |
+| metadata | 0 | 0 | `["python3","tools/check_upstream_sync_metadata.py"]` |
+| compose-equal | 0 | 0 | `["cmp","deploy/docker-compose.yml","deploy/docker-compose.sub2api.yml"]` |
+| local-smoke | 0 | 0 | `["python3","/mnt/d/project/sub2api/tmp/upstream-sync-20261129/run-smoke.py","candidate"]` |
+| bluegreen-force | 0 | 0 | `["python3","/mnt/d/project/sub2api/tmp/s1129/c/deploy/tests/blue-green-force-integration.py"]` |
+| bluegreen-protocol | 0 | 0 | `["python3","/mnt/d/project/sub2api/tmp/s1129/c/deploy/tests/blue-green-integration.py","--binary","/mnt/d/project/sub2api/tmp/s1129/c/backend/bin/server","--cycles","20"]` |
+| redis-inflight | 0 | 0 | `["go","test","-tags=unit","./internal/repository","-run","^TestInflightRedis","-count=1","-v","-timeout=5m"]` |
+| frontend-lint | 0 | 0 | `["C:\\Program Files\\nodejs\\node.exe","D:\\project\\sub2api\\tmp\\upstream-sync-20261007\\tools\\pnpm\\package\\bin\\pnpm.cjs","--dir","frontend","run","lint:check"]` |
+| frontend-typecheck | 0 | 0 | `["C:\\Program Files\\nodejs\\node.exe","D:\\project\\sub2api\\tmp\\upstream-sync-20261007\\tools\\pnpm\\package\\bin\\pnpm.cjs","--dir","frontend","run","typecheck"]` |
+| frontend-test | 0 | 0 | `["C:\\Program Files\\nodejs\\node.exe","D:\\project\\sub2api\\tmp\\upstream-sync-20261007\\tools\\pnpm\\package\\bin\\pnpm.cjs","--dir","frontend","run","test:run","--maxWorkers=2","--minWorkers=1"]` |
+| frontend-build | 0 | 0 | `["C:\\Program Files\\nodejs\\node.exe","D:\\project\\sub2api\\tmp\\upstream-sync-20261007\\tools\\pnpm\\package\\bin\\pnpm.cjs","--dir","frontend","run","build"]` |
+| canvas-typecheck | 0 | 0 | `["C:\\Program Files\\nodejs\\node.exe","D:\\project\\sub2api\\tmp\\upstream-sync-20261007\\tools\\pnpm\\package\\bin\\pnpm.cjs","--dir","canvas","run","typecheck"]` |
+| canvas-test | 0 | 0 | `["C:\\Program Files\\nodejs\\node.exe","D:\\project\\sub2api\\tmp\\upstream-sync-20261007\\tools\\pnpm\\package\\bin\\pnpm.cjs","--dir","canvas","run","test"]` |
+| canvas-build | 0 | 0 | `["C:\\Program Files\\nodejs\\node.exe","D:\\project\\sub2api\\tmp\\upstream-sync-20261007\\tools\\pnpm\\package\\bin\\pnpm.cjs","--dir","canvas","run","build"]` |
+| build-version-contract | 0 | 0 | `["go","test","-tags=unit,embed","./internal/handler","-run","TestBuildVersion","-count=1"]` |
+| e2e-compile | 0 | 0 | `["go","test","-c","-tags=e2e","-o","/mnt/d/project/sub2api/tmp/upstream-sync-20261129/candidate/e2e-compile.test","./internal/integration"]` |
+
+补充验证，未执行的一侧以“未执行”表示：
+
+| 检查ID | 基线退出码 | 候选退出码 | 实际命令参数数组 |
+| --- | --- | --- | --- |
+| frontend-focused | 0 | 0 | `["C:\\Program Files\\nodejs\\node.exe","D:\\project\\sub2api\\tmp\\upstream-sync-20261007\\tools\\pnpm\\package\\bin\\pnpm.cjs","--dir","frontend","exec","vitest","run","src/components/common/__tests__/HelpTooltip.spec.ts","src/components/admin/usage/__tests__/UsageStatsCards.spec.ts","src/components/admin/usage/__tests__/UsageTable.spec.ts","src/components/auth/__tests__/PendingOAuthCreateAccountForm.spec.ts","src/components/account/__tests__/AccountUsageCell.spec.ts","src/components/account/__tests__/UsageProgressBar.spec.ts","--maxWorkers=2","--minWorkers=1"]` |
+| apicompat-race | 0 | 0 | `["go","test","-race","-tags=unit","-count=1","./internal/pkg/apicompat"]` |
+| monitor-race-isolated | 1 | 1 | `["go","test","-race","-tags=unit","-count=1","./internal/service","-run","^TestRunCheck_QuotaProbeAttachesSnapshotToPrimaryRowOnly$"]` |
+| grok-race-isolated | 1 | 1 | `["go","test","-race","-tags=unit","-count=1","./internal/service","-run","^TestGrokQuotaQueryRemainsAvailableWhileSchedulingIsPaused$"]` |
+| upstream-new-race | 未执行 | 0 | `["go","test","-race","-tags=unit","-count=1","-v","./internal/service","./internal/pkg/apicompat","-run","Test(AntigravityRetryLoop_(QuotaExhausted\|MessageOnlyQuotaExhausted\|Bare429WithoutQuotaKeyword)\|HandleSmartRetry_QuotaExhausted\|AntigravityRetrySwitchToFailover\|MessageStartOutputTokens\|HandleStreamingResponse_ReadErrorAfterMessageStartKeepsObservedOutputTokens\|EnsureGeminiChatThoughtSignatures\|BuildUsageInfo_PreservesQuotaPrecision\|Stream_(ParallelToolCallsWithoutIndex\|ToolCallFragmentsWithoutIndex\|IndexedParallelToolCallsUnchanged)\|ChatBridgeTerminalEvent\|ResponsesToAnthropicRequest_Allows(ToolSearchCallObjectArgumentsWithoutTools\|FunctionCallObjectArguments)\|ResponsesInputItem_UnmarshalArgumentsStringAndNull\|Golden_AssistantCommentary)"]` |
+| source-integrity | 0 | 0 | `["python3","tmp/upstream-sync-20261129/verify-snapshots.py","candidate"]` |
+| boundaries | 未执行 | 0 | `["C:\\Program Files\\nodejs\\node.exe","D:\\project\\sub2api\\tmp\\upstream-sync-20261129\\verify-boundaries.cjs"]` |
+| race-comparison | 未执行 | 0 | `["C:\\Program Files\\nodejs\\node.exe","./tmp/upstream-sync-20261129/compare-races.cjs"]` |
+
+浏览器交互的run-code正文及导航、snapshot、eval、hover、close参数，分别完整保存在下表对应的ui-*.json.command；引用源码夹具位于本轮ui目录，30张截图位于output/playwright。验收只连接127.0.0.1:43129，本轮Playwright会话sync1129已关闭，预览端口已释放。临时资源清理的实际校验/卸载命令保存在candidate/resource-cleanup.json.command，退出0，且环境保持进程已经结束。
+
+### 每次执行的原始证据
+
+以下包括所有首次失败、超时、中断及重跑，退出码未改写；只将矩阵中修复环境后的最后一次执行用于前后对照。退出124代表超时，-15代表为修正归档环境而终止本轮进程。原始日志摘要逐一重新计算验证一致。
+
+| 阶段/检查ID | 退出码 | 原始日志SHA-256 |
+| --- | --- | --- |
+| baseline/frontend-install | 0 | `7b7510c7f5d4a4577809836baf1a4a4805410c9521002250b862c60fe23bc2e5` |
+| baseline/canvas-install | 0 | `59bc8d2e14faca6e5c8ed468691e15b737b83bc0759ba45e155225206df822c3` |
+| baseline/apple-syntax | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| baseline/ci-stream-race | 0 | `2e5918c7cd7cb7011243746febcdbaaf60334f278e95d4b8c1ac8372b795e9dd` |
+| baseline/apple-mock | 1 | `7ac580270a328b0cefd6d97e7f8b97862d07c4d9e3cf0693b01f2ec4795e2c2d` |
+| baseline/docker-deploy-syntax | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| baseline/remote-deploy-syntax | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| baseline/compose-security | 0 | `924b47d7b8fe8dd92d3bc8d0308c3d558552ae918be938bc04f855f64ad2c2d0` |
+| baseline/compose-gateway | 0 | `bc6df6c78a31c997bcd81bf19252666a78864d9a04a5b83aed307e50bcec129a` |
+| baseline/compose-simple | 0 | `a969f9d3585fb59f7886daada19de13656d6c2b83e36a4fda2e66601cee9bceb` |
+| baseline/go-build | 0 | `a22dc3505950687db060bfbc44b0eae73478736902ebf0cc49f7fda32f9190ff` |
+| baseline/docker-resources | 0 | `6c11e637dfdc3d816e424faa9452d77a9e5afa5200a4ea771375c4bade729e0f` |
+| baseline/caddy-cache | 0 | `0ab30616f907a0e9ac1bc64f596f22b5334a88fd8b37fa0104511f2117a9acec` |
+| baseline/remote-deploy-mock | 0 | `30c98f632f5fc3083e8d9d54791621dc85f69a2a7d24a51e610539d49e179fa6` |
+| baseline/bluegreen-local | 0 | `d64e03535ba80832344f9b17f6063681e22f140a15f49910119af2a9b2fd5943` |
+| baseline/bluegreen-unit | 0 | `da9e26395ead24d3497707f56195524fc0bf0368e28ed5879614a39a8938c834` |
+| baseline/bluegreen-evidence | 0 | `ce8ff88ec01e4544d52f2766b6f8b801054bc318dd665bb9395e0cad1377e87f` |
+| baseline/bluegreen-preflight | 0 | `45c9121f097f9af7b5cf2022c2412503b24f12dc08859742f0192cd82a256b69` |
+| baseline/metadata-unit | 0 | `262b4fbb1c0f883373692fbad0e9771a7fa2060b933a492ec4e71410801e3bba` |
+| baseline/release-unit | 0 | `058e90af88c528c9bfae408cf262d20c1cc362f1f39a227fc44dd573e76db4e0` |
+| baseline/workflow-unit | 0 | `ce8b2ad572acbaf3e462aeebe71beae3537465a36438036176755ffebff0e85a` |
+| baseline/metadata | 0 | `69dbdf60261a9d3ec42e1787e18959b75dff3bdf4ea450ba13aacf0fce3a338e` |
+| baseline/compose-equal | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| baseline/frontend-lint | 0 | `d6176cf7728569debd9ac69295e33a214365b76e04a069938298e8cd318ae8d5` |
+| baseline/frontend-typecheck | 0 | `64df92d18d7e64c08478bd8033cff9b33cd2be023e50f3f80ab30f58edbe82f4` |
+| baseline/frontend-test | 0 | `f30261475b61a93fafe13644dc7854f84df23f61dd066939768484b3955b6358` |
+| baseline/go-default | 0 | `a51d4d6dcaaa23d230c12bf0f81d8eeec8cdd86771d66736ef81f0c1d798c74e` |
+| baseline/local-smoke | 0 | `cb1cadbb3c5ca93f5a9e51fde012addbe1b08c5ff0bf5b95afd031782ace8067` |
+| baseline/bluegreen-force | 0 | `012d0965c0d996f82c983e21c4a8200e92b76395d49deb143d3c717c5711ba20` |
+| baseline/bluegreen-protocol | 0 | `6d208d2e29d23c68c3ad4dbfe8152ea8c15de36ad08c1cbe61d4de0cd40d1dac` |
+| baseline/frontend-build | 1 | `faf5c72aa7daef7278dd80ed8b308d72f03627b3b1b945443d5bafe377ac1024` |
+| baseline/lifecycle-race | 0 | `295422cea66dcc180f65439fed2d9587e40925ddcbe71b1c6f42b61154e03142` |
+| baseline/redis-inflight | 0 | `b876459d01f00b6411b338a486c273560cf14c067c2ee6f2d7135808783650eb` |
+| baseline/canvas-typecheck | 0 | `3b0f82876b20383151d85bc92d7182bb000758f5f0c86d8d89c42a6381f9e20d` |
+| baseline/canvas-test | 0 | `476d725367968b89c8c9f3092977e6879dffcca81e60f58196a0fa68b77aeb4f` |
+| baseline/canvas-build | 0 | `8e07370b744a39fe267dec16ec7183df78fa8bde07f6a0a0252bdd0cac48c788` |
+| baseline/frontend-install-retry2 | 0 | `08184b4af7118325d98011bafea587cea43f938ac59508cd3157839631cd16b4` |
+| baseline/sync-regression | 1 | `5663ff62c91c92c77901a2bfd524a5eccf969db6e2e1f08ccf1a57f20dafd024` |
+| baseline/frontend-build-retry2 | 0 | `f0ca16a35de26d67eefa8d2ac4c808bb9bade469e95fefdfe967f7a33075439e` |
+| baseline/canvas-build-retry2 | 0 | `fcb16c35f11076a5509ea9b270b83643f5c592e53cb0909cdf41a32740621eb6` |
+| baseline/build-version-contract | 0 | `82a8c8166d3a1b21345685ab5e5ee2bd8d0d68066b0dc4d03a1e885386089044` |
+| baseline/ui-open | 0 | `893efd97cdf6d08344965b022d04dc795b2deb5a7c6a32659e95b3e6a44ebcfb` |
+| baseline/ui-snapshot-help | 0 | `5fc579c121ed58fa927ef9f8c6e5b26bec87310b5f843f71b332232acf63a2c5` |
+| baseline/e2e-compile | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| baseline/ui-help-layout | 1 | `ad6e6b463a2500fefb93798d39512c64e485e9435a4ad7dd9b37586590f2af1c` |
+| baseline/ui-snapshot-help-retry | 0 | `65ec08a28e66acb4ace0fcec582169e598e572333cde6fd498e1e923b100a747` |
+| baseline/ui-help-layout-retry2 | 0 | `a140ecb7a136ca0f32f19f449c8a6232247807c27ede467b4a01099da2eed3cf` |
+| baseline/ui-usage-open | 0 | `b45cc664c755f60491267f93414f72aea3af7ef59135710f554ae22f0c00fa2c` |
+| baseline/go-unit | 0 | `f36adfa9b740d6298fb0f2a959b3339010729d7f4bfbaa921af366c020ea36a4` |
+| baseline/ui-usage-snapshot | 0 | `19b8729adeb6ee499607e672edd42f22aba38f20ad4a909cb126e4cef8065b07` |
+| baseline/ui-usage-cost-hover | 0 | `7cad65f5e42089d3da8cb883dcf9d2966547bbc82b2e4ae0767dcb92f2c1daee` |
+| baseline/ui-usage-trigger-dom | 0 | `f14b0ef358cd02ea0270ac3724eb7bb6e7d4af8d864151d71d2c9b4658aa8325` |
+| baseline/ui-usage-layout | 0 | `c6f855062a3e9822fa839d2197aebd88a12a19b00187e4da2831185f9ed00f7a` |
+| baseline/ui-oauth-open | 0 | `39aabaddbe2dbdb0208ac90808cf6f4567c7dd251788564b423a10d51354f906` |
+| baseline/ui-oauth-snapshot | 0 | `1022ec1c30e852c69617905f65216b87e2a75bfb23a820221ff95ecda5a0c548` |
+| baseline/ui-oauth-open-retry2 | 0 | `21336af422cba9e52907d803215cd390f483557edbb86548d85a98e4c49f085c` |
+| baseline/ui-oauth-snapshot-retry2 | 0 | `1054eb21b8bcf5db4e568090ef278ee72e0a73d90947b50700c6cc69aff65a21` |
+| baseline/frontend-focused | 0 | `7cc0b617b0dcaaf9ea9a42bfc501f4ede45e98bd0f5a6554b53a0e8fdcc20a78` |
+| baseline/ui-oauth-contract | 0 | `89e877debfb3a30ae1790da44de1cc568efc6919acf6cc435f335e1def8b7700` |
+| baseline/ui-usage-open-retry2 | 0 | `a107d060362d1f9fb4a37dac09370a5b1d9e10b674923a21402b9849e1b36deb` |
+| baseline/ui-usage-boundaries | 1 | `df893a112b9be47ff5e96ab10a6a7302df63e1c3709f2ada29d834ff21e0a46f` |
+| baseline/monitor-race-isolated | 1 | `523a32ebe918239c265585553edfe2b52f326e7978a733f68e803e893f6ab0a2` |
+| baseline/grok-race-isolated | 1 | `39b22bafc2d820d04647c0f4d7ea028d8bea4ec730beda06cba8ecbb81c6fdcb` |
+| baseline/apicompat-race | 0 | `8ff50d3cb97508ca16102087eea35985b1f5bbb6b109f1ddd95c3a50a02fbe55` |
+| baseline/go-integration | 0 | `41c9ef4efd85f3012e8753ee476fb02019d7df078d88b3c1b0c91f40d560d88d` |
+| baseline/ui-quota-open | 0 | `7d488aa4695cd00c3dc3530d0dfc9d1d5c3d01125c1ba2e4975a2a7615c23e21` |
+| baseline/ui-quota-snapshot | 0 | `9ea0955d454d8aad9ab1344758c32f2888e7b5ef199edeed6c796f87ce6f5950` |
+| baseline/ui-quota-precision | 0 | `53b998ad7ce1d1a49309fad9dacdafbfa02b750f96600832eafc96a2d15aeb53` |
+| baseline/go-lint | 0 | `e92606b0bf483111dff0a120c315ea165821348f31365020e2468a0059095c47` |
+| baseline/source-integrity | 124 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| baseline/source-integrity-retry2 | 0 | `683093b34b59accf354a8da83d80e52d849d7de852d1084f5ede3c6803a5b653` |
+| candidate/frontend-install | 0 | `2a68287560d8e8d95c2b75ba6326237b5bc18f216585b278dd7da98ca3ab6b50` |
+| candidate/canvas-install | 0 | `ca6ba7a069591c9879cb811f1f246931b55d8665ceb249e36ee3f3034d5c7c5d` |
+| candidate/go-build | -15 | `c760199d4abb9dcf5904812b2320fe8049686d8b361a9ba24da677ff0366de2c` |
+| candidate/apple-syntax | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| candidate/apple-mock | 1 | `fdd625b27b248c5c034652471e4d0e5e2f22971b144f2a870bcb44e8b8fb104f` |
+| candidate/docker-deploy-syntax | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| candidate/remote-deploy-syntax | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| candidate/compose-security | 0 | `924b47d7b8fe8dd92d3bc8d0308c3d558552ae918be938bc04f855f64ad2c2d0` |
+| candidate/compose-gateway | 1 | `7dfd8c7b5ce7606251d7fa8f1d3f165f0e8b6614937183b5ba99c8c34efe7f52` |
+| candidate/compose-simple | 0 | `a969f9d3585fb59f7886daada19de13656d6c2b83e36a4fda2e66601cee9bceb` |
+| candidate/go-default | -15 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| candidate/go-unit | -15 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| candidate/bluegreen-local | 0 | `edb4e2159c923ea45a32656078835cdf531c3d7b414c670dd786978875cb0678` |
+| candidate/bluegreen-unit | 0 | `25ddbb34a72cb32441269fd50cabc26e838134c6358a008d0890255c789866d2` |
+| candidate/docker-resources | 1 | `60b9c6edb4e203d60126f646d6be3095b91f6ce51cf1074ff7cea4ab826d8a3c` |
+| candidate/caddy-cache | 1 | `e312f4e7924f7c3e8610c13c64105567443f3c93cea23e539e9738b001726cd4` |
+| candidate/remote-deploy-mock | 0 | `30c98f632f5fc3083e8d9d54791621dc85f69a2a7d24a51e610539d49e179fa6` |
+| candidate/bluegreen-evidence | 0 | `7e56190f90cc43545eed26c969aca54581ef2fdac2b56f762fb9163ee541cb76` |
+| candidate/bluegreen-preflight | 0 | `199ba496f288116d36c62f29346d4fbf0bd75745a1c893abfcbdaa4c6d5b1033` |
+| candidate/metadata-unit | 0 | `464e0ee629edf74de09ef21e4232fbcedc26588ff7cc23c470f47fe2da88c255` |
+| candidate/workflow-unit | 0 | `f8971c099203b8051e66bc762eae4c9a2f9d4fd2071c639e8731db6c6d39befa` |
+| candidate/release-unit | 0 | `e30d9e8f84226553068bf21a5de82c0c5189337a416c2ed14b5e4baf8e484e57` |
+| candidate/metadata | 0 | `69dbdf60261a9d3ec42e1787e18959b75dff3bdf4ea450ba13aacf0fce3a338e` |
+| candidate/compose-equal | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| candidate/frontend-lint | 0 | `b6441bb375f31b2580e070bc5407f85e97351fbfc4a452c438c5d4ecbdd30624` |
+| candidate/frontend-typecheck | 0 | `3d74a8affabac9e6558a1b9b379c7f40ee79a0d1e992b8b048ca9f251ba94cfa` |
+| candidate/frontend-test | 1 | `8e66aa8e7fb9459f854fa864df08a3503450aa1a7de7035d31f9aa528b3ac410` |
+| candidate/frontend-lint-retry2 | 0 | `b6441bb375f31b2580e070bc5407f85e97351fbfc4a452c438c5d4ecbdd30624` |
+| candidate/go-build-retry2 | 0 | `a22dc3505950687db060bfbc44b0eae73478736902ebf0cc49f7fda32f9190ff` |
+| candidate/go-default-retry2 | 0 | `8bbe64a3ea06c2222c6ccb3f4193c7477c743a5c828e199250752f383c698a2c` |
+| candidate/go-unit-retry2 | 0 | `c77d8d7edf8d9a97773181a92ea925fa8246ab876cab28b14cdaabca1debd1b2` |
+| candidate/apple-syntax-retry2 | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| candidate/apple-mock-retry2 | 1 | `ccde91a98d2ad2b90de6e2942917d652465de37cb08abae5a463b73ee1b39721` |
+| candidate/docker-deploy-syntax-retry2 | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| candidate/remote-deploy-syntax-retry2 | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| candidate/compose-security-retry2 | 0 | `924b47d7b8fe8dd92d3bc8d0308c3d558552ae918be938bc04f855f64ad2c2d0` |
+| candidate/compose-gateway-retry2 | 0 | `bc6df6c78a31c997bcd81bf19252666a78864d9a04a5b83aed307e50bcec129a` |
+| candidate/compose-simple-retry2 | 0 | `a969f9d3585fb59f7886daada19de13656d6c2b83e36a4fda2e66601cee9bceb` |
+| candidate/go-integration | 0 | `6e07402d516100f7109789ea0ea31711333eee4ce762472277195f1d5e42b8c5` |
+| candidate/docker-resources-retry2 | 0 | `6c11e637dfdc3d816e424faa9452d77a9e5afa5200a4ea771375c4bade729e0f` |
+| candidate/caddy-cache-retry2 | 0 | `0ab30616f907a0e9ac1bc64f596f22b5334a88fd8b37fa0104511f2117a9acec` |
+| candidate/remote-deploy-mock-retry2 | 0 | `30c98f632f5fc3083e8d9d54791621dc85f69a2a7d24a51e610539d49e179fa6` |
+| candidate/bluegreen-local-retry2 | 0 | `edb4e2159c923ea45a32656078835cdf531c3d7b414c670dd786978875cb0678` |
+| candidate/bluegreen-unit-retry2 | 0 | `f538921117a1af87695c17a2d8bdf897faf8a0c18a91e561742b578836a6db91` |
+| candidate/bluegreen-evidence-retry2 | 0 | `eccb296f0b722a2fb19fba47f02ed739ad4f1cd3bdb24b0208dd71cc7b5e6868` |
+| candidate/bluegreen-preflight-retry2 | 0 | `199ba496f288116d36c62f29346d4fbf0bd75745a1c893abfcbdaa4c6d5b1033` |
+| candidate/metadata-unit-retry2 | 0 | `baf49b59538192f3e136ca0404cac516ecb8dd2fe5ba1416604056f3080fa49c` |
+| candidate/workflow-unit-retry2 | 0 | `bbd7fa0b0a25734b1bd07e8ccb3bc79e80bd95127d4f3ccd179ef24a00867c8c` |
+| candidate/release-unit-retry2 | 0 | `915ee7640c6f48fef354e1bacd54ed15fe7a633636e31b91b5b4acca56178ff2` |
+| candidate/metadata-retry2 | 0 | `69dbdf60261a9d3ec42e1787e18959b75dff3bdf4ea450ba13aacf0fce3a338e` |
+| candidate/compose-equal-retry2 | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| candidate/frontend-typecheck-retry2 | 0 | `3d74a8affabac9e6558a1b9b379c7f40ee79a0d1e992b8b048ca9f251ba94cfa` |
+| candidate/ci-stream-race | 0 | `3dabb518bd9066f555731757de173a37ea761120acbf98697ceb0c7f6f616907` |
+| candidate/go-lint | 0 | `e92606b0bf483111dff0a120c315ea165821348f31365020e2468a0059095c47` |
+| candidate/frontend-test-retry2 | 0 | `b8f58ef5172e29d0e2a765625bfb8d93e4c3f95036a8e05628749fec081d8c24` |
+| candidate/monitor-race-isolated | 1 | `ca141a365fb4b1c00d85ea66e7e360bab5057a51f9dbd392d7f04908e596e214` |
+| candidate/source-integrity | 124 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| candidate/frontend-focused | 0 | `7043748f3493c37db40a6890d5a5d750357330dfa4e8c061f3e7dde71e1a15af` |
+| candidate/local-smoke | 0 | `fad5bb32c9d78f488b84e981b4d74997ed841192eef5bed7804c6fe8dad99322` |
+| candidate/bluegreen-force | 0 | `012d0965c0d996f82c983e21c4a8200e92b76395d49deb143d3c717c5711ba20` |
+| candidate/source-integrity-retry2 | 0 | `348b66619594e7beb5b61dbede7bafb42249ed4004e8e712878fb17e24c23013` |
+| candidate/bluegreen-protocol | 0 | `97af5adba3a4070cca518a67435c2c0961d0dd730df4d14d32d70159a1dbb788` |
+| candidate/grok-race-isolated | 1 | `ee564b387e698f7285fa15919c786a3f0e6044d40c9a0aaa5112cbfd5caecec8` |
+| candidate/frontend-build | 0 | `04df178f6f0d0bc658eacbbb37f8957836c80d9bb2508da6f7357f71ca0180e1` |
+| candidate/lifecycle-race | 0 | `8d522b8230c20c96f2cee09e695ec85ebf86d24e366813f90d402b6bc9854f5c` |
+| candidate/canvas-typecheck | 0 | `61c248fdb695c797ce3c4a6dd85772f7de62a39e4fe7c3562c35240c8e113627` |
+| candidate/redis-inflight | 0 | `4de85d3064b40d29e730f36587d0d67df514f1e6ea6723936fb38808b53babd7` |
+| candidate/boundaries | 0 | `f92b9dacccc5b4384fdc78b2ff2102e24eb3c7a2a486e59a6d63946dc6f12722` |
+| candidate/canvas-test | 0 | `27feb98b8ca990b1536d80f604a07099b07c2c2ea06b810fd82ae3a46198d1e4` |
+| candidate/canvas-build | 0 | `705aecb133c3e99b3dc34fd0c025de703a047c8642450beba11cc32049076621` |
+| candidate/apicompat-race | 0 | `f31dda3df1b720c3fd20a5e26ccd7d3e19f59ee90df321366512470772204ced` |
+| candidate/upstream-new-race | 0 | `f04acbee7598895e4a029f22500700f5877648c5e741663bb40f71d2d4770bd4` |
+| candidate/ui-help-open | 0 | `28233bf478a540f8e5a1507842eb13c8a8550e3b5eead960639e5de81b78b117` |
+| candidate/build-version-contract | 0 | `149ee359eb7622a7e9f76f685b2721abe9e3f54576035f132a07eae25425a5b5` |
+| candidate/ui-help-layout | 0 | `3fe3a1eba56e8d81ba87486864e1a72bf919cf2ce9f7606a528199c44a341141` |
+| candidate/ui-usage-open | 0 | `c488194fb449822b67e730902791cfeaf7bedec2b3438291c2bb748f2217e009` |
+| candidate/sync-regression | 1 | `a492523e4be8de85af93f322f1be0f430b7fc5f473030ba1de291866844511bb` |
+| candidate/ui-usage-boundaries | 0 | `dcf119d8c96e630c8efdac68f4fbbea78d36bfe8c7c5b0c10d83efa87ce613a1` |
+| candidate/ui-oauth-open | 0 | `a9a68045338f8dd8af47b5f109f7e8921203d2a31c2d97860cc9794dcf4c38c7` |
+| candidate/ui-oauth-snapshot | 0 | `53d5ddbe597710f50bb2599510874cf4e18fafd01de5df1e6a6f666e228ba658` |
+| candidate/e2e-compile | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| candidate/ui-oauth-contract | 1 | `21943b060a7404b0a7c60ff1b89c48af4f2aa011c052f7f94c7d7ff5ccf58da6` |
+| candidate/race-comparison | 0 | `45e084f90d1dcf281453b95eef7741ca172d611b5ec29647f72f8e55c70f349b` |
+| candidate/ui-oauth-open-retry2 | 0 | `b4d36e037c8ac7608a15dc995e67711eb9c1060b64b88dde4398dcdd2e7e4caf` |
+| candidate/build-version-contract-retry2 | 0 | `bf60cc5b21d0a4453ae0d83f9af2b5df53e996fe75ff9a8a29ea568b255b5255` |
+| candidate/ui-oauth-contract-retry2 | 0 | `e54ad448755342e9f7abdcf79503378fc460a101dabaf694e8f72dfcd58e91ae` |
+| candidate/ui-quota-open | 0 | `1919a76cd3c35995c08df693b8e7eebede2b1487ee4c97d5281dff1ab9073f33` |
+| candidate/ui-quota-precision | 0 | `04ed9779f2ddf0cd646cd22f8242a2d24cba4edd6f3c2d04bced54b7c6a92964` |
+| candidate/e2e-compile-retry2 | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| candidate/ui-close | 0 | `3bcf09a2cc5819df16cd610765b9cbc5eea7658c7c65c0797bc8faa2111c1011` |
+| candidate/resource-cleanup | 0 | `6c788c40b0aa118925ade798e62f9c46667d5ec67347f4423b54ea6abeb7222a` |
+
+### 证据保全与本地收尾
+
+- 验收记录形成时间：2026-11-29 19:04:37 +08:00（北京时间）。证据目录保留基线和候选归档、全部原始命令/日志、首轮问题说明、源码及边界核验、冲突预演与逐块处置、截图、协议报告与应用日志。
+- `tmp/upstream-sync-20261129/validation-files.sha256`覆盖482个证据/脚本/归档/截图文件，清单自身SHA-256为`b8284dbd4f0909d2eef0aba4991f2b3e143ee12ecd97efef60b2a9156702d6db`。每次执行JSON中的源码和日志摘要均已复核；最终前端218文件摘要见`candidate/final-embedded-artifacts.json`。后续分支快进证明单独保存，不回写上述已冻结验收清单。
+- 测试容器均已退出；44份协议应用日志及两份报告在卸载前保存；核验绝对路径后卸载本轮`tmp/s1129`的10GiB tmpfs，挂载点为空。只关闭本轮Playwright会话和预览服务，未停止其他任务资源。
+- 记录形成时原目标分支仍为LOCAL_PRE_SYNC_SHA，工作区代码与已验收提交一致。完成本记录提交后，复核原目标未变再以--ff-only更新；快进后的完整目标SHA、工作树和保护边界结果在交付总结及本轮最终证明记录，不在本文自引用。
+- 本轮同步未发生推送、远程服务器访问、部署、PR/tag或main更新。后续若要发布，须另行进入正常审批与发布流程；不能复用历史旧槽强退授权。

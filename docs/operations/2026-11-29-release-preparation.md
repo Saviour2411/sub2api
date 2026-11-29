@@ -29,3 +29,34 @@
 - 待退役旧蓝为 `icd96c75198b14c2ab7a976c51333449c`，容器 `cd75c9847adf483993cf3a6f4c64ae3b2f4909650c7081688567a833ebabddf9`；采样有5个HTTP、其中3个SSE，以及769条会话租约，后台及用量排队/执行/生产者均为0，仍为drain_pending。
 - 使用固定已验收发布器尝试 `--retire-pending --window 0` 自然回收。未排空时保留当前实例与业务流量，不因一小时已过而推断可以强退；旧绿的独立强退授权已消耗，不扩展到该旧蓝。
 - 14:05:41自然回收命令退出0，但旧蓝仍有1个HTTP/SSE和734条会话租约，状态保持drain_pending。活动实例、双入口、配置摘要和生产挂载不变；未停止旧蓝或再次切流，不能把命令退出0当成槽位已释放。
+
+## 最终发布准备验收
+
+- 14:57复核，最终普通提交为 `80ec570bf761907a99dd9283b9c5766ec9f2776e`，提交信息不带跳过CI标记，本地功能分支、main、origin/main及GitHub main一致。
+- 同SHA的CI运行 `46234601231` 共9项任务全部成功，Security Scan运行 `46234601203` 共2项任务全部成功；已通过既有 `evidence.py` 的 `checked_run()` 正式门禁核验，不使用旧SHA成功记录替代。
+- 相对当前生产 `97934ecb7587d537d36ab940ccd53a7aa2aa5ba7` 无迁移变化。验收结果见 `tmp/release-prep-20261129/verified-ci-80ec570bf.json`，主线核对见同目录 `push-80ec570bf.json`。
+- 以下追加内容为随后旧蓝强退的本地运维记录，尚未提交，不推进已验收的主线SHA；本次仍未创建tag、触发Release或部署新候选，不夹带渠道检测台等工作区改动。
+
+## 旧蓝独立授权与回收结果
+
+- 用户在得知强退可能中断旧请求和用量收尾后明确回复“授权”，仅覆盖旧蓝实例 `icd96c75198b14c2ab7a976c51333449c` 及上述固定容器，不覆盖活动绿槽或未来实例。本次授权已经执行并消耗。
+- 15:12:36重新只读核验：活动绿实例、镜像和源码SHA未变，API/direct均200；旧蓝仍在排空，采样4个HTTP、其中2个SSE及346条会话租约。两份Compose完全一致，配置摘要、资源参数、3600秒响应头超时、5秒用量任务超时和生产bind mount均符合既有基线。
+- 使用发布目录 `/root/proj/sub2api/deploy/blue-green/releases/local-97934ecb7-20261129` 中的已验收发布器，执行前重新核对发布工具归档及逐文件SHA-256、当前活动/目标实例和容器身份，命令为：
+
+```bash
+python3 "$RELEASE_DIR/deploy.py" --directory /root/proj/sub2api/deploy \
+  --retire-pending --window 3600 --force-after-window
+```
+
+- 一小时窗口沿用原排空开始时间2026-11-29 12:56:15，未重置起始时间、修改发布状态或绕过发布器。15:15:19进入强退时，目标有4个HTTP/SSE和334条会话租约；后台、上游排空及用量排队/执行/生产者计数均为0。
+- 发布器按60秒宽限停止旧进程，15:16:25记录停止结果，15:16:38完成归属清理和槽位释放。本轮命令首次执行成功，无需恢复；退出状态为 `137`，`oom_killed=false`、`logs_verified=true`、`usage_drop_count=0`、`forced_shutdown_count=0`、`clean_exit=false`、`usage_loss_unknown=true`。不能据此宣称无请求中断、无用量丢失或用量完整。
+- 共清理322条旧实例会话归属，游标归零；已删除对应存活租约，状态为 `stable`、`pending=null`、`forced_retire_operation=null`。执行期间API/direct各77次健康探针均无错误，仅代表该采样窗口内的健康检查结果。
+- 15:17:19完整复核：仍由原绿实例接流，API/direct均200，配置摘要及生产挂载不变，数据库连接17/600。15:18:22独立复核旧蓝容器、socket、18080监听和存活租约均不存在，旧代理worker已退出；未强杀Nginx worker、批量清空Redis或影响其他实例。
+- 本次没有切流、重新部署、数据库迁移、版本/tag变更，也没有推送新的主线提交。授权消费记录已追加至 `AGENTS.md`，未来发布不得复用。
+
+## 本轮强退证据
+
+- 本地目录：`tmp/release-prep-20261129`；远程原始记录保留于上述固定发布目录。
+- 操作前后、授权范围及连续探针：`release-prep-force-blue-20261129T071519Z-before.json`、`release-prep-force-blue-20261129T071519Z-result.json`。
+- 原始日志：`release-prep-force-blue-20261129T071519Z.log`，下载后核验SHA-256为 `260480b086c44803d25eea0acf96f4b06a60f9a09c2f1bd18515f22506072d24`。
+- 最终完整快照：`production-after-authorized-blue-retirement.json`；独立释放核验：`retired-blue-release-verification.json`。
