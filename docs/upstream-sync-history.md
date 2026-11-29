@@ -12986,3 +12986,12 @@ M	frontend/src/views/auth/__tests__/MCPOAuthAuthorizeView.spec.ts
 ```
 
 本记录形成时原main仍为LOCAL_PRE_SYNC_SHA。下一步提交本记录并进行获批的本地--ff-only；最终分支SHA、工作树状态与本地交付结果在对话总结及本轮state.json核对。未经新增明确授权，不推送或发布本地结果。
+
+
+## 2026-11-29 上游0.2.26执行记录（验证中）
+
+LOCAL_PRE_SYNC_SHA：8e6508cfe17b8cd8ba9ee829b5516c9b60f4aaf5。本地目标分支：codex/model-quality-preview-account-privacy。固定范围：4233cc3d8018bf2f399c4c366d94067c42eb697e（不含）至f53641e53c8da5efd959595c1eac696bdc0a3a57（包含）；实际merge-base等于旧基线，27个提交包括14个普通提交和13个merge。备份分支：backup/pre-upstream-sync-20261129-171635-8e6508cfe；同步分支：sync/upstream-20261129-f53641e53。
+
+用户已批准本地完整merge、逐块处理10个冲突文件及最终验证后的快进。保留本地产品版本0.1.272、自更新删除状态、账号和分组模板、统计卡片与HelpTooltip增强；新增手机测试只补内容高度夹具，原断言保留。上游来源更新为0.2.26及固定目标SHA。
+
+同步前基线使用独立源码、隔离PostgreSQL/Redis及本地模拟接口；已有竞态、Linux下Apple测试平台不兼容及用量浮层越界均留存证据，环境和夹具首次失败保留。候选必须在同一环境运行相同检查，并补新增上游用例与桌面/手机交互；此处不宣称同步或验收完成，逐提交状态、代码SHA和完整结果在最后一个记录提交中追加。
