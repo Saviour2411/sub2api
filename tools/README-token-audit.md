@@ -283,7 +283,9 @@ python3 tools/probe_token_audit.py --url https://渠道A --tests signature_relay
 
 网页默认选择三轮缓存、Token指纹和待检模型的两次现签，默认最多8次生成请求。现签模型留空跟随待检模型，可自行指定多个模型；其他模型没有可信指纹时跳过该项。伪造签名、工具续接、智商题与并发需显式勾选。服务器2与内置并发参考的服务器1不同，延迟只能作描述性参考，不能当作固定性能通过线。
 
-网页只允许公网渠道；DNS解析及实际TCP对端均检查，发送Key前拒绝私网/回环/链路本地地址，不跟随重定向。CLI直接使用时仍允许本地模拟接口。登录会话有效期12小时，HTTPS Cookie为HttpOnly和SameSite=Strict；所有写操作核验Origin，文件下载必须登录。渠道Key只存在排队内存及子进程环境中，配置、日志、报告不保存Key；提交任务后页面清空Key，历史配置复用需要重填。
+网页只允许公网渠道；DNS解析及实际TCP对端均检查，发送Key前拒绝私网/回环/链路本地地址，不跟随重定向。CLI直接使用时仍允许本地模拟接口。登录会话有效期12小时，HTTPS Cookie为HttpOnly和SameSite=Strict；所有写操作核验Origin，文件下载必须登录。提交及完成任务后，主渠道与续接对端Key保留在当前页面内存，可直接再次检测，默认仍以密码形式显示；不写入localStorage、sessionStorage或Cookie。刷新或关闭页面后不恢复Key；退出登录、发现会话过期或复用历史配置时清空，需要重新填写。服务端Key只存在排队内存及子进程环境中，配置、日志、报告不保存Key。
+
+同页重测的浏览器回归位于`tools/test_probe_web_ui_audit.js`，覆盖桌面/手机、两端凭据保留、失败重试、退出/过期/历史复用清理及不持久化。启动本地静态服务`python3 -B -m http.server 18769 --bind 127.0.0.1 --directory tools/token_audit_web`，使用Playwright CLI打开`http://127.0.0.1:18769/static/index.html`，再执行`run-code --filename tools/test_probe_web_ui_audit.js`；所有API均在浏览器中模拟，不调用真实渠道。
 
 同时执行1个任务，队列最多5个，保留最多200个任务；任务最长2小时。取消会停止本地测试进程并保留已写事件，不能撤销上游已经接受的请求或对应扣费；强制取消可能没有最终汇总。服务重启后未完成任务标为中断，不自动重试。历史删除会删除对应报告，活动任务必须先取消。输出位于服务工作目录下的`runs/`。
 

@@ -235,7 +235,6 @@ $("#audit-form").addEventListener("submit", event => {
   event.preventDefault();
   buttonAction($("#start"), "提交中…", async () => {
     error(""); const job = await api("/api/jobs", config()); selected = job.id;
-    $("#api-key").value = ""; $('[name="peer_key"]').value = ""; resetModelLookup(true);
     await loadSelectedJob(job.id); await loadHistory();
     if (innerWidth < 761) $(".results").scrollIntoView({behavior:"smooth"});
   }, "检测任务已提交");
