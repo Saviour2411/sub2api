@@ -21,7 +21,7 @@ func TestModelQualitySameModelSnapshots(t *testing.T) {
 	require.NoError(t, repo.StartQualityV2Round(ctx, config, config.Groups[0], "分组", true))
 	rows, err := db.Query("SELECT specification,result FROM model_quality_v2_tasks WHERE question_id='art'")
 	require.NoError(t, err)
-	defer rows.Close()
+	defer func() { require.NoError(t, rows.Close()) }()
 	count := 0
 	for rows.Next() {
 		var specRaw, resultRaw []byte

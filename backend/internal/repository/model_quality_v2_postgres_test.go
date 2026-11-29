@@ -177,7 +177,7 @@ func TestModelQualityV2PostgresGuard(t *testing.T) {
 			ctx := context.Background()
 			conn, err := db.Conn(ctx)
 			require.NoError(t, err)
-			defer conn.Close()
+			defer func() { require.NoError(t, conn.Close()) }()
 			entry := blueGreenQualityV2Migration
 			raw, err := migrations.FS.ReadFile(entry.Filename)
 			require.NoError(t, err)
@@ -194,7 +194,7 @@ func TestModelQualityV2PostgresGuard(t *testing.T) {
 				blocker, err = db.BeginTx(ctx, nil)
 				require.NoError(t, err)
 				_, err = blocker.Exec("LOCK TABLE model_quality_config IN ACCESS SHARE MODE")
-				defer blocker.Rollback()
+				defer func() { require.NoError(t, blocker.Rollback()) }()
 			}
 			require.NoError(t, err)
 			started := time.Now()

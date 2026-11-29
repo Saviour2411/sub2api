@@ -27,7 +27,15 @@ type qualityCallError struct {
 func (e *qualityCallError) Error() string { return e.reason }
 
 func newQualityProtocolClient() *qualityProtocolClient {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport := &http.Transport{
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          100,
+		IdleConnTimeout:       90 * time.Second,
+		ExpectContinueTimeout: time.Second,
+	}
+	if base, ok := http.DefaultTransport.(*http.Transport); ok && base != nil {
+		transport = base.Clone()
+	}
 	transport.Proxy = nil
 	transport.MaxConnsPerHost = 2
 	transport.MaxIdleConnsPerHost = 2
@@ -204,12 +212,12 @@ func parseQualityResponse(protocol string, raw []byte) (ModelQualityPhase, error
 	case "responses":
 		phase.FinishReason = root.Get("status").String()
 		if phase.FinishReason != "completed" {
-			parseErr = fmt.Errorf("Responses 未正常完成回答")
+			parseErr = fmt.Errorf("协议 Responses 未正常完成回答")
 		}
 		for _, item := range root.Get("output").Array() {
 			if kind := item.Get("type").String(); kind != "message" {
 				if kind != "reasoning" {
-					parseErr = fmt.Errorf("Responses 返回了工具调用或未知输出")
+					parseErr = fmt.Errorf("协议 Responses 返回了工具调用或未知输出")
 				}
 				continue
 			}
@@ -227,11 +235,11 @@ func parseQualityResponse(protocol string, raw []byte) (ModelQualityPhase, error
 	case "messages":
 		phase.FinishReason = root.Get("stop_reason").String()
 		if phase.FinishReason != "end_turn" && phase.FinishReason != "stop_sequence" {
-			parseErr = fmt.Errorf("Messages 未正常完成文本回答")
+			parseErr = fmt.Errorf("协议 Messages 未正常完成文本回答")
 		}
 		for _, part := range root.Get("content").Array() {
 			if part.Get("type").String() == "tool_use" {
-				parseErr = fmt.Errorf("Messages 返回了工具调用")
+				parseErr = fmt.Errorf("协议 Messages 返回了工具调用")
 			}
 			if part.Get("type").String() == "text" {
 				text = append(text, part.Get("text").String())
@@ -242,11 +250,11 @@ func parseQualityResponse(protocol string, raw []byte) (ModelQualityPhase, error
 		item := root.Get("candidates.0")
 		phase.FinishReason = item.Get("finishReason").String()
 		if phase.FinishReason != "STOP" || root.Get("promptFeedback.blockReason").Exists() {
-			parseErr = fmt.Errorf("Gemini 未正常完成回答或触发内容限制")
+			parseErr = fmt.Errorf("协议 Gemini 未正常完成回答或触发内容限制")
 		}
 		for _, part := range item.Get("content.parts").Array() {
 			if part.Get("functionCall").Exists() {
-				parseErr = fmt.Errorf("Gemini 返回了工具调用")
+				parseErr = fmt.Errorf("协议 Gemini 返回了工具调用")
 			}
 			if !part.Get("thought").Bool() && part.Get("text").Type == gjson.String {
 				text = append(text, part.Get("text").String())

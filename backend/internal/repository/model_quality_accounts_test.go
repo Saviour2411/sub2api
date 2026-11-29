@@ -23,7 +23,11 @@ func TestModelQualityAccountsFailClosed(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			db, mock, err := sqlmock.New()
 			require.NoError(t, err)
-			defer db.Close()
+			t.Cleanup(func() {
+				mock.ExpectClose()
+				require.NoError(t, db.Close())
+				require.NoError(t, mock.ExpectationsWereMet())
+			})
 			if tc.viewer == 1 {
 				query := mock.ExpectQuery("SELECT EXISTS.*role='admin'.*status='active'.*deleted_at IS NULL.*split_part").WithArgs(int64(1))
 				if tc.err != nil {

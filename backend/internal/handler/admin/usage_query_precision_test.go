@@ -67,9 +67,10 @@ func TestAdminUsageSecondPrecisionAcrossReadPaths(t *testing.T) {
 			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path+"?start_date=2026-11-28T10:15:20&end_date=2026-11-28T12:30:40&timezone=Asia%2FShanghai&nocache=true", nil))
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 			filters := repo.listFilters
-			if path == "/usage/count" {
+			switch path {
+			case "/usage/count":
 				filters = repo.countFilters
-			} else if path == "/usage/stats" {
+			case "/usage/stats":
 				filters = repo.statsFilters
 			}
 			require.Equal(t, "2026-11-28T02:15:20Z", filters.StartTime.UTC().Format(time.RFC3339))

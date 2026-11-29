@@ -19,6 +19,28 @@ type qualitySettingsStub struct {
 	endpoint string
 }
 
+func TestModelQualityProtocolTransportFallback(t *testing.T) {
+	for _, base := range []http.RoundTripper{nil, (*http.Transport)(nil), http.NewFileTransport(http.Dir(t.TempDir()))} {
+		func() {
+			previous := http.DefaultTransport
+			http.DefaultTransport = base
+			defer func() { http.DefaultTransport = previous }()
+			client := newQualityProtocolClient()
+			transport, ok := client.http.Transport.(*http.Transport)
+			require.True(t, ok)
+			defer transport.CloseIdleConnections()
+			require.Nil(t, transport.Proxy)
+			require.Equal(t, 2, transport.MaxConnsPerHost)
+			require.Equal(t, 2, transport.MaxIdleConnsPerHost)
+			require.True(t, transport.ForceAttemptHTTP2)
+			require.Equal(t, 90*time.Second, transport.IdleConnTimeout)
+			_, err := transport.DialContext(context.Background(), "tcp", "127.0.0.1:80")
+			require.ErrorContains(t, err, "非公网地址")
+			require.ErrorIs(t, client.http.CheckRedirect(nil, nil), http.ErrUseLastResponse)
+		}()
+	}
+}
+
 func (s qualitySettingsStub) GetValue(context.Context, string) (string, error) {
 	return s.endpoint, nil
 }

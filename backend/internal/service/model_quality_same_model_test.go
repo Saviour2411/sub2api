@@ -67,7 +67,10 @@ func TestModelQualityTimeoutStageAndRequestID(t *testing.T) {
 				if headers {
 					w.Header().Set("X-Client-Request-Id", "gateway-body-timeout")
 					w.WriteHeader(http.StatusOK)
-					w.(http.Flusher).Flush()
+					if err := http.NewResponseController(w).Flush(); err != nil {
+						t.Errorf("刷新测试响应头失败：%v", err)
+						return
+					}
 				}
 				select {
 				case <-r.Context().Done():
