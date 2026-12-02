@@ -379,6 +379,56 @@ func TestAnthropicStreamSafeRetryAccountOrderAndDisabledAccounts(t *testing.T) {
 	}
 }
 
+func TestAnthropicStreamSafeRetryHydratesLegacyProjectionWithGroupIsolation(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		isolate bool
+		foreign bool
+		allowed bool
+	}{
+		{"默认仍共享账号池", false, true, true},
+		{"隔离模式允许本组补全", true, false, true},
+		{"隔离模式拒绝旧投影的跨组账号", true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLoadAwareRestrictionFixture(t, false, nil, nil)
+			f.svc.channelService = nil
+			f.svc.cfg.RunMode = config.RunModeSimple
+			f.svc.cfg.SimpleMode.GroupIsolation = tc.isolate
+			account := safeRetryAccount(740)
+			account.GroupIDs = []int64{f.groupID}
+			projection := *account
+			projection.Extra = nil
+			projection.Credentials = nil
+			if tc.foreign {
+				account.GroupIDs = []int64{f.groupID + 1}
+			}
+			cache := &snapshotHydrationCache{snapshot: []*Account{&projection}, accounts: map[int64]*Account{account.ID: account}}
+			f.svc.schedulerSnapshot = NewSchedulerSnapshotService(cache, nil, nil, f.svc.groupRepo, f.svc.cfg)
+			settings := DefaultGatewaySettings()
+			settings.AnthropicStreamSafeRetryEnabled = true
+			r := newAnthropicStreamRetryState(f.ctx, settings)
+			t.Cleanup(r.Close)
+			require.NoError(t, r.beforeDispatch(account))
+			require.NoError(t, r.PrepareRetry(account, &AnthropicStreamFailure{Kind: "missing_terminal", Replayable: true}))
+			selected, err := f.svc.SelectAnthropicStreamRetryAccount(f.ctx, r, &f.groupID, "", "claude-sonnet-4-6", nil, "", 0, true)
+			if !tc.allowed {
+				require.Error(t, err)
+				require.Nil(t, selected)
+				require.Zero(t, f.concurrencyCache.acquireAccountCalls)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, account.ID, selected.Account.ID)
+			require.True(t, selected.Account.IsAnthropicAPIKeyPassthroughEnabled())
+			require.Equal(t, 10, selected.Account.GetPoolModeRetryCount())
+			if selected.ReleaseFunc != nil {
+				selected.ReleaseFunc()
+			}
+		})
+	}
+}
+
 func TestAnthropicStreamSafeRetryWriteFailureIsNotReplayable(t *testing.T) {
 	s, c, _, r := newSafeRetryTest(t)
 	require.NoError(t, r.beforeDispatch(safeRetryAccount(740)))

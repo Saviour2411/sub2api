@@ -433,7 +433,7 @@ func (s *GatewayService) SelectAnthropicStreamRetryAccount(ctx context.Context, 
 		if hasPassthrough && hasPoolMode && hasRetryCount {
 			continue
 		}
-		hydrated, hydrateErr := s.hydrateSelectedAccount(ctx, candidate)
+		hydrated, hydrateErr := s.schedulerSnapshot.hydrateSelectedAccount(ctx, groupID, candidate)
 		if hydrateErr != nil || hydrated == nil {
 			ineligible[candidate.ID] = struct{}{}
 			continue

@@ -163,7 +163,7 @@ type contentModerationLocalAuditFile struct {
 }
 
 func (s *ContentModerationService) RecordSuccessfulConversation(ctx context.Context, input ContentModerationLocalAuditInput) {
-	if s == nil || s.settingRepo == nil || len(input.Body) == 0 {
+	if s == nil || s.settingRepo == nil || len(input.Body) == 0 || s.stopped() {
 		return
 	}
 	if !s.isRiskControlEnabled(ctx) {
@@ -185,6 +185,11 @@ func (s *ContentModerationService) RecordSuccessfulConversation(ctx context.Cont
 		config:    cloneContentModerationConfig(cfg),
 		createdAt: time.Now(),
 	}
+	s.localAuditQueueMu.RLock()
+	defer s.localAuditQueueMu.RUnlock()
+	if s.stopped() {
+		return
+	}
 	select {
 	case s.localAuditQueue <- task:
 		s.localAuditEnqueued.Add(1)
@@ -195,7 +200,7 @@ func (s *ContentModerationService) RecordSuccessfulConversation(ctx context.Cont
 }
 
 func (s *ContentModerationService) TryBeginLocalAuditCapture(ctx context.Context, input ContentModerationLocalAuditInput) (func(), bool) {
-	if s == nil || s.settingRepo == nil {
+	if s == nil || s.settingRepo == nil || s.stopped() {
 		return func() {}, false
 	}
 	runtimeSnapshot, err := s.loadRuntimeSnapshot(ctx)
@@ -365,7 +370,11 @@ func (s *ContentModerationService) localAuditCleanupWorker() {
 	timer := time.NewTimer(contentModerationLocalAuditCleanupInterval)
 	defer timer.Stop()
 	for {
-		<-timer.C
+		select {
+		case <-s.stopCh:
+			return
+		case <-timer.C:
+		}
 		s.runLocalAuditCleanupOnce()
 		timer.Reset(contentModerationLocalAuditCleanupInterval)
 	}

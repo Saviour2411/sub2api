@@ -243,6 +243,7 @@ func (e *OpenAIWSClientCloseError) Reason() string {
 
 // OpenAIWSIngressHooks 定义入站 WS 每个 turn 的生命周期回调。
 type OpenAIWSIngressHooks struct {
+	BridgeHistory *ResponsesWSBridgeHistory
 	// ClientLifecycleContext 是入站租约附加独立取消信号前的请求上下文。
 	// 下游写入绑定到该上下文，使关闭和断连在租约丢失时仍可直接取消。
 	ClientLifecycleContext context.Context

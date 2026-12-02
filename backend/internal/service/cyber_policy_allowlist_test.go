@@ -50,6 +50,7 @@ func TestRecordCyberPolicyEventLogOnlyPreservesEvidenceWithoutSideEffects(t *tes
 		}},
 		repo, nil, nil, nil, nil, nil, &EmailService{},
 	)
+	t.Cleanup(svc.Stop)
 	// 即使通知与自动封禁开启，仅日志模式也不得调用未配置的邮件服务。
 	svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
 		LogOnly: true, UserID: 12, UserEmail: "test@example.com", Model: "gpt-5",
