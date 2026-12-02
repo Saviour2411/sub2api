@@ -42,8 +42,9 @@ func sendOpenAIChatSessionTestRequest(t *testing.T, apiKeyID int64, account *Acc
 	c := openAIChatSessionTestContext("/v1/chat/completions", apiKeyID, header, []byte(body))
 	upstream := openAIChatSessionTestUpstream()
 	svc := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
-	resp, err := svc.sendCCUpstreamRequest(context.Background(), c, account, "http://vllm.internal:8000/v1/chat/completions", []byte(body), false, "sk-test", "", "")
+	resp, attempt, err := svc.sendCCUpstreamRequest(context.Background(), c, account, "http://vllm.internal:8000/v1/chat/completions", []byte(body), false, "deepseek-v4.1-flash", "sk-test", "", "")
 	require.NoError(t, err)
+	require.Nil(t, attempt, "非流式CC不启用首Token守卫")
 	require.NoError(t, resp.Body.Close())
 	return upstream.lastReq.Header
 }

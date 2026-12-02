@@ -1547,6 +1547,7 @@ func TestOpenAIWSHTTPBridgeHTTPErrorPreservesFailoverMetadata(t *testing.T) {
 			result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 				context.Background(), c, account, "sk-test", payload, len(payload),
 				"gpt-5", "", "", "", "", 1,
+				nil,
 				func([]byte) error { writeCount++; return nil },
 			)
 
@@ -1591,6 +1592,7 @@ func TestOpenAIWSHTTPBridgeStreamErrorAfterClientWriteDoesNotFailover(t *testing
 	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "sk-test", payload, len(payload),
 		"gpt-5", "", "", "", "", 1,
+		nil,
 		func([]byte) error { writeCount++; return nil },
 	)
 
@@ -1768,6 +1770,7 @@ func TestOpenAIWSHTTPBridgeMarksClientDisconnect(t *testing.T) {
 		"",
 		"",
 		1,
+		nil,
 		func([]byte) error { return net.ErrClosed },
 	)
 

@@ -162,7 +162,7 @@ function mountUsageView() {
         Select: true,
         DateRangePicker: true,
         Icon: true,
-        UsageStatsCards: chartStub,
+        UsageStatsCards: { name: 'UsageStatsCards', props: ['stats'], template: '<div />' },
         ExportProgressDialog: true,
         UsageTable: { ...chartStub, props: ['columns'] },
         UserErrorRequestsTable: { name: 'UserErrorRequestsTable', props: ['rows', 'total', 'loading'], template: '<div />' },

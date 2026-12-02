@@ -959,6 +959,11 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
 
   it('批量刷新令牌导入同时保留 Antigravity 选项与本地失败调度策略', async () => {
     const wrapper = mountModal()
+    // 失败策略控件位于 API Key 表单，切换平台后继续沿用已选策略。
+    await selectButtonByText(wrapper, 'admin.accounts.claudeConsole')
+    const failureStrategy = wrapper.findAll('select').find(select => select.find('option[value="disable_until_test_pass"]').exists())
+    expect(failureStrategy).toBeDefined()
+    await failureStrategy!.setValue('disable_until_test_pass')
     await selectButtonByText(wrapper, 'Antigravity')
     await wrapper.get('[data-tour="account-form-name"]').setValue('Antigravity import')
     for (const option of ['mixedScheduling', 'allowOverages']) {
@@ -967,9 +972,6 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
       await label.get('input').setValue(true)
     }
     await wrapper.get('[data-testid="upstream-request-id-header"]').setValue('x-trace-id')
-    const failureStrategy = wrapper.findAll('select').find(select => select.find('option[value="disable_until_test_pass"]').exists())
-    expect(failureStrategy).toBeDefined()
-    await failureStrategy!.setValue('disable_until_test_pass')
     await wrapper.get('#create-account-form').trigger('submit.prevent')
     await flushPromises()
     wrapper.getComponent(OAuthAuthorizationFlowStub).vm.$emit('validate-refresh-token', 'test-one\ntest-two')
