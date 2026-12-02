@@ -13419,3 +13419,700 @@ Go命令工作目录为对应Linux独立源码的backend，静态脚本为源码
 - 本轮原始证据位于 `tmp/upstream-sync-20261203/`，最终每提交状态、固定代码SHA、候选测试命令/退出码/摘要与残余风险会在最后记录提交补齐。本阶段不推送、不部署、不连接远程服务器或生产数据库，不创建PR/tag。
 - 首个代码候选 `b23aa5467888c0311a314915f57cf4d07ad9e8e7` 的定向编译暴露测试接口适配问题：新增CC会话头用例需本地三返回值/模型参数，三处本地WS桥接测试需新增收集器参数，新增WS释放测试需使用server/middleware包。按批准的兼容范围补齐参数与导入，不删除或放宽断言；首轮日志保留，后续重新固定代码验收。
 - 首轮前端433文件中431通过、2失败：统计卡片共用匿名夹具缺少新用例需要的名称/属性，批量导入用例在Antigravity页寻找仅API Key页存在的失败策略控件。分别补全具名夹具、通过已有页面切换预先设置策略；运行时代码和原有断言不变，保留首次失败日志并重新验收。
+
+## 2026-12-03 上游0.2.27本地同步最终验收
+
+记录时间：2026-12-03T03:39:16+08:00（北京时间，UTC+08:00）。状态：固定范围完整集成，候选验收完成，满足本地快进条件；已知基线失败不计通过，未验证项不代表正常。本记录为最后一个本地文档提交，记录提交自身SHA及最终main SHA仅在交付总结报告，避免自引用。
+
+### 范围、身份与授权
+
+- 本地仓库：`D:/project/sub2api`；目标分支：`main`；`LOCAL_PRE_SYNC_SHA=d84f3f4125b14f6029c61d59329cd02c401dfbfc`。
+- 上游：`https://github.com/Wei-Shaw/sub2api`，经远端HEAD确认默认分支为`main`；固定范围`f53641e53c8da5efd959595c1eac696bdc0a3a57..667902572f6d8a064dd29cbdd05609acc549f7d6`，不追加本轮固定后发生的上游更新。
+- `UPSTREAM_OLD_SHA=f53641e53c8da5efd959595c1eac696bdc0a3a57`；`UPSTREAM_NEW_SHA=667902572f6d8a064dd29cbdd05609acc549f7d6`；`ACTUAL_MERGE_BASE=f53641e53c8da5efd959595c1eac696bdc0a3a57`。旧SHA为同步前本地及固定上游的祖先，没有额外未审查merge范围。
+- `LAST_FULLY_INTEGRATED_UPSTREAM_SHA=667902572f6d8a064dd29cbdd05609acc549f7d6`。完整merge保留88个上游提交身份，其中46个普通提交、42个合并节点；Applied为72，Applied + Overridden为16，Already Applied、Skipped、Deferred及未解决Conflict均为0。16项本地覆盖不等于跳过上游提交。
+- 本地merge提交：`b23aa5467888c0311a314915f57cf4d07ad9e8e7`，含冲突适配及对应二开清单记录；最后代码提交：`002173e57ce725275f89adc1208a7d22d6906c95`，仅补测试接口、夹具和历史说明。所有上游SHA均经前述merge进入本地历史，不改写上游提交。
+- 备份分支：`backup/pre-upstream-sync-20261203-013755-d84f3f412`；同步分支：`sync/upstream-20261203-667902572`。验收和本记录追加前再次确认原main及备份仍为同步前SHA。记录提交后只允许`git switch main`及`git merge --ff-only sync/upstream-20261203-667902572`；目标改变或不能快进时停止，不强制合并。
+- 授权仅限本地合并、兼容修复、隔离测试、本地提交及最终快进。没有push、PR、tag、发布、生产镜像上线、远程服务器连接或生产数据库操作。GitHub CI与Security未执行，不把本地检查描述为远端成功，不复用历史旧槽强退授权。
+
+### 修改与定制保留
+
+相对同步前共206个受控文件净变化；固定候选共有5603个受控文件，基线5565个。无SQL迁移或Ent schema变化，唯一删除是上游已移除的赞助商图片`assets/partners/logos/NiuProxy.jpg`。产品`backend/cmd/server/VERSION`保持0.1.273，嵌入上游来源更新为0.2.27及固定目标SHA。完整文件集合可用`git diff --name-status d84f3f4125b14f6029c61d59329cd02c401dfbfc 002173e57ce725275f89adc1208a7d22d6906c95`复核。
+
+72个稳定二开编号集合保持，无新增、删除、复用或退役；本轮更新19项清单：`CUST-GW-001`、`CUST-GW-008`、`CUST-GW-010`、`CUST-GW-013`、`CUST-GW-017`、`CUST-PROTO-001`、`CUST-ACC-001`、`CUST-ACC-002`、`CUST-ACC-004`、`CUST-BILL-001`、`CUST-BILL-002`、`CUST-BILL-005`、`CUST-BILL-008`、`CUST-RISK-001`、`CUST-RISK-002`、`CUST-UI-007`、`CUST-OPS-001`、`CUST-OPS-002`、`CUST-OPS-008`。编号保留不等于72项的所有外部业务路径均已实测。
+
+本轮接入账号停调阈值、审计排除账号与同步快路径、可选简单模式分组隔离和CC会话头隔离、WS字符串输入及历史预算、首输出前连接重置重试、Retry-After、Codex目录ETag、搜索失败处理、Gemini工具Schema及Antigravity转换/导入、用量请求时序保护和图片费用导出。依赖更新保持上游锁定，未顺便升级其他依赖。
+
+刻意保留请求型号计费、严格缺价及多层默认价格、逐用户串行扣费、在途预留、5秒usage task、首语义输出守卫、取消和已输出禁止重放、响应型号回写、工具名还原、Claude模拟与原始上游审计、人工审核、本地审计、游标导出、按需COUNT和秒级查询。默认本地审计关闭、排除账号为空、简单模式分组隔离关闭、CC会话头隔离关闭；Cyber本地总开关、模式及范围继续生效。生产参数和旧槽状态本轮未访问或操作，不能据本地测试推断当前线上状态。
+
+### 冲突与兼容决策
+
+实际17文件25冲突块均按批准方案逐块处理，未整文件采用ours/theirs，无未解决文本或语义取舍：
+
+| 冲突文件或文件组 | 最终处理 |
+|---|---|
+| `.github/workflows/release.yml`、`backend/cmd/server/VERSION` | 保留完整发布、版本回写及本地版本；上游VERSION匹配默认严格，仅本仓库v标签push显式例外，人工重发需显式输入；不削弱CI、安全或蓝绿门禁 |
+| `backend/internal/handler/admin/content_moderation_handler.go`、`backend/internal/service/content_moderation.go`、`deploy/config.example.yaml` | 上游排除账号字段/快路径与本地审计配置取并集；保留本地接口字段和安全默认值 |
+| `backend/internal/service/content_moderation_cyber_test.go`、`backend/internal/service/cyber_policy_allowlist_test.go` | 接入编译范围接口，同时保留总开关、模式和范围断言 |
+| `backend/internal/handler/openai_gateway_handler.go` | WS选号及同号重试后先登记逐轮释放，再执行账号审核；拒绝经统一defer释放，不泄漏或重复释放 |
+| `backend/internal/service/gateway_scheduling.go`、`backend/internal/service/openai_gateway_scheduling.go` | 接入可选分组隔离，保留本地硬槽兜底及完整选择结果契约 |
+| `backend/internal/service/openai_ws_forwarder.go`、`backend/internal/service/openai_ws_forwarder_ingress.go`、`backend/internal/service/openai_ws_v2_passthrough_adapter.go` | 上游安全详情清洗与本地响应型号、工具名恢复、ETag及连接生命周期并存 |
+| `frontend/src/components/account/CreateAccountModal.vue` | Antigravity批量导入同时保留上游选项、本地失败策略及请求ID头 |
+| `frontend/src/views/admin/RiskControlView.vue` | 排除账号选择器与本地审计字段、保存和取消行为并存 |
+| `frontend/src/views/admin/UsageView.vue` | 图片费用接入本地游标Excel导出，六类费用保持数值，不恢复分页抓取或自动COUNT |
+| `frontend/src/views/user/__tests__/UsageView.spec.ts` | 新请求时序断言与本地界面契约并存，补全统计卡片具名夹具及props |
+
+额外跨文件适配：`content_moderation_local_audit.go`的Stop等待本地写入和清理协程，入队/关闭互斥并排空已接收任务；普通审核仍只完成当前任务。`anthropic_stream_safe_retry.go`旧调度投影补全携带groupID。两份生产Compose模板保持逐字一致并加入上游变量；新增真实落盘/并发Stop、旧投影分组、WS拒绝释放及工作流边界回归。三个WS桥接测试补空重放收集器，CC会话头新测试适配本地三返回值及模型参数，非流式attempt仍须为空；未删除或放宽断言。
+
+### 同环境前后验证
+
+基线固定为`d84f3f4125b14f6029c61d59329cd02c401dfbfc`，最终候选固定为`002173e57ce725275f89adc1208a7d22d6906c95`。使用同一WSL Ubuntu-24.04、Go1.27.4、golangci-lint2.14.0、Windows Node/pnpm及离线锁定依赖；Go设置`GOMAXPROCS=4`、`GOMEMLIMIT=3GiB`、`GOFLAGS=-p=1`。测试数据库为独立PostgreSQL18.1，Redis为本地隔离夹具；定价地址指向本地拒绝端口，清除生产环境变量，不调用真实收费上游。网络连接拒绝用例在本轮隔离容器网络中前后执行同样命令，未修改主机网络或防火墙。
+
+| 验证组 | 同步前 | 最终候选 | 结论 |
+|---|---|---|---|
+| `make build`；Go default/unit/integration全量；`golangci-lint run --timeout=30m ./...` | 全部0 | `go-build-retry3`、四个`*-net-retry3`全部0，lint为0 issues | 通过，未用单包测试替代全量 |
+| CI流式竞态、生命周期竞态 | 0、0 | `ci-stream-race-retry3`、`lifecycle-race-retry2`均0 | 通过 |
+| 本轮兼容定向`-race -count=5` | 新增兼容断言不适用于旧实现 | `compatibility-race`为0 | 覆盖真实审计落盘/并发Stop、分组旧投影、WS选号后拒绝且仅释放一次 |
+| 扩展`sync-regression`及监控独立`-race -count=3` | 1、1 | 1、1 | 既有竞态，失败保留，不计通过，详见下文 |
+| 隔离新库、既有管理员旧env、基线升级启动 | 新库/既有管理员均0 | 三种路径均0 | 健康、登录和安全默认值通过；330条迁移账本摘要一致 |
+| 真实Redis在途、未知结果清理、断线、双实例兼容 | 0 | 0 | 通过 |
+| 蓝绿静态/证据/预检/单元、隔离强退 | 全部0 | 全部0 | 通过；强退夹具验证退出137及600条旧归属清理，不是生产操作或授权 |
+| 真实HTTP/SSE/WS切流与逐笔用量 | 20轮，121条用量对应121请求，普通请求23881次无错误 | 20轮，121条用量对应121请求，普通请求24170次无错误 | 仅短期本地夹具验证，不代表生产峰值或绝对无中断 |
+| 前端lint/typecheck/build及全量测试 | 431文件3647测试，均0 | 433文件3665测试，最终`frontend-test-retry4`及lint/typecheck/build均0 | 首轮适配及既有日期波动详见下文 |
+| Canvas typecheck/test/build | 34测试，均0 | 34测试，均0 | 通过；构建大chunk及Browserslist旧数据警告保留 |
+| Compose安全/环境/资源、Caddy、remote mock、发布/工作流/来源元数据 | 均0 | 均0 | remote脚本只执行本地mock，不连接服务器 |
+| Apple脚本 | syntax为0，mock为1 | syntax为0，mock为1 | Linux不支持脚本所用BSD stat参数；macOS未验证 |
+| 嵌入实际前端的构建版本合约；E2E编译 | 0、0 | 0、0 | E2E仅编译，不声明真实E2E已执行 |
+| Playwright真实构建配本地mock API | 用量、风控、导入入口/取消均验证 | 同样流程通过，桌面1440x1000、手机390x844截图人工查看 | 无真实OAuth、令牌刷新或账号创建 |
+| 源码归档/两套快照、编号、删除、迁移、冲突标记、疑似秘密及`git diff --check` | 基线快照通过 | 最终快照及`sync-invariants-final`通过 | 定向扫描不是完整安全审计 |
+
+迁移账本SHA-256：`51d63c7b3fab74493ea78d5cd570cf6dd64a7a6630a425dc2fd699b6ba852e18`。基线归档SHA-256：`e516ad4ecdff7e7464290928bef61550dd42f29228fb056f0a5dae8fcaa341aa`；最终候选归档SHA-256：`b824b88d1983c3e8705940004a26c5dad40514fb7beb60aa92c90759bfb1588d`。最终5603个受控文件在Git、归档、Linux及Windows验收副本中逐字节一致，验收后复核仍通过。
+
+浏览器验证保留本地用量跳页2、只在显式操作时COUNT一次、通过游标导出一次且不附加COUNT、秒级起止边界。实际下载的Excel六类费用均为数值：输入0.004、输出0.004、图片输入0.010、图片输出0.015、缓存读取0.00006、缓存创建0；文件SHA-256为`a70cd1c501441a84c7d8fe49ac7ed0513222c3abdd1602cecbddaafa831dc8c3`。风控取消不写入，重新打开保留179天未保存草稿与基线相同，明确保存后才更改夹具后端；本地审计仍关闭，排除账号为空。Antigravity仅输入两行虚构文本确认入口可用，返回保留账号名、取消不写账号；实际提交选项由组件单元测试覆盖。
+
+### 失败、重试及未验证边界
+
+1. 首个候选`b23aa5467888c0311a314915f57cf4d07ad9e8e7`暴露新增测试与本地函数签名/导入不一致，以及前端两处夹具不匹配。修复归入`002173e57ce725275f89adc1208a7d22d6906c95`，保留首次失败日志；工作区定向后端及前端75项先通过，再从该固定提交重建完整验收。最早`compatibility-focused`因包装参数错误在无Go文件目录运行失败，修正命令后才发现真实接口问题，两轮均不计通过。
+2. Windows普通`git archive`对未指定eol的文件转换为CRLF，第二轮静态Compose/资源/Caddy检查失败。立即中止当时后端及前端执行，保留退出-15/1和原始日志，未边运行边改源码。以`git -c core.autocrlf=false -c core.safecrlf=false archive`重建并逐文件校验；原CRLF归档和首候选归档均保留。只有LF一致副本上的最终完整重跑作为验收结论。
+3. 同步前原网络中连接拒绝测试被静默丢包拖慢；诊断失败和原go-default慢执行保留。原go-unit主动中止，未取得子命令退出码，不计通过；隔离网络的同源码同命令全量通过。网络检查编号曾在并行启动时碰撞，记录器拒绝覆盖并退出2；按suite区分编号后四个网络检查和对应完整套件通过。早期包装脚本扩充造成外层读取偏移错误，已完成子命令各自证据保留；后续不修改运行中脚本。
+4. 扩展竞态基线10份WARNING：监控HTTP捕获夹具4、Cyber运行时TTL1、Grok共享Extra1、并行Gin.SetMode4；候选9份：监控4、Grok1、Gin4。逐栈归类未新增类别且未知类别为0；监控独立三次仍复现。候选未复现Cyber TTL不代表修复，这些竞争仍是已知风险，扩展竞态继续记失败。
+5. 最终候选`frontend-test-retry3`出现既有UsageView日期用例跨秒波动：请求为03:05:54，随后`new Date()`断言为03:05:55。未改源码或断言，完整重跑`retry4`的433文件3665测试通过。AST提取确认基线/候选该测试源码同为`6b4ce9940d968315453fffda2ac769234c3385329ed39d85fde11add39504606`，生产页面本轮仅Excel部分改动。基线该用例独立8次重跑均通过，不能声称本轮基线复现了跨秒失败；2026-11-29记录有同类波动，残余时钟敏感性保留。
+6. Apple mock前后均因Linux/BSD stat差异失败，只有语法通过；macOS实际执行未验证。首轮浏览器未等待侧栏过渡、错误假定取消会重置草稿，以及未登记本地mock接口导致的失败保留；按实际稳定布局和基线契约复测，未降低产品断言。
+7. 浏览器会话和本地预览已关闭。48份协议原始日志/结果及前后二进制已归档并逐文件复核；结束WSL保持进程后专用tmpfs已不再挂载，首次清理因挂载前置条件不满足退出1且未执行删除。复核归档摘要、空挂载点和本轮容器为0后清理检查通过，未停止或删除其他项目容器。
+8. 未验证真实OAuth/供应商令牌、收费上游、外部邮件或支付写入、生产容量和长时间运行、远程CI/Security、macOS运行及完整端到端外部业务。WS首输出前同账号一次连接重置重试仍不能证明上游没有执行或计费，存在重复执行/收费风险；64MiB单连接及512MiB进程桥接历史是预算上限，不是生产容量保证。Argon/Carbon价格和Priority1.8沿用本轮批准的上游实现，不据本地夹具确认外部供应商当前实际报价。
+
+结论仅限本轮已审查及已执行范围：最终候选未发现相对基线新增的未定位失败；关键兼容回归通过，基线竞态、日期测试波动和平台/外部路径未验证项明确保留。不能宣称全部功能绝对不受影响、竞态全绿或线上已更新。
+
+### 逐提交处置
+
+以下88项均映射到本地merge提交`b23aa5467888c0311a314915f57cf4d07ad9e8e7`；测试接口适配随后由`002173e57ce725275f89adc1208a7d22d6906c95`完成。上游合并节点保留拓扑，其具体本地覆盖列在相应普通提交。
+| 上游提交 | 类型 | 处置 | 原因及本地覆盖 |
+|---|---|---|---|
+| `f34df0e313b1a5e3ae8a929aaeca237c9062ee21` | 普通 | Applied | 账号自动停调阈值扩展到所有受支持平台，保留本地账号默认值 |
+| `80ba2fca9a9095efb1f998c0694b9f08a714f511` | 普通 | Applied | Tavily改用Bearer认证头，使用本地HTTP夹具验证 |
+| `1e8f5f3c393580e8df2eac6f2b3d9f80549ee46f` | 普通 | Applied | 管理员Web搜索测试反馈失败原因 |
+| `e40a84edacbb10ad9eebe09ff40863aee29db33f` | 普通 | Applied | Responses思考预算与max_tokens约束 |
+| `a622eca4f935329962ec85d1f240abbee58299e7` | 普通 | Applied + Overridden | 安全审查详情清洗与本地响应型号、工具名还原共同保留 |
+| `df3c428142fcf6874dbafe2e9ec7d91aea3fac9c` | 普通 | Applied | 独立alpha搜索API Key上游400允许故障转移 |
+| `cd73d7975e1f672dafc46525620e974edcc4a01d` | 普通 | Applied + Overridden | Antigravity刷新令牌导入保留上游选项，并包裹本地失败策略与请求ID头 |
+| `bc1a71708343184213c8a8ffb493296be0200966` | 普通 | Applied | 规范化独立浏览器标签上下文 |
+| `ef3649aafe8b7caf293621f0dae366d3a82b34fc` | 普通 | Applied | 用量摘要及错误页仅接受当前请求；保留本地游标、按需COUNT与秒级查询 |
+| `5c69258b3f7cb77bdc56705f5842da6149104f36` | 普通 | Applied + Overridden | 简单模式可选分组隔离；本地硬槽兜底及Anthropic旧投影补全携带groupID |
+| `527c37ac26cf553c27a398327d90800c96641292` | 普通 | Applied | Antigravity定价同步包含映射后的Gemini模型 |
+| `50eb7befece23a391fde2547bec24bd2a40e423e` | 普通 | Applied | 调度投影保留已解析Grok订阅层级 |
+| `b089e60895f028dc6d3ec1330c994f8a25f8e37f` | 普通 | Applied | Gemini工具参数仅发送Vertex支持的Schema字段 |
+| `5620cd6bacd216dada8861d94dd8bd38aefc0703` | 普通 | Applied | 移除已失效的Codex客户端配置键 |
+| `0e35d49c99f76fe4b594ef0e0ee19292187a1203` | 普通 | Applied | Codex WS上游将字符串input规范化为消息列表 |
+| `7e563855f07def0edf8eb64bcce7b7eb399ef5fc` | 普通 | Applied | WS字符串input测试补齐类型断言 |
+| `2c09c5cc29daef690c0065e50de1edb0b721ac90` | 普通 | Applied + Overridden | 图片费用与其他费用分量保持Excel数值；接入本地游标导出而非分页导出 |
+| `8a1ca956fd52e086e132345242957b9df3ef6fc8` | 普通 | Applied | Antigravity中途system消息保持位置，维持可缓存前缀 |
+| `e141954afcdbc8279b3024891846cdf8ba8dd07d` | 普通 | Applied | 接受Argon/Carbon常规定价及Priority倍率1.8，不改变本地逐用户串行扣费 |
+| `854b16dfe80b8093733c2263acea610120dc200f` | 普通 | Applied + Overridden | 审核Stop扩展到本地审计写入和清理协程，入队关闭互斥且排空已接收任务 |
+| `ed3317d02bb277022b93cfb1ebae515eaa09a552` | 普通 | Applied | 可选隔离CC会话ID；本地首Token接口测试按三返回值与模型参数适配 |
+| `bf88f07f4645a7f955a90105ebbd360ce8c1fe32` | 普通 | Applied + Overridden | 排除账号与同步快路径和本地审计字段取并集，保留Cyber总开关及模式范围 |
+| `638b48c876fd2c54ec24b06f86ed63a7e85221bc` | 普通 | Applied | 规范化缺少call_id的Agent上下文输出 |
+| `c15bfc71cf1f26d7269f48fe024d1a623a4fb3a0` | 普通 | Applied | 调度缓存不重复写入未变化账号 |
+| `e7f32da0a80d721bd631d7a9c6f8dbebac7ef41a` | 普通 | Applied | 限流及池冷却错误返回Retry-After |
+| `cbde784ed0d20fc796e410745963a5f0c88898ee` | 普通 | Applied | 首输出前连接重置同账号重试一次；保留取消、已输出和插件已发送保护 |
+| `56e27df2d7c7f48406da3f62e8ab9d4ccfbb72fd` | 普通 | Applied | Codex目录ETag与响应metadata保持一致 |
+| `79f84cb2aa64c2362226985250241acb56207dcd` | 普通 | Applied | 分组增加保留上游隐藏Codex自动模式开关 |
+| `799aee99fd7a77585c0a3d82d391081904d55bde` | 普通 | Applied | golang.org/x/image升级v0.45.0，沿用已审查依赖锁定 |
+| `7d32ba27f70abcef2ee454fbd53124c2dc3cc292` | 合并 | Applied | 上游合并节点，PR #9152；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `c5b12503bbd3991a853c40815102a3b42687eb01` | 普通 | Applied + Overridden | WS桥接历史64MiB/连接、512MiB/进程上限与本地生命周期、会话恢复并存 |
+| `b20c5d0e78e3cf23d4a1a77c79babebbdb1fc196` | 合并 | Applied | 上游合并节点；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `f84d1d3eb2e2cc26ec10d88b5e911d3fc504c715` | 普通 | Applied | 保留browser_tabs标签并规范未知Agent上下文名 |
+| `6ddd0fe8d4e190c6ca12ea6c3af03eefeebac184` | 合并 | Applied | 上游合并节点，PR #9194；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `9f6e0f76ba294b7d0f5c4c839943933f89affc59` | 普通 | Applied + Overridden | 同步Antigravity出站和429冷却变量，同时补入本地两份一致的生产Compose模板 |
+| `7613baf97c310ca676af5e06c62cf11e33720232` | 普通 | Applied | 手工重置优先消耗最早到期额度 |
+| `8aa5c2a4ba3627072f4b866d4dcabfa2d1588f2e` | 普通 | Applied | 存在非持久冷却的支持账号时不返回Retry-After提示 |
+| `385e07ca8568890aa5d27caa8558de62a8b8c59d` | 普通 | Applied | 缩短模型ETag映射TTL并清理无上游清单缓存 |
+| `0dba88681bd983a64913e2452545743194d28f34` | 普通 | Applied | 仅在提交会写入时显示账号阈值控件，关闭时重置 |
+| `d6f167622dd707bd4c4427ac2541b94e2d06652c` | 普通 | Applied + Overridden | 全部WS入口和桥接路径清洗安全详情；保留本地工具名、响应型号和ETag处理 |
+| `9e63d8b986d58e0d451c243b4c5a5e43572053cc` | 普通 | Applied + Overridden | 非续接未缓存轮保留故障转移输入并去重历史预算，兼容本地桥接恢复路径 |
+| `71436d44cc67104522b90a5e079a74e16167321b` | 普通 | Applied | alpha搜索故障转移前保留既有400分类 |
+| `1a55e8297368ed704c018bc4c05aa441836de871` | 普通 | Applied + Overridden | 依据解析后的SSE事件类型清洗详情，与本地事件处理并存 |
+| `293428484457b93727a6d3a0eb00a0156979973b` | 普通 | Applied + Overridden | 轮末历史扩容失败时释放历史预算，保留本地连接生命周期 |
+| `8ff16c5cc0d4f25fa99e9d8d8773217fed88ff2c` | 合并 | Applied | 上游合并节点，PR #9073；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `a4d580691f7fac6c6567b7ef1806e6cb79ded2e4` | 合并 | Applied | 上游合并节点，PR #9137；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `1d746382e9f68a1291c33898e8da4b32d1be8880` | 合并 | Applied | 上游合并节点，PR #9138；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `6c55134201f7918d279f1f30e49734be182b1b1d` | 合并 | Applied | 上游合并节点，PR #9140；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `9e7647ec90fc8c3d2232057377198d64e4e60ca5` | 合并 | Applied | 上游合并节点，PR #9150；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `35eaa252b336733d4a0c4b12a93c09370358ac25` | 合并 | Applied | 上游合并节点，PR #9154；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `8a8f1c135e751c846b891e5513ae373b9d9c1fb1` | 合并 | Applied | 上游合并节点，PR #9160；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `e7bf40dedf5f129e3d63db9ab2fd54ac290e4e82` | 合并 | Applied | 上游合并节点，PR #9167；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `988569acdef0bcdd2d255c90f2937a8965005b01` | 合并 | Applied | 上游合并节点，PR #9171；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `ade6442b58747e05d1a9b2bd7085580c8451d4be` | 合并 | Applied | 上游合并节点，PR #9173；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `0e8cb9113757265b9b022c1225d2d5e27b1fb2b7` | 合并 | Applied | 上游合并节点，PR #9176；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `a07fa27e2948892acf5da738989d25befb2466eb` | 合并 | Applied | 上游合并节点，PR #9179；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `5e68375f0c53463d717b418c8b7aaf3248cd1147` | 合并 | Applied | 上游合并节点，PR #9181；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `120f4eeac8abf162fbdc1627870f80f4e5df3caa` | 合并 | Applied | 上游合并节点，PR #9187；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `cdbfa172e371e4ac2e304eadc80215d1c8b11a4c` | 合并 | Applied | 上游合并节点，PR #9190；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `252e394f5ce2b0539f7b73bc669d3c295b24aa18` | 合并 | Applied | 上游合并节点，PR #9195；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `2d597faf60566a0a232b7e2d1636d0db20c8caa9` | 合并 | Applied | 上游合并节点，PR #9198；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `b7b5321a6a851c18c16b3cca817a98c9a65bd78e` | 合并 | Applied | 上游合并节点，PR #9200；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `d036368c8ee7deeedeec8899b0f771fb55c9b580` | 合并 | Applied | 上游合并节点，PR #9201；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `debe9e3e21131e72cc20bb94939f8e6ca96a8a6e` | 合并 | Applied | 上游合并节点，PR #9204；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `4c953d92523608d0c0eb3ebb8513e989951371fc` | 合并 | Applied | 上游合并节点，PR #9205；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `b88a4f4cf9405b71880bba7158061d4750d4a0bd` | 合并 | Applied | 上游合并节点，PR #9147；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `9f1ec1f69e77021993ae69e2d4b03853026c4824` | 合并 | Applied | 上游合并节点，PR #9203；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `a08eb02ff8c033228a4794dbcb1a6dd50e32f906` | 合并 | Applied | 上游合并节点，PR #9197；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `15aec090c2d35981b298460166069bcdf962d506` | 合并 | Applied | 上游合并节点，PR #9149；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `63cfafbac35a143a9b3cb885524f69d74c24c11c` | 合并 | Applied | 上游合并节点，PR #9135；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `c101515d0a548ebda9db2947be5a8140d4db25f2` | 合并 | Applied | 上游合并节点，PR #9199；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `4cfeeb2396caf175fe33af90186c5d7dbbb58ad3` | 合并 | Applied | 上游合并节点，PR #9135；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `4bd5fa64807e82a5970121b3eea448756b44342e` | 合并 | Applied | 上游合并节点，PR #9149；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `51455623cee5060c42e3e6ad90082b2b56bd9953` | 合并 | Applied | 上游合并节点，PR #9197；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `6bc40957cf766fe91acbb6b6085fe91f66d6c520` | 合并 | Applied | 上游合并节点，PR #9199；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `97b70cca2a8034b9b0b6fefac3380f38cf2524b4` | 合并 | Applied | 上游合并节点，PR #9203；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `ea2df1442b97c92f0a3fb5563ae394e9b6b60181` | 合并 | Applied | 上游合并节点，PR #9147；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `a64db2860beb39d9dd4187a6a51fa19dc9ccf287` | 普通 | Applied + Overridden | 重放收集器新参数接入上游及本地WS测试，原有响应和用量断言保留 |
+| `ce3a27912e00687172ec83e10abd738154bd5593` | 合并 | Applied | 上游合并节点，PR #9147；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `ec0e489ab770ea188ef221bd0abf6c8e0e3efb46` | 普通 | Applied + Overridden | 默认严格VERSION校验；本仓库标签push显式例外，保留完整发布与版本回写 |
+| `edba3eb7eb296e6f91f5c6a366fae5a0e094a958` | 合并 | Applied | 上游合并节点，PR #9211；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `aa25d20690305236354ee5eaddc4b86b91b3e0a5` | 合并 | Applied | 上游合并节点，PR #9191；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `24b70236d5354172444194487d91e8ef61ab25cf` | 普通 | Applied + Overridden | 排除账号审计后续修正并入字段并集，WS选号后拒绝由统一逐轮释放处理 |
+| `380ab13810c6b77adc24a79439b8bef1854dc144` | 合并 | Applied | 上游合并节点，PR #9191；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `ce7940a9007f77cd38294c4608d425b72bb6adda` | 普通 | Applied | 同步赞助商说明及对应上游图片移除 |
+| `4f41f253f4422753ce7ba16f7ad7ab5d0bdf05e5` | 普通 | Applied + Overridden | 上游版本来源推进0.2.27，产品VERSION继续0.1.273，不创建发布标签 |
+| `29f6ae68a61f09edf3b32afbd06f5428ef524594` | 合并 | Applied | 上游合并节点，PR #9162；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+| `667902572f6d8a064dd29cbdd05609acc549f7d6` | 合并 | Applied | 上游合并节点，PR #9162；完整保留拓扑，具体兼容覆盖见所含普通提交 |
+
+### 完整证据索引
+
+证据目录为`tmp/upstream-sync-20261203/`，不纳入产品源码提交。冻结`evidence-index.json`含248份命令执行证据（基线79、候选157、诊断12）和6份辅助/未完成日志；重试、浏览器步骤及诊断均计入证据数，不能当成248套独立测试。每份JSON保留完整命令数组、实际cwd、源码身份、北京时间、用时、退出码和原始日志SHA-256。索引自身SHA-256：`1e9ded9b6e48959d99810cb3b3bd6d0d661cd07b8a73647d684390f59bba9db6`，校验问题0。
+
+`runtime-evidence.tar.gz`保留48份前后协议结果、原始进程/代理日志和二进制，已对归档内容逐文件校验，SHA-256为`03922fb83f6bce43dd7f2c51c4f6e51d8eae0acd2b05752346ad2501fe6203f9`。明细在`runtime-evidence-manifest.json`；不包含配置、测试TLS私钥或数据库目录。截图和实际Excel保留在`output/playwright/`，失败及中止日志未被覆盖。
+
+下表源码缩写`d84f3f412`为同步前、`b23aa5467`为首候选、`002173e57`为最终代码。带工作区说明的diagnostic仅用于定位，不替代固定提交最终验收；真正提交身份以同名JSON为准。
+| 证据文件（目录内同名JSON保存完整命令） | 源码 | 退出码 | 原始日志SHA-256 |
+|---|---|---:|---|
+| `baseline/frontend-install` | `d84f3f412` | 0 | `7d637d962d8044405a455be4f5d711981c32f6f4dc0bbe4a4041fcd4fcf5197f` |
+| `baseline/canvas-install` | `d84f3f412` | 0 | `ff828da4b5236165d134a825328747fde9347298726e54c65c2d6d6104fa6d01` |
+| `baseline/frontend-lint` | `d84f3f412` | 0 | `4c4a6133dd35430aed7a731a00d9b3ba63b86866dacff277fe8211fc67a28435` |
+| `baseline/apple-syntax` | `d84f3f412` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `baseline/apple-mock` | `d84f3f412` | 1 | `6ec550b2802902cc12ccfff6aa70620cd9dd8737fd172905876e6508d3724b0a` |
+| `baseline/docker-deploy-syntax` | `d84f3f412` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `baseline/remote-deploy-syntax` | `d84f3f412` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `baseline/compose-security` | `d84f3f412` | 0 | `924b47d7b8fe8dd92d3bc8d0308c3d558552ae918be938bc04f855f64ad2c2d0` |
+| `baseline/compose-gateway` | `d84f3f412` | 0 | `bc6df6c78a31c997bcd81bf19252666a78864d9a04a5b83aed307e50bcec129a` |
+| `baseline/compose-simple` | `d84f3f412` | 0 | `a969f9d3585fb59f7886daada19de13656d6c2b83e36a4fda2e66601cee9bceb` |
+| `baseline/go-build` | `d84f3f412` | 0 | `f8a613dc082e559bb5ae8a12cab998e807a633c3d7c5c837940f23f669fa64fc` |
+| `baseline/docker-resources` | `d84f3f412` | 0 | `6c11e637dfdc3d816e424faa9452d77a9e5afa5200a4ea771375c4bade729e0f` |
+| `baseline/caddy-cache` | `d84f3f412` | 0 | `0ab30616f907a0e9ac1bc64f596f22b5334a88fd8b37fa0104511f2117a9acec` |
+| `baseline/remote-deploy-mock` | `d84f3f412` | 0 | `30c98f632f5fc3083e8d9d54791621dc85f69a2a7d24a51e610539d49e179fa6` |
+| `baseline/bluegreen-local` | `d84f3f412` | 0 | `199ba496f288116d36c62f29346d4fbf0bd75745a1c893abfcbdaa4c6d5b1033` |
+| `baseline/bluegreen-unit` | `d84f3f412` | 0 | `4bd76606e8381f0672ae3f438052cb86be2567fb7914d5a24500c9e00fe08837` |
+| `baseline/bluegreen-evidence` | `d84f3f412` | 0 | `92d62c7f1e53cbaf8a31a2b501e680a33f5df930771ddee12918ce57ab6e4772` |
+| `baseline/bluegreen-preflight` | `d84f3f412` | 0 | `921b60a7fd52e978fbb551cacd29df2d6708879400278e1fcc70fceeb0c6f8e0` |
+| `baseline/metadata-unit` | `d84f3f412` | 0 | `0f7e4b97443e54aca647179972594d13bb587afcbf151fab8228148587ea844a` |
+| `baseline/workflow-unit` | `d84f3f412` | 0 | `9a711de0c0ca34728856fcbf974e22f88f9e8d1cc32eef51dee1c66fab3c9d35` |
+| `baseline/release-unit` | `d84f3f412` | 0 | `f63b88ff4e3c7857f697727cd008344ddd199bd3d5b003dafaf2d543219b0896` |
+| `baseline/release-syntax` | `d84f3f412` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `baseline/metadata` | `d84f3f412` | 0 | `69dbdf60261a9d3ec42e1787e18959b75dff3bdf4ea450ba13aacf0fce3a338e` |
+| `baseline/compose-equal` | `d84f3f412` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `baseline/frontend-typecheck` | `d84f3f412` | 0 | `7e54461489a43e41251c85e675734659fb4f2b2b61771215186a815ae3faa06a` |
+| `baseline/frontend-test` | `d84f3f412` | 0 | `9192e2af5e4ff64acc52b8f8076c6d407740cc3c03baa4751f8310f299876700` |
+| `baseline/ci-stream-race` | `d84f3f412` | 0 | `65d90c9b2c64fdc60e65c69905f95664efaa3a5af4dd903b71a27dc974b310f8` |
+| `baseline/go-default` | `d84f3f412` | 0 | `ab092020fd15ede39a828bc20e512fba348c190d671d1da0f7e48aebada96ac5` |
+| `baseline/local-smoke` | `d84f3f412` | 0 | `2c556a048c3584f61905da2e8fa13c2fa517f77ea4a5887c46ad1ab53b6ef5b3` |
+| `baseline/bluegreen-force` | `d84f3f412` | 0 | `012d0965c0d996f82c983e21c4a8200e92b76395d49deb143d3c717c5711ba20` |
+| `baseline/bluegreen-protocol` | `d84f3f412` | 0 | `622f2aee4132f1c050e4fe3a87e23bd93f34e069197b3c7355e8ffe453e249b2` |
+| `baseline/frontend-build` | `d84f3f412` | 0 | `1c966f64f38f2be8eef8eaf335d256f62f5e75dcc2c852639c0fb6f7d1943d43` |
+| `baseline/canvas-typecheck` | `d84f3f412` | 0 | `87880d3636eeb0d217992af34a26b93d36a104fca1314367e0769a8772bc8c72` |
+| `baseline/canvas-test` | `d84f3f412` | 0 | `ee7e68b1f4463cb9c7b110759dd956d9e35b1398e28d79eacb748b0a9e05449e` |
+| `baseline/canvas-build` | `d84f3f412` | 0 | `59a7a703cbda7457ebcdac7014b82bb6d61db0a99a027f4c6bdaaf08ded3b619` |
+| `baseline/lifecycle-race` | `d84f3f412` | 0 | `48673a873fb56f6172df0c9ba6955738c80fdefde96c8a8f5ed085fcaa2a0558` |
+| `baseline/build-version-contract` | `d84f3f412` | 0 | `0f525f413dd9bc62078263d5837aad54f5fdf4e843f950c582ff527e9d638553` |
+| `baseline/ui-open` | `d84f3f412` | 0 | `bcb384fdefaa53dd93ebc1ee4cbb5ee0e50ae3c0bfc2fd02ab8aba3bda2a5c86` |
+| `baseline/ui-usage-snapshot` | `d84f3f412` | 0 | `df638a28f15fb8241fd1c2d1fbd98d352672921a744cd7d087b00a302fa39d16` |
+| `baseline/sync-regression` | `d84f3f412` | 1 | `8e3deff6dfe78164ea2db97594c9e3eeade5c325004cf1745c910cd6ddc1ce80` |
+| `baseline/e2e-compile` | `d84f3f412` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `baseline/redis-inflight` | `d84f3f412` | 0 | `6715d1e2b7eed7596d46e4b553cf2b51a5b57e71f302480ead92f89b6b05adee` |
+| `baseline/source-snapshots` | `d84f3f412` | 0 | `909e60b1b286cc0f0405104f3e2cf2dfd9ed743bd86c198e2ec1bc4452e51c21` |
+| `baseline/ui-open-retry2` | `d84f3f412` | 0 | `a5172ced393cc8bf94b68f1b5aab7d1f7b12aafd180d3730a26ecefed10bf78e` |
+| `baseline/ui-usage-ready` | `d84f3f412` | 0 | `0a99bb9779ea8d0b8ef41d476c113d67ba2c1f23cafca5f7a33f3e8c94c36996` |
+| `baseline/ui-usage-interactions` | `d84f3f412` | 1 | `c030a045a6f65275cfb7e1d4e81ed47cb45015c6de8ded0d8ec65d15b0628474` |
+| `baseline/ui-usage-interactions-retry2` | `d84f3f412` | 0 | `0404acf16d9063d37d86d7385be4e881bc7aa3d9f8cee1a3a5d3aadced64b33e` |
+| `baseline/ui-risk-open` | `d84f3f412` | 0 | `af0fb586b9862f35f43b7b568aa05538b66e07a516d266094e58e3e7d4264f36` |
+| `baseline/ui-risk-snapshot` | `d84f3f412` | 0 | `3ed0cea5fda3158be3da767779821d716d626c3c79d17eb4b793c72ee958b980` |
+| `baseline/ui-layout-stable` | `d84f3f412` | 1 | `222504908c0c9881592ae22a7dc45919309c26d2f10f554402b9a85aeb81c08b` |
+| `baseline/ui-layout-stable-retry2` | `d84f3f412` | 1 | `70433ade1f0cb7cb20019f86d38bdd874af529c4b4c61c3540b274ce0a419d6b` |
+| `baseline/ui-layout-stable-retry3` | `d84f3f412` | 0 | `a32cea1a5eabc3a0021a5ea4bb33a1765ac483f6e454f619a843bc3693fa4b7d` |
+| `baseline/ui-risk-settings-snapshot` | `d84f3f412` | 0 | `6f871695afc75c603add710f864cf846facbf978a49121a86d1992c1bbc40b27` |
+| `baseline/middleware-diagnostic` | `d84f3f412` | 1 | `67490285c7bdc291e7c29d8a365ca00f7acfb788aa6104bef308442121d1aa8a` |
+| `baseline/ui-risk-retention-tab` | `d84f3f412` | 0 | `b0323537cfee65133623ffecb1cc95f2bd555205d770b161eb4688e8c1d50e4a` |
+| `baseline/ui-risk-save-cancel` | `d84f3f412` | 1 | `82c41b5ab8eb213b084f5e523ce411050a2a1f6685f3dc5af8e12e45d94d73ae` |
+| `baseline/ui-risk-after-cancel-snapshot` | `d84f3f412` | 0 | `e1785f52222b6889fe7cdc832563e8eecc1f5bcc9cf4bbba72f9f888c2353261` |
+| `baseline/ui-risk-save-and-draft-observation` | `d84f3f412` | 0 | `691ead9b36503b195a34454bf8c00f1fb749782af86d23ae045cc6ee9d49f313` |
+| `baseline/net-loopback` | `d84f3f412` | 0 | `1a3f4fe157ced55a94886ee85bd4b0d07d4c0857ecc37c12adab7d9582d9c456` |
+| `baseline/go-default-net` | `d84f3f412` | 0 | `8a704d4710cba8375403f7994a373212c92e77b74d14e87261895d632d02ba9b` |
+| `baseline/ui-accounts-snapshot` | `d84f3f412` | 0 | `ca974e4eb61fb3dab901b2d4137fee57f18aac8111aa2f90bfb01cc849aa4436` |
+| `baseline/ui-accounts-create-open` | `d84f3f412` | 0 | `2d5407b29997cecd1d8a40f8bd2797242afbd0584ce93d80c3f2abebe14c946e` |
+| `baseline/ui-accounts-antigravity` | `d84f3f412` | 0 | `c1449584afc4e1618d31eb90d952be9e07f212f43742270528f1dd981470830f` |
+| `baseline/ui-accounts-antigravity-next` | `d84f3f412` | 0 | `8bd096b65441a5b7328dc316359688fae69d9aa6b907527d48a56f71dc31fedb` |
+| `baseline/ui-accounts-antigravity-step2` | `d84f3f412` | 0 | `51870ac5d0730b276269853fd5cfc0f7450d4c1a7447098cafea5245a8dbbe05` |
+| `baseline/ui-accounts-antigravity-next-fixture` | `d84f3f412` | 0 | `cbc63efdde32b290f7dd3cc5db6565dd5da69db24bba571dfba336acd9005a8f` |
+| `baseline/ui-accounts-antigravity-step2-ready` | `d84f3f412` | 0 | `bf04d71e098086cdac5a3fc64e2942ec3e33035f92d2cf719ecb85934a4c16a4` |
+| `baseline/ui-accounts-antigravity-rt` | `d84f3f412` | 0 | `35edf96aa47d5f20a600c85300eeac86585b99fc755cf2612b01b7c15b65fece` |
+| `baseline/ui-accounts-import-contract` | `d84f3f412` | 0 | `a688e738cf4f66ba350b7c483174ee31c6b114adf85d1c9f9145a79784d36f90` |
+| `baseline/known-monitor-race` | `d84f3f412` | 1 | `e49820e31722594a1fbb8919e2906a9ebdfc8e42d4415c8763766aa4e92bf087` |
+| `baseline/ui-close` | `d84f3f412` | 0 | `13cc2c274763a60ba9297fa32ab48f959dea8215013bff55b43edb8a002269ce` |
+| `baseline/go-unit-net` | `d84f3f412` | 0 | `cc94050db42fe8cab3b9ddfefbd3394b44c292b8d58d41b39a5dab075216fa86` |
+| `baseline/net-loopback-retry2` | `d84f3f412` | 0 | `1a3f4fe157ced55a94886ee85bd4b0d07d4c0857ecc37c12adab7d9582d9c456` |
+| `baseline/go-lint-net` | `d84f3f412` | 0 | `e92606b0bf483111dff0a120c315ea165821348f31365020e2468a0059095c47` |
+| `baseline/net-loopback-retry3` | `d84f3f412` | 0 | `1a3f4fe157ced55a94886ee85bd4b0d07d4c0857ecc37c12adab7d9582d9c456` |
+| `baseline/go-integration-net` | `d84f3f412` | 0 | `2bc4a0b00cfaf025929a47a19c369933c850687a701f426b4faada9a9396897e` |
+| `baseline/dependency-image-download` | `d84f3f412` | 0 | `14ff766a38dd393e2e4b580a8f5e3f658a190d8e0aa493bd097c4b522dd817dd` |
+| `baseline/go-integration-net-retry2` | `d84f3f412` | 0 | `338911e3eb73db041cbc013318efee741a164608d4d8334ad9afb99cbffcfdcc` |
+| `baseline/go-lint-net-retry2` | `d84f3f412` | 0 | `e92606b0bf483111dff0a120c315ea165821348f31365020e2468a0059095c47` |
+| `candidate/compatibility-focused` | `b23aa5467` | 1 | `b269f07f810163a3f7b093aa5897bb71b937b59cd6998be78261fb8bfd006b19` |
+| `candidate/apple-syntax` | `b23aa5467` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `candidate/apple-mock` | `b23aa5467` | 1 | `d5a0033a385a510b54b6623076d559713d95c3a06fc3427e3d93c808f52a2251` |
+| `candidate/docker-deploy-syntax` | `b23aa5467` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `candidate/remote-deploy-syntax` | `b23aa5467` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `candidate/compose-security` | `b23aa5467` | 0 | `924b47d7b8fe8dd92d3bc8d0308c3d558552ae918be938bc04f855f64ad2c2d0` |
+| `candidate/compose-gateway` | `b23aa5467` | 0 | `bc6df6c78a31c997bcd81bf19252666a78864d9a04a5b83aed307e50bcec129a` |
+| `candidate/compose-simple` | `b23aa5467` | 0 | `a969f9d3585fb59f7886daada19de13656d6c2b83e36a4fda2e66601cee9bceb` |
+| `candidate/net-loopback` | `b23aa5467` | 0 | `1a3f4fe157ced55a94886ee85bd4b0d07d4c0857ecc37c12adab7d9582d9c456` |
+| `candidate/go-unit-net` | `b23aa5467` | 1 | `05f4a3a0de27ab400349dc2eaea8f2d85c68deba81e19007f2ed55190ab949ab` |
+| `candidate/frontend-install` | `b23aa5467` | 0 | `64733ab75a8c859b743f674887fb9a58dfcfa921d29ff48b89ac6330121170c0` |
+| `candidate/net-loopback-retry2` | `b23aa5467` | 0 | `1a3f4fe157ced55a94886ee85bd4b0d07d4c0857ecc37c12adab7d9582d9c456` |
+| `candidate/go-default-net` | `b23aa5467` | 1 | `cc056ceafc87818f40e3d2caea408d51d738cb4de6ab047dce6731edd05987b6` |
+| `candidate/docker-resources` | `b23aa5467` | 0 | `6c11e637dfdc3d816e424faa9452d77a9e5afa5200a4ea771375c4bade729e0f` |
+| `candidate/caddy-cache` | `b23aa5467` | 0 | `0ab30616f907a0e9ac1bc64f596f22b5334a88fd8b37fa0104511f2117a9acec` |
+| `candidate/remote-deploy-mock` | `b23aa5467` | 0 | `30c98f632f5fc3083e8d9d54791621dc85f69a2a7d24a51e610539d49e179fa6` |
+| `candidate/bluegreen-local` | `b23aa5467` | 0 | `2c37d50a88147ca2ebd5197d74ee37d462dab650d793512e849814c28d5a38f0` |
+| `candidate/bluegreen-unit` | `b23aa5467` | 0 | `cb54bad7a2a2fb10cd61df6a5d208e9542420aae05791b2161890dba23d2bb0f` |
+| `candidate/bluegreen-evidence` | `b23aa5467` | 0 | `007d461eb9147f5213ab02682b0c9ec2d10dcf2fb9d2f1d24ffc1b1dd2177c11` |
+| `candidate/bluegreen-preflight` | `b23aa5467` | 0 | `199ba496f288116d36c62f29346d4fbf0bd75745a1c893abfcbdaa4c6d5b1033` |
+| `candidate/metadata-unit` | `b23aa5467` | 0 | `7bedbeb36b6a646ba4fc569e75eb4f14fb018c246478c286fce00dcc085eebf6` |
+| `candidate/workflow-unit` | `b23aa5467` | 0 | `e44ed32ed0250d4760f74abbe3e196ac6fdcc293a3e33d81015a18c2d1f1489d` |
+| `candidate/release-unit` | `b23aa5467` | 0 | `265f14ddad8fe48f2ee1bd407c267584e92187892092b870454a543d71ed2ae1` |
+| `candidate/release-syntax` | `b23aa5467` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `candidate/metadata` | `b23aa5467` | 0 | `69dbdf60261a9d3ec42e1787e18959b75dff3bdf4ea450ba13aacf0fce3a338e` |
+| `candidate/compose-equal` | `b23aa5467` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `candidate/canvas-install` | `b23aa5467` | 0 | `5d77dbbb0f93eac832b06c161e3b43fdd90fe6e15617fee1e9d9ba63030ad48f` |
+| `candidate/compatibility-focused-retry2` | `b23aa5467` | 1 | `d9bd057caab609ea08eb432b619b14defaee20ff360dc139ec054c915f6d9a2b` |
+| `candidate/frontend-lint` | `b23aa5467` | 0 | `2529fe6a84d4afea95e79030f0eedda42506b64ddd6725626a8bb8a188e5996b` |
+| `candidate/frontend-typecheck` | `b23aa5467` | 0 | `c5d6342b642f5aaff1a5cc22c95a4d9a875fbbc08f33c13f737e1e2e3772cbed` |
+| `candidate/ci-stream-race` | `b23aa5467` | 1 | `5b064441cd572331201ffd7c7eb15d26db69eaf1948729eac1e2adc432e9e94a` |
+| `candidate/go-build` | `b23aa5467` | 0 | `f8a613dc082e559bb5ae8a12cab998e807a633c3d7c5c837940f23f669fa64fc` |
+| `candidate/frontend-test` | `b23aa5467` | 1 | `e7d0e888aed571c6cf48251f68dc61e24a296a301211b700a0e0a2834941cdec` |
+| `candidate/net-loopback-retry3` | `b23aa5467` | 0 | `1a3f4fe157ced55a94886ee85bd4b0d07d4c0857ecc37c12adab7d9582d9c456` |
+| `candidate/net-loopback-retry4` | `b23aa5467` | 0 | `1a3f4fe157ced55a94886ee85bd4b0d07d4c0857ecc37c12adab7d9582d9c456` |
+| `candidate/go-integration-net` | `b23aa5467` | 1 | `06f82b3c81633500c889990ef6f5691c5b6b81dfdc74f65fcec5c7f776a30234` |
+| `candidate/go-lint-net` | `b23aa5467` | 1 | `f34fa8ee094745ee3038b9f943be0b4950ef8b0b3d848f40772d152fc4b2fbaf` |
+| `candidate/lifecycle-race` | `b23aa5467` | 1 | `12d03df2cb340d910d30a3cb816948d94246c3db8f09ec9c24d266b3a607a90c` |
+| `candidate/frontend-build` | `b23aa5467` | 0 | `580a143a162e8108abf17bfb9f61d76759f2ed0a727cbdd48f1abbbe0977af79` |
+| `candidate/sync-regression` | `b23aa5467` | 1 | `3c7525b74dacd22f4cce4636948e07ea10b1cd011d879b4414507588038c1331` |
+| `candidate/canvas-typecheck` | `b23aa5467` | 0 | `4ffed1a4e349e1ea6e8a075f3ad7ca75c8363c7ee4006ac8f171989af82ad208` |
+| `candidate/canvas-test` | `b23aa5467` | 0 | `ea46b5e67238045f364d4c0d5b20737c3cd5a71075ac9dc427a82217bf295a4f` |
+| `candidate/canvas-build` | `b23aa5467` | 0 | `f3a4c2ca4d84f9098defb20fc2d1541f4f029a8fb8cd48a96a560ee7c0b9eaed` |
+| `candidate/frontend-install-retry2` | `002173e57` | 0 | `437870fe39dfb1ca56800a7e35eac2d176a66a9f01ba317b94f5dbeb4fd27bec` |
+| `candidate/canvas-install-retry2` | `002173e57` | 0 | `1cb9ba8e3f21e08570964967e5c5f436012cbeaa57679399d737470e077ef5d5` |
+| `candidate/go-build-retry2` | `002173e57` | -15 | `21a6aad85338597e6f0efb07d4fd829263033da1d65769dadd2943e6ff8592b0` |
+| `candidate/ci-stream-race-retry2` | `002173e57` | -15 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `candidate/apple-syntax-retry2` | `002173e57` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `candidate/apple-mock-retry2` | `002173e57` | 1 | `a7c592624758b383e7c5e52d05e06de9a8e3f2741623b51152ec7694c3e460ad` |
+| `candidate/docker-deploy-syntax-retry2` | `002173e57` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `candidate/remote-deploy-syntax-retry2` | `002173e57` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `candidate/compose-security-retry2` | `002173e57` | 0 | `924b47d7b8fe8dd92d3bc8d0308c3d558552ae918be938bc04f855f64ad2c2d0` |
+| `candidate/compose-gateway-retry2` | `002173e57` | 1 | `7dfd8c7b5ce7606251d7fa8f1d3f165f0e8b6614937183b5ba99c8c34efe7f52` |
+| `candidate/net-loopback-retry5` | `002173e57` | 0 | `1a3f4fe157ced55a94886ee85bd4b0d07d4c0857ecc37c12adab7d9582d9c456` |
+| `candidate/go-lint-net-retry2` | `002173e57` | -15 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `candidate/compose-simple-retry2` | `002173e57` | 0 | `a969f9d3585fb59f7886daada19de13656d6c2b83e36a4fda2e66601cee9bceb` |
+| `candidate/frontend-lint-retry2` | `002173e57` | 0 | `2529fe6a84d4afea95e79030f0eedda42506b64ddd6725626a8bb8a188e5996b` |
+| `candidate/net-loopback-retry6` | `002173e57` | 0 | `1a3f4fe157ced55a94886ee85bd4b0d07d4c0857ecc37c12adab7d9582d9c456` |
+| `candidate/go-default-net-retry2` | `002173e57` | -15 | `6eaab2e2665169df9719ab1896c8f576f60e88af3b7362870565a824fcc40e7f` |
+| `candidate/net-loopback-retry7` | `002173e57` | 0 | `1a3f4fe157ced55a94886ee85bd4b0d07d4c0857ecc37c12adab7d9582d9c456` |
+| `candidate/go-integration-net-retry2` | `002173e57` | -15 | `b772ee6f6bb1e666691f6b318bf1c533d2afc6dc49b1e7f8f60d2a952f5c97ac` |
+| `candidate/go-unit-net-retry2` | `002173e57` | -15 | `47055781a777abeccc27aa105574a2e2e5fd86da6a9915f5e8ca67ae57fc6de8` |
+| `candidate/docker-resources-retry2` | `002173e57` | 1 | `60b9c6edb4e203d60126f646d6be3095b91f6ce51cf1074ff7cea4ab826d8a3c` |
+| `candidate/caddy-cache-retry2` | `002173e57` | 1 | `e312f4e7924f7c3e8610c13c64105567443f3c93cea23e539e9738b001726cd4` |
+| `candidate/remote-deploy-mock-retry2` | `002173e57` | 0 | `30c98f632f5fc3083e8d9d54791621dc85f69a2a7d24a51e610539d49e179fa6` |
+| `candidate/bluegreen-local-retry2` | `002173e57` | 0 | `edb4e2159c923ea45a32656078835cdf531c3d7b414c670dd786978875cb0678` |
+| `candidate/bluegreen-unit-retry2` | `002173e57` | 0 | `5d6d98d688048ff81b29fd9c88bbc6717a49be19f6eb1f3ceaafc2fce276b08b` |
+| `candidate/bluegreen-evidence-retry2` | `002173e57` | 0 | `849fceb067e34d7a063646308861addfee75baa71509b9aa2c3ada396f01eb82` |
+| `candidate/bluegreen-preflight-retry2` | `002173e57` | 0 | `199ba496f288116d36c62f29346d4fbf0bd75745a1c893abfcbdaa4c6d5b1033` |
+| `candidate/metadata-unit-retry2` | `002173e57` | 0 | `baf49b59538192f3e136ca0404cac516ecb8dd2fe5ba1416604056f3080fa49c` |
+| `candidate/workflow-unit-retry2` | `002173e57` | 0 | `30ba643a0bed0a1b6575a0f30cc99df8d7c2a5a7b0c4f120bb9ee6edfffd89d0` |
+| `candidate/release-unit-retry2` | `002173e57` | 0 | `961e4c0a7306412797fb57e8b29362934e351ea5fe489a24ed22c69391d76fd0` |
+| `candidate/release-syntax-retry2` | `002173e57` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `candidate/metadata-retry2` | `002173e57` | 0 | `69dbdf60261a9d3ec42e1787e18959b75dff3bdf4ea450ba13aacf0fce3a338e` |
+| `candidate/compose-equal-retry2` | `002173e57` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `candidate/frontend-typecheck-retry2` | `002173e57` | 0 | `c5d6342b642f5aaff1a5cc22c95a4d9a875fbbc08f33c13f737e1e2e3772cbed` |
+| `candidate/frontend-test-retry2` | `002173e57` | 1 | `5e525c9173f69f5a6ab195d5e0cd8efb3a0467c8da0c5a688fbec4d7182292ab` |
+| `candidate/source-archive-lf` | `002173e57` | 0 | `c1c7d3dedad01ddc18f16d0d7c31b1db159cca84f1010c139b082924df1c48ea` |
+| `candidate/ci-stream-race-retry3` | `002173e57` | 0 | `5251c1ff08ae3bab78c8125aee4034c050f7c8ec53defdaccd34e0d2a87162ea` |
+| `candidate/apple-syntax-retry3` | `002173e57` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `candidate/go-build-retry3` | `002173e57` | 0 | `f8a613dc082e559bb5ae8a12cab998e807a633c3d7c5c837940f23f669fa64fc` |
+| `candidate/apple-mock-retry3` | `002173e57` | 1 | `e6eb9eaacf226fcb410dcfa744146626de38e8fc2ea10133aaf84657f12a13a8` |
+| `candidate/docker-deploy-syntax-retry3` | `002173e57` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `candidate/remote-deploy-syntax-retry3` | `002173e57` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `candidate/compose-security-retry3` | `002173e57` | 0 | `924b47d7b8fe8dd92d3bc8d0308c3d558552ae918be938bc04f855f64ad2c2d0` |
+| `candidate/compose-gateway-retry3` | `002173e57` | 0 | `bc6df6c78a31c997bcd81bf19252666a78864d9a04a5b83aed307e50bcec129a` |
+| `candidate/compose-simple-retry3` | `002173e57` | 0 | `a969f9d3585fb59f7886daada19de13656d6c2b83e36a4fda2e66601cee9bceb` |
+| `candidate/frontend-install-retry3` | `002173e57` | 0 | `22496dc86ba29eb436390635880598520b7bde80e2b441d04aae1a54729e6492` |
+| `candidate/net-loopback-unit` | `002173e57` | 0 | `1a3f4fe157ced55a94886ee85bd4b0d07d4c0857ecc37c12adab7d9582d9c456` |
+| `candidate/go-unit-net-retry3` | `002173e57` | 0 | `01e8090407c7cb67b22135199f399de6568670a444146325eca75d1c617e83ff` |
+| `candidate/net-loopback-default` | `002173e57` | 0 | `1a3f4fe157ced55a94886ee85bd4b0d07d4c0857ecc37c12adab7d9582d9c456` |
+| `candidate/net-loopback-integration` | `002173e57` | 0 | `1a3f4fe157ced55a94886ee85bd4b0d07d4c0857ecc37c12adab7d9582d9c456` |
+| `candidate/go-default-net-retry3` | `002173e57` | 0 | `d83fa34109d46e30c18861d718e12ba0dc742365a3bb24978b770b6636d93cfc` |
+| `candidate/net-loopback-lint` | `002173e57` | 0 | `1a3f4fe157ced55a94886ee85bd4b0d07d4c0857ecc37c12adab7d9582d9c456` |
+| `candidate/go-integration-net-retry3` | `002173e57` | 0 | `a29b4127090d4f9a6cb6249f8ae9c72bfea6b1b69ec3129c55540a1cd60d6677` |
+| `candidate/go-lint-net-retry3` | `002173e57` | 0 | `e92606b0bf483111dff0a120c315ea165821348f31365020e2468a0059095c47` |
+| `candidate/docker-resources-retry3` | `002173e57` | 0 | `6c11e637dfdc3d816e424faa9452d77a9e5afa5200a4ea771375c4bade729e0f` |
+| `candidate/caddy-cache-retry3` | `002173e57` | 0 | `0ab30616f907a0e9ac1bc64f596f22b5334a88fd8b37fa0104511f2117a9acec` |
+| `candidate/remote-deploy-mock-retry3` | `002173e57` | 0 | `30c98f632f5fc3083e8d9d54791621dc85f69a2a7d24a51e610539d49e179fa6` |
+| `candidate/bluegreen-local-retry3` | `002173e57` | 0 | `1f72e279a9a17460bb91275afc64d2006e1a1d2d69d3184068e98734f0396b05` |
+| `candidate/bluegreen-unit-retry3` | `002173e57` | 0 | `443c0518e231c711435374ec90ca85467d84d866c672064d220b69cc2b28f3db` |
+| `candidate/bluegreen-evidence-retry3` | `002173e57` | 0 | `e4164f0e4d1d4e8b73729aee9909134ae94ebb040ead26541c3723edf1f414ad` |
+| `candidate/bluegreen-preflight-retry3` | `002173e57` | 0 | `5279d1fc9a1ced44f9c96da1414ef59e4676f963fbad52e7a1a2903538819b0d` |
+| `candidate/metadata-unit-retry3` | `002173e57` | 0 | `e4b04e08f95976d46e70e7d3e892ebbdb8bce6a1a6636bf83cc40827c4c0a040` |
+| `candidate/workflow-unit-retry3` | `002173e57` | 0 | `f5d18dbe54dea0335f9a0434c17fec94d1ea6f58639ac94aa2f31537eb655aff` |
+| `candidate/release-unit-retry3` | `002173e57` | 0 | `d3cac210cfca6030664f802d2990c1e9a5f61fdef3c8db35e852cbf6c7b892e9` |
+| `candidate/release-syntax-retry3` | `002173e57` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `candidate/metadata-retry3` | `002173e57` | 0 | `69dbdf60261a9d3ec42e1787e18959b75dff3bdf4ea450ba13aacf0fce3a338e` |
+| `candidate/compose-equal-retry3` | `002173e57` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `candidate/canvas-install-retry3` | `002173e57` | 0 | `418aad290bcd90eeb61ae9142274420513679a051a9d6f560dd90c6f33b78f14` |
+| `candidate/source-snapshots` | `002173e57` | 0 | `d15ec0f87d4d5e3164cf28a1cad98c538b8ec8a70e5cf4e7c585689f67441b9e` |
+| `candidate/frontend-lint-retry3` | `002173e57` | 0 | `2529fe6a84d4afea95e79030f0eedda42506b64ddd6725626a8bb8a188e5996b` |
+| `candidate/frontend-typecheck-retry3` | `002173e57` | 0 | `c5d6342b642f5aaff1a5cc22c95a4d9a875fbbc08f33c13f737e1e2e3772cbed` |
+| `candidate/frontend-test-retry3` | `002173e57` | 1 | `954486304214b5c27c34396dccc1a488dc97a79200ff397b4ddd65579441e81d` |
+| `candidate/compatibility-race` | `002173e57` | 0 | `b940e4a43de18801478ec3619d1eca9d1e8a51478f1453ea94d17afd4bb860fb` |
+| `candidate/sync-invariants` | `002173e57` | 1 | `21f386d7db71e61e8b9851638c71bad58e4da2b9700e0c2d454d8f8ccf9e53be` |
+| `candidate/local-smoke` | `002173e57` | 0 | `9dbe7aac6c20c623bc5f9c3d397026cdcf09b4a581a58a5f72805e8c7712842d` |
+| `candidate/known-monitor-race` | `002173e57` | 1 | `7efd54fe61d7b035bb11e0d4b683aed381e106dbbc6bdcbd0325b02db3035450` |
+| `candidate/sync-invariants-retry2` | `002173e57` | 0 | `b758965f4300a581c88faad1212b2268bb207560ea4dd4b6d316c4ef9e5989cb` |
+| `candidate/bluegreen-force` | `002173e57` | 0 | `012d0965c0d996f82c983e21c4a8200e92b76395d49deb143d3c717c5711ba20` |
+| `candidate/bluegreen-protocol` | `002173e57` | 0 | `077f02cd5cf59db3295fb0cc2d499fd80ec17a00ea08b540c7a700f4a5aaf62c` |
+| `candidate/lifecycle-race-retry2` | `002173e57` | 0 | `36b2bacc4c011736e81ffd42460a24917a3a17c53b6d5974231ac726640b4831` |
+| `candidate/frontend-build-retry2` | `002173e57` | 0 | `8d1a78bc4b5b640fc6a3403c5a1904285916f00610d1099b89f135024f84be08` |
+| `candidate/sync-regression-retry2` | `002173e57` | 1 | `33aa8edc3b12346d14e60163aead3d9198332a148a86d3587a11cd2d412c5bab` |
+| `candidate/canvas-typecheck-retry2` | `002173e57` | 0 | `4ffed1a4e349e1ea6e8a075f3ad7ca75c8363c7ee4006ac8f171989af82ad208` |
+| `candidate/canvas-test-retry2` | `002173e57` | 0 | `960428f04a05c5529b9d4197b029e157246001f8294c2bca3c24182af420fce7` |
+| `candidate/canvas-build-retry2` | `002173e57` | 0 | `41b7422fedd8833a08e6af5b2744ee3063413ca8ea4578842e85cb833b06cf54` |
+| `candidate/frontend-test-retry4` | `002173e57` | 0 | `1d554a98108df0328818921486ef034fe471cd3d0388142bc518bb1c746b1bf5` |
+| `candidate/ui-open` | `002173e57` | 0 | `31c636e8bb9232e83e3bcb68d21008fddc46240688fc55bfa6ca411a2a2b7036` |
+| `candidate/redis-inflight` | `002173e57` | 0 | `c74793837b333dceb68ce59047e0b2ff37ca73b2301a39afd393f37f4ed8ee34` |
+| `candidate/ui-usage-snapshot` | `002173e57` | 0 | `7b087163be53e74bad9baa66925cad07e1c0682e03d5f8282189a2b3333eb39c` |
+| `candidate/ui-usage-interactions` | `002173e57` | 0 | `ab0ec2962a58cc9440722c0cb4ec689708b26d59a7c700eb6f7c4a4ef0cfff5f` |
+| `candidate/ui-risk-open` | `002173e57` | 0 | `e599d6d09168ef8e86161ed0c6dadeb413c6e767ce348335572de5e845c378a8` |
+| `candidate/build-version-contract` | `002173e57` | 0 | `bf60cc5b21d0a4453ae0d83f9af2b5df53e996fe75ff9a8a29ea568b255b5255` |
+| `candidate/ui-risk-snapshot` | `002173e57` | 0 | `0d022d20e3bad521944e46a09a6cc6bcba859d5fc46b22230152e16b1405e100` |
+| `candidate/ui-risk-layout` | `002173e57` | 0 | `88f540eeab80e73fe45f00054df32d08977c5010e8fddb871a7aa9295d5ea12f` |
+| `candidate/ui-risk-settings-snapshot` | `002173e57` | 0 | `13d857ad4c93ba0a3fdb206f27297ad5b94fe1bcff3e06ed25d1c8e681153c47` |
+| `candidate/e2e-compile` | `002173e57` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `candidate/ui-risk-retention-tab` | `002173e57` | 0 | `64621cf1465dea564ad69e3a3c81dc1ce8115abbffc9849658cffe0daf86b074` |
+| `candidate/ui-risk-save-cancel` | `002173e57` | 0 | `1e16f99817ca8beafa1476c3f5083fba3ab67f090c5ff9620ff73b1b70ae9331` |
+| `candidate/ui-accounts-snapshot` | `002173e57` | 0 | `1daf828d0e8cbcb30b30a0ab29a038d6e14445af604d6a27ba820fab2df541b4` |
+| `candidate/browser-xlsx` | `002173e57` | 0 | `ab09a02a2647be81fa8a3d3f9937cdebeecf7053a6fcaba4b15d072991982583` |
+| `candidate/race-baseline-comparison` | `002173e57` | 0 | `243125711daa1b7bead41d381cdaa665acf2908a6d26391be2e99a4d4a82f97b` |
+| `candidate/ui-accounts-snapshot-final` | `002173e57` | 0 | `1daf828d0e8cbcb30b30a0ab29a038d6e14445af604d6a27ba820fab2df541b4` |
+| `candidate/ui-accounts-add-final` | `002173e57` | 0 | `6425e71563a4a0f6fab3447475189a17faca215082f924443ad56cef263c9a5f` |
+| `candidate/ui-accounts-antigravity-final` | `002173e57` | 0 | `7a56e569b5e6a8f57a1775249012e30548167ee63ccba1489ee5b015b517849e` |
+| `candidate/ui-accounts-name-final` | `002173e57` | 0 | `878d2e975d91021167eccdcee9c866234098d8a1d93f496bd847814f879c59a3` |
+| `candidate/sync-invariants-final` | `002173e57` | 0 | `b758965f4300a581c88faad1212b2268bb207560ea4dd4b6d316c4ef9e5989cb` |
+| `candidate/ui-accounts-next-final` | `002173e57` | 0 | `11a252f76bf805fcee26cd1cc8a1a11428fff55ba216ffe1d2d8bbf9cd330dc9` |
+| `candidate/source-snapshots-retry2` | `002173e57` | 0 | `d15ec0f87d4d5e3164cf28a1cad98c538b8ec8a70e5cf4e7c585689f67441b9e` |
+| `candidate/ui-accounts-rt-final` | `002173e57` | 0 | `252127047ada25ea5452ea86941f672631681b32db9c82f8b6d658866c77492a` |
+| `candidate/ui-accounts-import-contract` | `002173e57` | 0 | `380b4ac56bba0e1535e7331efad18f3ee52012e46aa147ecfea4e982d61c0e8a` |
+| `candidate/ui-server-stop` | `002173e57` | 0 | `a1b91ce56a187e2a17eca1528b8a3ecb36b315ba1506f704bd986e73229d0300` |
+| `candidate/ui-close-final` | `002173e57` | 0 | `13cc2c274763a60ba9297fa32ab48f959dea8215013bff55b43edb8a002269ce` |
+| `candidate/runtime-evidence-archive` | `002173e57` | 0 | `b9244bb9d7ddf2fdf1c68890233b1932d818e0346d1059e79abaacdccfd64dd3` |
+| `candidate/local-environment-cleanup` | `002173e57` | 1 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `candidate/local-environment-cleanup-retry2` | `002173e57` | 0 | `49534e77a7207ce7f03f88a21707c22a83bc35e761272ad1787a7ae2c976be1b` |
+| `diagnostic/compatibility-working` | `b23aa5467` | 0 | `0d8057acf9a5d7bbff545a255a80853679aaa7aa6c00ce481c4712bcb360029c` |
+| `diagnostic/frontend-working` | `b23aa5467` | 0 | `fb629eae9fa7ebc8c83df941d21ee3186267394ce174efed45db0e03eb5fc129` |
+| `diagnostic/environment-crlf-cancel` | `002173e57` | 0 | `834fa7a34098067380adb46e4deb832accc5f1f254605709d641d746262b2ecb` |
+| `diagnostic/ui-clock-source-parity` | `002173e57` | 0 | `a83f70b1ce75549b3e036ba0b58ab28f2e4f2873164962757b44e5e36a457c22` |
+| `diagnostic/ui-clock-baseline-1` | `d84f3f412` | 0 | `41e43f98159c803f6b840b45eafed7862e7fa536a6b5f80842efda821b05518d` |
+| `diagnostic/ui-clock-baseline-2` | `d84f3f412` | 0 | `a3b1be64a74b09d9cccd24d935d3b45cfc477968148eb7051cd3738f6854bdad` |
+| `diagnostic/ui-clock-baseline-3` | `d84f3f412` | 0 | `7f0641f3c7e24178722998cb7f4120d1f9693c2e58cc38d891505a284566a622` |
+| `diagnostic/ui-clock-baseline-4` | `d84f3f412` | 0 | `7f1af21e622f1da5a08295adc65f0541675f8418b5d9165b34263abcd6deecb2` |
+| `diagnostic/ui-clock-baseline-5` | `d84f3f412` | 0 | `1fcec1e6ad3b79dfff7c19023da5879d4a0ee9d5b5e6ae90c60827c63da99e21` |
+| `diagnostic/ui-clock-baseline-6` | `d84f3f412` | 0 | `f5a710adaccc68207be1abd2d63b16a50b572a16a135044a4f892bab679e679e` |
+| `diagnostic/ui-clock-baseline-7` | `d84f3f412` | 0 | `fda28c81c5469f936b8ced0a0b833e948d772de718ae5860d7e76efe6e774deb` |
+| `diagnostic/ui-clock-baseline-8` | `d84f3f412` | 0 | `ca0a59a3ba4362369ae9cb872ea567ace589a13abb77d04b05735c0f0345cf82` |
+
+| 辅助或未完成日志 | 状态 | SHA-256 |
+|---|---|---|
+| `baseline/go-unit.log` | 主动中止，未获得子命令退出码，不计通过 | `d6293d06a28575ead4c8b55c061275daf43314941f5868f5b2114c704003d953` |
+| `baseline/smoke-existing-admin-legacy-env.log` | 辅助原始日志，不作为独立检查计数 | `b4afd99b735b2f421e9585fe0cc9cf6005582f285875367ce1460e6750fe009e` |
+| `baseline/smoke-fresh.log` | 辅助原始日志，不作为独立检查计数 | `a1da0863c0aec02dd6c769aa247563351b98c892ee0ae3f9d06a091d715636fa` |
+| `candidate/smoke-existing-admin-legacy-env.log` | 辅助原始日志，不作为独立检查计数 | `d3908859e61202cd6a31799f2af2551a0975b6a8d4dae15c3235d53ae43de23f` |
+| `candidate/smoke-fresh.log` | 辅助原始日志，不作为独立检查计数 | `85a872f130719a97b860ce9b82e0a02e19deb4aec6bd08dd1b0d0947c21dd2fe` |
+| `candidate/smoke-upgrade-from-baseline.log` | 辅助原始日志，不作为独立检查计数 | `fcfa9b6d7e3af854f599f466198fe75812f3b5bc5166962a4787fa716d5e124c` |
+
+### 实际执行命令
+
+下表与上表一一对应，`$RUN`为本轮证据目录。完整argv和cwd以同名JSON为准；正则中的竖线在Markdown中转义，浏览器`run-code`完整JavaScript参数保留于JSON，表内只列调用方式。本轮最终文档提交及快进前再执行差异和元数据核验，不沿用旧源码冒充最终代码。
+| 证据 | 实际命令 |
+|---|---|
+| `baseline/frontend-install` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir '$RUN\baseline-source\frontend' install --offline --frozen-lockfile --ignore-scripts --store-dir 'D:\project\sub2api\tmp\upstream-sync-20261025\pnpm-store'` |
+| `baseline/canvas-install` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir '$RUN\baseline-source\canvas' install --offline --frozen-lockfile --ignore-scripts --store-dir 'D:\project\sub2api\tmp\upstream-sync-20261025\pnpm-store'` |
+| `baseline/frontend-lint` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir frontend run lint:check` |
+| `baseline/apple-syntax` | `bash -n deploy/apple-container.sh` |
+| `baseline/apple-mock` | `bash deploy/tests/apple-container-test.sh` |
+| `baseline/docker-deploy-syntax` | `bash -n deploy/docker-deploy.sh` |
+| `baseline/remote-deploy-syntax` | `sh -n deploy/remote-deploy.sh` |
+| `baseline/compose-security` | `sh deploy/tests/docker-compose-security-test.sh` |
+| `baseline/compose-gateway` | `sh deploy/tests/docker-compose-gateway-env-test.sh` |
+| `baseline/compose-simple` | `sh deploy/tests/docker-compose-simple-mode-env-test.sh` |
+| `baseline/go-build` | `make build` |
+| `baseline/docker-resources` | `sh deploy/tests/docker-runtime-resources-test.sh` |
+| `baseline/caddy-cache` | `sh deploy/test-caddyfile-cache.sh` |
+| `baseline/remote-deploy-mock` | `sh deploy/tests/remote-deploy-test.sh` |
+| `baseline/bluegreen-local` | `python3 deploy/tests/blue-green-local-test.py` |
+| `baseline/bluegreen-unit` | `python3 deploy/tests/blue-green-test.py` |
+| `baseline/bluegreen-evidence` | `python3 deploy/tests/blue-green-evidence-test.py` |
+| `baseline/bluegreen-preflight` | `python3 deploy/tests/blue-green-preflight-test.py` |
+| `baseline/metadata-unit` | `python3 -m unittest discover -s tools -p test_check_upstream_sync_metadata.py` |
+| `baseline/workflow-unit` | `python3 -m unittest discover -s tools -p test_workflow_usage_policy.py` |
+| `baseline/release-unit` | `python3 -m unittest discover -s .github/release-tools -p test_release_matrix.py` |
+| `baseline/release-syntax` | `bash -n .github/release-tools/release-images.sh` |
+| `baseline/metadata` | `python3 tools/check_upstream_sync_metadata.py` |
+| `baseline/compose-equal` | `cmp deploy/docker-compose.yml deploy/docker-compose.sub2api.yml` |
+| `baseline/frontend-typecheck` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir frontend run typecheck` |
+| `baseline/frontend-test` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir frontend run test:run --maxWorkers=2 --minWorkers=1` |
+| `baseline/ci-stream-race` | `go test -race -tags=unit -count=1 -run 'TestKimi&#124;TestOpsErrorLoggerMiddleware_Kimi&#124;TestAnthropicStreamSafeRetry&#124;TestFirstTokenCleanup&#124;TestGatewayService_AnthropicAPIKeyPassthrough_StreamingIdleTimeout&#124;TestDecompressResponseBodyStreamClose&#124;TestDecompressedBodyClose&#124;TestOpenAIStreamTransportEvent&#124;TestOpsErrorLoggerMiddleware_StreamTransportCodesAreUpstream&#124;TestOpenAIFailoverExhaustedPreservesStreamTransportCode&#124;TestMonitorStream_' ./internal/service ./internal/handler ./internal/repository` |
+| `baseline/go-default` | `go test -count=1 ./...` |
+| `baseline/local-smoke` | `python3 $RUN/run-smoke.py baseline` |
+| `baseline/bluegreen-force` | `python3 /mnt/d/project/sub2api/tmp/s1203/b/deploy/tests/blue-green-force-integration.py` |
+| `baseline/bluegreen-protocol` | `python3 /mnt/d/project/sub2api/tmp/s1203/b/deploy/tests/blue-green-integration.py --binary /mnt/d/project/sub2api/tmp/s1203/b/backend/bin/server --cycles 20` |
+| `baseline/frontend-build` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir frontend run build` |
+| `baseline/canvas-typecheck` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir canvas run typecheck` |
+| `baseline/canvas-test` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir canvas run test` |
+| `baseline/canvas-build` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir canvas run build` |
+| `baseline/lifecycle-race` | `go test -race -tags=unit -count=1 ./internal/pkg/lifecycle ./internal/pkg/cleanupqueue ./internal/service ./internal/repository ./internal/handler -run 'TestPeer&#124;TestAffinity&#124;TestPublicPeer&#124;TestLongSSE&#124;TestHijacked&#124;TestDetachedProducer&#124;TestControl&#124;TestDrain&#124;TestNewInstance&#124;TestLegacyWaits&#124;TestRenewal&#124;TestUsageRecordWorkerPool_StopRace&#124;TestStoppedKeyed&#124;TestOpenAIResponsesWebSocket_Ingress&#124;TestUpstreamVersion&#124;TestChannelMonitorRunnerRejected&#124;TestInflight&#124;TestCleanupQueue&#124;TestConcurrencySlowWait&#124;TestConcurrencyRenewal&#124;TestSlotAcquire&#124;TestBalanceInflight&#124;TestSlotBackend'` |
+| `baseline/build-version-contract` | `go test -tags=unit,embed ./internal/handler -run TestBuildVersion -count=1` |
+| `baseline/ui-open` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' open http://127.0.0.1:57937/admin/usage --browser=chrome` |
+| `baseline/ui-usage-snapshot` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' snapshot` |
+| `baseline/sync-regression` | `go test -race -tags=unit -count=1 ./internal/service ./internal/repository ./internal/handler ./internal/pkg/apicompat ./internal/pkg/antigravity -run 'Test.*(Quota&#124;ThoughtSignature&#124;MessageStart&#124;TerminalEvent&#124;Incomplete&#124;Indexless&#124;NullTool&#124;ResponseInput&#124;ResponsesInput&#124;AssistantCommentary&#124;Billing&#124;RequestedModel&#124;FirstToken&#124;Safety&#124;CacheWrite&#124;CacheControl&#124;Passthrough&#124;ResponseModel&#124;Sampling&#124;Strict&#124;MissingPrice&#124;BalanceInflight&#124;WaitCount&#124;WaitQueue&#124;ContentModeration&#124;Cyber&#124;SimpleMode&#124;GroupIsolation&#124;BridgeHistory&#124;ConnectionReset&#124;ETag&#124;Argon&#124;Carbon&#124;UsageThreshold)'` |
+| `baseline/e2e-compile` | `go test -c -tags=e2e -o $RUN/baseline/e2e-compile.test ./internal/integration` |
+| `baseline/redis-inflight` | `go test -tags=unit ./internal/repository -run '^TestInflightRedis' -count=1 -v -timeout=5m` |
+| `baseline/source-snapshots` | `python3 $RUN/verify-snapshots.py baseline` |
+| `baseline/ui-open-retry2` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' open http://127.0.0.1:51802/admin/usage --browser=chrome` |
+| `baseline/ui-usage-ready` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' snapshot` |
+| `baseline/ui-usage-interactions` | `node playwright-cli.js run-code；完整代码参数见同名JSON` |
+| `baseline/ui-usage-interactions-retry2` | `node playwright-cli.js run-code；完整代码参数见同名JSON` |
+| `baseline/ui-risk-open` | `node playwright-cli.js run-code；完整代码参数见同名JSON` |
+| `baseline/ui-risk-snapshot` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' snapshot` |
+| `baseline/ui-layout-stable` | `node playwright-cli.js run-code；完整代码参数见同名JSON` |
+| `baseline/ui-layout-stable-retry2` | `node playwright-cli.js run-code；完整代码参数见同名JSON` |
+| `baseline/ui-layout-stable-retry3` | `node playwright-cli.js run-code；完整代码参数见同名JSON` |
+| `baseline/ui-risk-settings-snapshot` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' snapshot` |
+| `baseline/middleware-diagnostic` | `go test -count=1 -v -timeout=60s ./internal/middleware` |
+| `baseline/ui-risk-retention-tab` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' click f6e291` |
+| `baseline/ui-risk-save-cancel` | `node playwright-cli.js run-code；完整代码参数见同名JSON` |
+| `baseline/ui-risk-after-cancel-snapshot` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' snapshot` |
+| `baseline/ui-risk-save-and-draft-observation` | `node playwright-cli.js run-code；完整代码参数见同名JSON` |
+| `baseline/net-loopback` | `nsenter --target 25918 --net python3 -c 'import socket; s=socket.socket(); s.settimeout(2); code=s.connect_ex(("127.0.0.1",1)); print({"loopback_refused":code}); assert code==111'` |
+| `baseline/go-default-net` | `nsenter --target 25918 --net go test -count=1 ./...` |
+| `baseline/ui-accounts-snapshot` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' snapshot` |
+| `baseline/ui-accounts-create-open` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' click f7e225` |
+| `baseline/ui-accounts-antigravity` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' click f7e485` |
+| `baseline/ui-accounts-antigravity-next` | `node playwright-cli.js run-code；完整代码参数见同名JSON` |
+| `baseline/ui-accounts-antigravity-step2` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' snapshot` |
+| `baseline/ui-accounts-antigravity-next-fixture` | `node playwright-cli.js run-code；完整代码参数见同名JSON` |
+| `baseline/ui-accounts-antigravity-step2-ready` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' snapshot` |
+| `baseline/ui-accounts-antigravity-rt` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' click f7e787` |
+| `baseline/ui-accounts-import-contract` | `node playwright-cli.js run-code；完整代码参数见同名JSON` |
+| `baseline/known-monitor-race` | `go test -race -tags=unit -count=3 -run '^TestRunCheck_QuotaProbeAttachesSnapshotToPrimaryRowOnly$' ./internal/service` |
+| `baseline/ui-close` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' close` |
+| `baseline/go-unit-net` | `nsenter --target 25918 --net go test -tags=unit -count=1 ./...` |
+| `baseline/net-loopback-retry2` | `nsenter --target 30607 --net python3 -c 'import socket; s=socket.socket(); s.settimeout(2); code=s.connect_ex(("127.0.0.1",1)); print({"loopback_refused":code}); assert code==111'` |
+| `baseline/go-lint-net` | `nsenter --target 30607 --net golangci-lint run --timeout=30m ./...` |
+| `baseline/net-loopback-retry3` | `nsenter --target 30573 --net python3 -c 'import socket; s=socket.socket(); s.settimeout(2); code=s.connect_ex(("127.0.0.1",1)); print({"loopback_refused":code}); assert code==111'` |
+| `baseline/go-integration-net` | `nsenter --target 30573 --net go test -tags=integration -count=1 ./...` |
+| `baseline/dependency-image-download` | `env GOENV=off GOTOOLCHAIN=local GOPATH=/mnt/d/project/sub2api/.cache/gopath-linux GOMODCACHE=/mnt/d/project/sub2api/.cache/gomod GOCACHE=/mnt/d/project/sub2api/.cache/go-build-linux TMPDIR=/mnt/d/project/sub2api/tmp/s1203/t HOME=$RUN/home-linux /mnt/d/project/sub2api/tmp/s1203/tools/go/bin/go mod download -json golang.org/x/image@v0.45.0` |
+| `baseline/go-integration-net-retry2` | `nsenter --target 25918 --net go test -tags=integration -count=1 ./...` |
+| `baseline/go-lint-net-retry2` | `nsenter --target 25918 --net golangci-lint run --timeout=30m ./...` |
+| `candidate/compatibility-focused` | `go test -tags=unit -count=1 -run 'TestContentModerationLocalAudit.*Stop'` |
+| `candidate/apple-syntax` | `bash -n deploy/apple-container.sh` |
+| `candidate/apple-mock` | `bash deploy/tests/apple-container-test.sh` |
+| `candidate/docker-deploy-syntax` | `bash -n deploy/docker-deploy.sh` |
+| `candidate/remote-deploy-syntax` | `sh -n deploy/remote-deploy.sh` |
+| `candidate/compose-security` | `sh deploy/tests/docker-compose-security-test.sh` |
+| `candidate/compose-gateway` | `sh deploy/tests/docker-compose-gateway-env-test.sh` |
+| `candidate/compose-simple` | `sh deploy/tests/docker-compose-simple-mode-env-test.sh` |
+| `candidate/net-loopback` | `nsenter --target 48283 --net python3 -c 'import socket; s=socket.socket(); s.settimeout(2); code=s.connect_ex(("127.0.0.1",1)); print({"loopback_refused":code}); assert code==111'` |
+| `candidate/go-unit-net` | `nsenter --target 48283 --net go test -tags=unit -count=1 ./...` |
+| `candidate/frontend-install` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir '$RUN\candidate-source\frontend' install --offline --frozen-lockfile --ignore-scripts --store-dir 'D:\project\sub2api\tmp\upstream-sync-20261025\pnpm-store'` |
+| `candidate/net-loopback-retry2` | `nsenter --target 48251 --net python3 -c 'import socket; s=socket.socket(); s.settimeout(2); code=s.connect_ex(("127.0.0.1",1)); print({"loopback_refused":code}); assert code==111'` |
+| `candidate/go-default-net` | `nsenter --target 48251 --net go test -count=1 ./...` |
+| `candidate/docker-resources` | `sh deploy/tests/docker-runtime-resources-test.sh` |
+| `candidate/caddy-cache` | `sh deploy/test-caddyfile-cache.sh` |
+| `candidate/remote-deploy-mock` | `sh deploy/tests/remote-deploy-test.sh` |
+| `candidate/bluegreen-local` | `python3 deploy/tests/blue-green-local-test.py` |
+| `candidate/bluegreen-unit` | `python3 deploy/tests/blue-green-test.py` |
+| `candidate/bluegreen-evidence` | `python3 deploy/tests/blue-green-evidence-test.py` |
+| `candidate/bluegreen-preflight` | `python3 deploy/tests/blue-green-preflight-test.py` |
+| `candidate/metadata-unit` | `python3 -m unittest discover -s tools -p test_check_upstream_sync_metadata.py` |
+| `candidate/workflow-unit` | `python3 -m unittest discover -s tools -p test_workflow_usage_policy.py` |
+| `candidate/release-unit` | `python3 -m unittest discover -s .github/release-tools -p test_release_matrix.py` |
+| `candidate/release-syntax` | `bash -n .github/release-tools/release-images.sh` |
+| `candidate/metadata` | `python3 tools/check_upstream_sync_metadata.py` |
+| `candidate/compose-equal` | `cmp deploy/docker-compose.yml deploy/docker-compose.sub2api.yml` |
+| `candidate/canvas-install` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir '$RUN\candidate-source\canvas' install --offline --frozen-lockfile --ignore-scripts --store-dir 'D:\project\sub2api\tmp\upstream-sync-20261025\pnpm-store'` |
+| `candidate/compatibility-focused-retry2` | `go test -tags=unit -count=1 -run 'TestContentModerationLocalAudit.*Stop&#124;TestAnthropicStreamSafeRetryHydrates&#124;TestOpenAIResponsesWebSocket_SelectedAccount&#124;TestContentModerationStop&#124;TestSimpleModeGroupIsolation' ./internal/service ./internal/handler` |
+| `candidate/frontend-lint` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir frontend run lint:check` |
+| `candidate/frontend-typecheck` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir frontend run typecheck` |
+| `candidate/ci-stream-race` | `go test -race -tags=unit -count=1 -run 'TestKimi&#124;TestOpsErrorLoggerMiddleware_Kimi&#124;TestAnthropicStreamSafeRetry&#124;TestFirstTokenCleanup&#124;TestGatewayService_AnthropicAPIKeyPassthrough_StreamingIdleTimeout&#124;TestDecompressResponseBodyStreamClose&#124;TestDecompressedBodyClose&#124;TestOpenAIStreamTransportEvent&#124;TestOpsErrorLoggerMiddleware_StreamTransportCodesAreUpstream&#124;TestOpenAIFailoverExhaustedPreservesStreamTransportCode&#124;TestMonitorStream_' ./internal/service ./internal/handler ./internal/repository` |
+| `candidate/go-build` | `make build` |
+| `candidate/frontend-test` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir frontend run test:run --maxWorkers=2 --minWorkers=1` |
+| `candidate/net-loopback-retry3` | `nsenter --target 52322 --net python3 -c 'import socket; s=socket.socket(); s.settimeout(2); code=s.connect_ex(("127.0.0.1",1)); print({"loopback_refused":code}); assert code==111'` |
+| `candidate/net-loopback-retry4` | `nsenter --target 52354 --net python3 -c 'import socket; s=socket.socket(); s.settimeout(2); code=s.connect_ex(("127.0.0.1",1)); print({"loopback_refused":code}); assert code==111'` |
+| `candidate/go-integration-net` | `nsenter --target 52322 --net go test -tags=integration -count=1 ./...` |
+| `candidate/go-lint-net` | `nsenter --target 52354 --net golangci-lint run --timeout=30m ./...` |
+| `candidate/lifecycle-race` | `go test -race -tags=unit -count=1 ./internal/pkg/lifecycle ./internal/pkg/cleanupqueue ./internal/service ./internal/repository ./internal/handler -run 'TestPeer&#124;TestAffinity&#124;TestPublicPeer&#124;TestLongSSE&#124;TestHijacked&#124;TestDetachedProducer&#124;TestControl&#124;TestDrain&#124;TestNewInstance&#124;TestLegacyWaits&#124;TestRenewal&#124;TestUsageRecordWorkerPool_StopRace&#124;TestStoppedKeyed&#124;TestOpenAIResponsesWebSocket_Ingress&#124;TestUpstreamVersion&#124;TestChannelMonitorRunnerRejected&#124;TestInflight&#124;TestCleanupQueue&#124;TestConcurrencySlowWait&#124;TestConcurrencyRenewal&#124;TestSlotAcquire&#124;TestBalanceInflight&#124;TestSlotBackend'` |
+| `candidate/frontend-build` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir frontend run build` |
+| `candidate/sync-regression` | `go test -race -tags=unit -count=1 ./internal/service ./internal/repository ./internal/handler ./internal/pkg/apicompat ./internal/pkg/antigravity -run 'Test.*(Quota&#124;ThoughtSignature&#124;MessageStart&#124;TerminalEvent&#124;Incomplete&#124;Indexless&#124;NullTool&#124;ResponseInput&#124;ResponsesInput&#124;AssistantCommentary&#124;Billing&#124;RequestedModel&#124;FirstToken&#124;Safety&#124;CacheWrite&#124;CacheControl&#124;Passthrough&#124;ResponseModel&#124;Sampling&#124;Strict&#124;MissingPrice&#124;BalanceInflight&#124;WaitCount&#124;WaitQueue&#124;ContentModeration&#124;Cyber&#124;SimpleMode&#124;GroupIsolation&#124;BridgeHistory&#124;ConnectionReset&#124;ETag&#124;Argon&#124;Carbon&#124;UsageThreshold)'` |
+| `candidate/canvas-typecheck` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir canvas run typecheck` |
+| `candidate/canvas-test` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir canvas run test` |
+| `candidate/canvas-build` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir canvas run build` |
+| `candidate/frontend-install-retry2` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir '$RUN\candidate-source\frontend' install --offline --frozen-lockfile --ignore-scripts --store-dir 'D:\project\sub2api\tmp\upstream-sync-20261025\pnpm-store'` |
+| `candidate/canvas-install-retry2` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir '$RUN\candidate-source\canvas' install --offline --frozen-lockfile --ignore-scripts --store-dir 'D:\project\sub2api\tmp\upstream-sync-20261025\pnpm-store'` |
+| `candidate/go-build-retry2` | `make build` |
+| `candidate/ci-stream-race-retry2` | `go test -race -tags=unit -count=1 -run 'TestKimi&#124;TestOpsErrorLoggerMiddleware_Kimi&#124;TestAnthropicStreamSafeRetry&#124;TestFirstTokenCleanup&#124;TestGatewayService_AnthropicAPIKeyPassthrough_StreamingIdleTimeout&#124;TestDecompressResponseBodyStreamClose&#124;TestDecompressedBodyClose&#124;TestOpenAIStreamTransportEvent&#124;TestOpsErrorLoggerMiddleware_StreamTransportCodesAreUpstream&#124;TestOpenAIFailoverExhaustedPreservesStreamTransportCode&#124;TestMonitorStream_' ./internal/service ./internal/handler ./internal/repository` |
+| `candidate/apple-syntax-retry2` | `bash -n deploy/apple-container.sh` |
+| `candidate/apple-mock-retry2` | `bash deploy/tests/apple-container-test.sh` |
+| `candidate/docker-deploy-syntax-retry2` | `bash -n deploy/docker-deploy.sh` |
+| `candidate/remote-deploy-syntax-retry2` | `sh -n deploy/remote-deploy.sh` |
+| `candidate/compose-security-retry2` | `sh deploy/tests/docker-compose-security-test.sh` |
+| `candidate/compose-gateway-retry2` | `sh deploy/tests/docker-compose-gateway-env-test.sh` |
+| `candidate/net-loopback-retry5` | `nsenter --target 67635 --net python3 -c 'import socket; s=socket.socket(); s.settimeout(2); code=s.connect_ex(("127.0.0.1",1)); print({"loopback_refused":code}); assert code==111'` |
+| `candidate/go-lint-net-retry2` | `nsenter --target 67635 --net golangci-lint run --timeout=30m ./...` |
+| `candidate/compose-simple-retry2` | `sh deploy/tests/docker-compose-simple-mode-env-test.sh` |
+| `candidate/frontend-lint-retry2` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir frontend run lint:check` |
+| `candidate/net-loopback-retry6` | `nsenter --target 67546 --net python3 -c 'import socket; s=socket.socket(); s.settimeout(2); code=s.connect_ex(("127.0.0.1",1)); print({"loopback_refused":code}); assert code==111'` |
+| `candidate/go-default-net-retry2` | `nsenter --target 67546 --net go test -count=1 ./...` |
+| `candidate/net-loopback-retry7` | `nsenter --target 67642 --net python3 -c 'import socket; s=socket.socket(); s.settimeout(2); code=s.connect_ex(("127.0.0.1",1)); print({"loopback_refused":code}); assert code==111'` |
+| `candidate/go-integration-net-retry2` | `nsenter --target 67656 --net go test -tags=integration -count=1 ./...` |
+| `candidate/go-unit-net-retry2` | `nsenter --target 67642 --net go test -tags=unit -count=1 ./...` |
+| `candidate/docker-resources-retry2` | `sh deploy/tests/docker-runtime-resources-test.sh` |
+| `candidate/caddy-cache-retry2` | `sh deploy/test-caddyfile-cache.sh` |
+| `candidate/remote-deploy-mock-retry2` | `sh deploy/tests/remote-deploy-test.sh` |
+| `candidate/bluegreen-local-retry2` | `python3 deploy/tests/blue-green-local-test.py` |
+| `candidate/bluegreen-unit-retry2` | `python3 deploy/tests/blue-green-test.py` |
+| `candidate/bluegreen-evidence-retry2` | `python3 deploy/tests/blue-green-evidence-test.py` |
+| `candidate/bluegreen-preflight-retry2` | `python3 deploy/tests/blue-green-preflight-test.py` |
+| `candidate/metadata-unit-retry2` | `python3 -m unittest discover -s tools -p test_check_upstream_sync_metadata.py` |
+| `candidate/workflow-unit-retry2` | `python3 -m unittest discover -s tools -p test_workflow_usage_policy.py` |
+| `candidate/release-unit-retry2` | `python3 -m unittest discover -s .github/release-tools -p test_release_matrix.py` |
+| `candidate/release-syntax-retry2` | `bash -n .github/release-tools/release-images.sh` |
+| `candidate/metadata-retry2` | `python3 tools/check_upstream_sync_metadata.py` |
+| `candidate/compose-equal-retry2` | `cmp deploy/docker-compose.yml deploy/docker-compose.sub2api.yml` |
+| `candidate/frontend-typecheck-retry2` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir frontend run typecheck` |
+| `candidate/frontend-test-retry2` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir frontend run test:run --maxWorkers=2 --minWorkers=1` |
+| `candidate/source-archive-lf` | `python3 $RUN/verify-snapshots.py candidate --archive-only` |
+| `candidate/ci-stream-race-retry3` | `go test -race -tags=unit -count=1 -run 'TestKimi&#124;TestOpsErrorLoggerMiddleware_Kimi&#124;TestAnthropicStreamSafeRetry&#124;TestFirstTokenCleanup&#124;TestGatewayService_AnthropicAPIKeyPassthrough_StreamingIdleTimeout&#124;TestDecompressResponseBodyStreamClose&#124;TestDecompressedBodyClose&#124;TestOpenAIStreamTransportEvent&#124;TestOpsErrorLoggerMiddleware_StreamTransportCodesAreUpstream&#124;TestOpenAIFailoverExhaustedPreservesStreamTransportCode&#124;TestMonitorStream_' ./internal/service ./internal/handler ./internal/repository` |
+| `candidate/apple-syntax-retry3` | `bash -n deploy/apple-container.sh` |
+| `candidate/go-build-retry3` | `make build` |
+| `candidate/apple-mock-retry3` | `bash deploy/tests/apple-container-test.sh` |
+| `candidate/docker-deploy-syntax-retry3` | `bash -n deploy/docker-deploy.sh` |
+| `candidate/remote-deploy-syntax-retry3` | `sh -n deploy/remote-deploy.sh` |
+| `candidate/compose-security-retry3` | `sh deploy/tests/docker-compose-security-test.sh` |
+| `candidate/compose-gateway-retry3` | `sh deploy/tests/docker-compose-gateway-env-test.sh` |
+| `candidate/compose-simple-retry3` | `sh deploy/tests/docker-compose-simple-mode-env-test.sh` |
+| `candidate/frontend-install-retry3` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir '$RUN\candidate-source\frontend' install --offline --frozen-lockfile --ignore-scripts --store-dir 'D:\project\sub2api\tmp\upstream-sync-20261025\pnpm-store'` |
+| `candidate/net-loopback-unit` | `nsenter --target 73122 --net python3 -c 'import socket; s=socket.socket(); s.settimeout(2); code=s.connect_ex(("127.0.0.1",1)); print({"loopback_refused":code}); assert code==111'` |
+| `candidate/go-unit-net-retry3` | `nsenter --target 73122 --net go test -tags=unit -count=1 ./...` |
+| `candidate/net-loopback-default` | `nsenter --target 73148 --net python3 -c 'import socket; s=socket.socket(); s.settimeout(2); code=s.connect_ex(("127.0.0.1",1)); print({"loopback_refused":code}); assert code==111'` |
+| `candidate/net-loopback-integration` | `nsenter --target 73191 --net python3 -c 'import socket; s=socket.socket(); s.settimeout(2); code=s.connect_ex(("127.0.0.1",1)); print({"loopback_refused":code}); assert code==111'` |
+| `candidate/go-default-net-retry3` | `nsenter --target 73148 --net go test -count=1 ./...` |
+| `candidate/net-loopback-lint` | `nsenter --target 73234 --net python3 -c 'import socket; s=socket.socket(); s.settimeout(2); code=s.connect_ex(("127.0.0.1",1)); print({"loopback_refused":code}); assert code==111'` |
+| `candidate/go-integration-net-retry3` | `nsenter --target 73191 --net go test -tags=integration -count=1 ./...` |
+| `candidate/go-lint-net-retry3` | `nsenter --target 73234 --net golangci-lint run --timeout=30m ./...` |
+| `candidate/docker-resources-retry3` | `sh deploy/tests/docker-runtime-resources-test.sh` |
+| `candidate/caddy-cache-retry3` | `sh deploy/test-caddyfile-cache.sh` |
+| `candidate/remote-deploy-mock-retry3` | `sh deploy/tests/remote-deploy-test.sh` |
+| `candidate/bluegreen-local-retry3` | `python3 deploy/tests/blue-green-local-test.py` |
+| `candidate/bluegreen-unit-retry3` | `python3 deploy/tests/blue-green-test.py` |
+| `candidate/bluegreen-evidence-retry3` | `python3 deploy/tests/blue-green-evidence-test.py` |
+| `candidate/bluegreen-preflight-retry3` | `python3 deploy/tests/blue-green-preflight-test.py` |
+| `candidate/metadata-unit-retry3` | `python3 -m unittest discover -s tools -p test_check_upstream_sync_metadata.py` |
+| `candidate/workflow-unit-retry3` | `python3 -m unittest discover -s tools -p test_workflow_usage_policy.py` |
+| `candidate/release-unit-retry3` | `python3 -m unittest discover -s .github/release-tools -p test_release_matrix.py` |
+| `candidate/release-syntax-retry3` | `bash -n .github/release-tools/release-images.sh` |
+| `candidate/metadata-retry3` | `python3 tools/check_upstream_sync_metadata.py` |
+| `candidate/compose-equal-retry3` | `cmp deploy/docker-compose.yml deploy/docker-compose.sub2api.yml` |
+| `candidate/canvas-install-retry3` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir '$RUN\candidate-source\canvas' install --offline --frozen-lockfile --ignore-scripts --store-dir 'D:\project\sub2api\tmp\upstream-sync-20261025\pnpm-store'` |
+| `candidate/source-snapshots` | `python3 $RUN/verify-snapshots.py candidate` |
+| `candidate/frontend-lint-retry3` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir frontend run lint:check` |
+| `candidate/frontend-typecheck-retry3` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir frontend run typecheck` |
+| `candidate/frontend-test-retry3` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir frontend run test:run --maxWorkers=2 --minWorkers=1` |
+| `candidate/compatibility-race` | `go test -race -tags=unit -count=5 -run 'TestContentModerationLocalAudit.*Stop&#124;TestAnthropicStreamSafeRetryHydrates&#124;TestOpenAIResponsesWebSocket_SelectedAccount&#124;TestContentModerationStop&#124;TestSimpleModeGroupIsolation' ./internal/service ./internal/handler` |
+| `candidate/sync-invariants` | `C:/Users/xk/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe tmp/upstream-sync-20261203/check-sync-invariants.py` |
+| `candidate/local-smoke` | `python3 $RUN/run-smoke.py candidate` |
+| `candidate/known-monitor-race` | `go test -race -tags=unit -count=3 -run '^TestRunCheck_QuotaProbeAttachesSnapshotToPrimaryRowOnly$' ./internal/service` |
+| `candidate/sync-invariants-retry2` | `C:/Users/xk/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe tmp/upstream-sync-20261203/check-sync-invariants.py` |
+| `candidate/bluegreen-force` | `python3 /mnt/d/project/sub2api/tmp/s1203/c/deploy/tests/blue-green-force-integration.py` |
+| `candidate/bluegreen-protocol` | `python3 /mnt/d/project/sub2api/tmp/s1203/c/deploy/tests/blue-green-integration.py --binary /mnt/d/project/sub2api/tmp/s1203/c/backend/bin/server --cycles 20` |
+| `candidate/lifecycle-race-retry2` | `go test -race -tags=unit -count=1 ./internal/pkg/lifecycle ./internal/pkg/cleanupqueue ./internal/service ./internal/repository ./internal/handler -run 'TestPeer&#124;TestAffinity&#124;TestPublicPeer&#124;TestLongSSE&#124;TestHijacked&#124;TestDetachedProducer&#124;TestControl&#124;TestDrain&#124;TestNewInstance&#124;TestLegacyWaits&#124;TestRenewal&#124;TestUsageRecordWorkerPool_StopRace&#124;TestStoppedKeyed&#124;TestOpenAIResponsesWebSocket_Ingress&#124;TestUpstreamVersion&#124;TestChannelMonitorRunnerRejected&#124;TestInflight&#124;TestCleanupQueue&#124;TestConcurrencySlowWait&#124;TestConcurrencyRenewal&#124;TestSlotAcquire&#124;TestBalanceInflight&#124;TestSlotBackend'` |
+| `candidate/frontend-build-retry2` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir frontend run build` |
+| `candidate/sync-regression-retry2` | `go test -race -tags=unit -count=1 ./internal/service ./internal/repository ./internal/handler ./internal/pkg/apicompat ./internal/pkg/antigravity -run 'Test.*(Quota&#124;ThoughtSignature&#124;MessageStart&#124;TerminalEvent&#124;Incomplete&#124;Indexless&#124;NullTool&#124;ResponseInput&#124;ResponsesInput&#124;AssistantCommentary&#124;Billing&#124;RequestedModel&#124;FirstToken&#124;Safety&#124;CacheWrite&#124;CacheControl&#124;Passthrough&#124;ResponseModel&#124;Sampling&#124;Strict&#124;MissingPrice&#124;BalanceInflight&#124;WaitCount&#124;WaitQueue&#124;ContentModeration&#124;Cyber&#124;SimpleMode&#124;GroupIsolation&#124;BridgeHistory&#124;ConnectionReset&#124;ETag&#124;Argon&#124;Carbon&#124;UsageThreshold)'` |
+| `candidate/canvas-typecheck-retry2` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir canvas run typecheck` |
+| `candidate/canvas-test-retry2` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir canvas run test` |
+| `candidate/canvas-build-retry2` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir canvas run build` |
+| `candidate/frontend-test-retry4` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261007\tools\pnpm\package\bin\pnpm.cjs' --dir frontend run test:run --maxWorkers=2 --minWorkers=1` |
+| `candidate/ui-open` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' open http://127.0.0.1:57001/admin/usage --browser=chrome` |
+| `candidate/redis-inflight` | `go test -tags=unit ./internal/repository -run '^TestInflightRedis' -count=1 -v -timeout=5m` |
+| `candidate/ui-usage-snapshot` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' snapshot` |
+| `candidate/ui-usage-interactions` | `node playwright-cli.js run-code；完整代码参数见同名JSON` |
+| `candidate/ui-risk-open` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' goto http://127.0.0.1:57001/admin/risk-control` |
+| `candidate/build-version-contract` | `go test -tags=unit,embed ./internal/handler -run TestBuildVersion -count=1` |
+| `candidate/ui-risk-snapshot` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' snapshot` |
+| `candidate/ui-risk-layout` | `node playwright-cli.js run-code；完整代码参数见同名JSON` |
+| `candidate/ui-risk-settings-snapshot` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' snapshot` |
+| `candidate/e2e-compile` | `go test -c -tags=e2e -o $RUN/candidate/e2e-compile.test ./internal/integration` |
+| `candidate/ui-risk-retention-tab` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' click f1e297` |
+| `candidate/ui-risk-save-cancel` | `node playwright-cli.js run-code；完整代码参数见同名JSON` |
+| `candidate/ui-accounts-snapshot` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' snapshot` |
+| `candidate/browser-xlsx` | `'C:/Program Files/nodejs/node.exe' tmp/upstream-sync-20261203/check-browser-xlsx.mjs` |
+| `candidate/race-baseline-comparison` | `C:/Users/xk/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe tmp/upstream-sync-20261203/compare-race-results.py` |
+| `candidate/ui-accounts-snapshot-final` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' snapshot` |
+| `candidate/ui-accounts-add-final` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' click f2e225` |
+| `candidate/ui-accounts-antigravity-final` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' click f2e490` |
+| `candidate/ui-accounts-name-final` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' fill f2e473 '本地验收账号'` |
+| `candidate/sync-invariants-final` | `C:/Users/xk/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe tmp/upstream-sync-20261203/check-sync-invariants.py` |
+| `candidate/ui-accounts-next-final` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' click f2e688` |
+| `candidate/source-snapshots-retry2` | `python3 $RUN/verify-snapshots.py candidate` |
+| `candidate/ui-accounts-rt-final` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' click f2e792` |
+| `candidate/ui-accounts-import-contract` | `node playwright-cli.js run-code；完整代码参数见同名JSON` |
+| `candidate/ui-server-stop` | `'C:/Program Files/nodejs/node.exe' -e 'fetch("http://127.0.0.1:57001/__fixture/stop").then(async r => { if (!r.ok) throw new Error("预览停止失败"); console.log(await r.text()) }).catch(e => { console.error(e.message); process.exitCode=1 })'` |
+| `candidate/ui-close-final` | `'C:\Program Files\nodejs\node.exe' 'D:\project\sub2api\tmp\upstream-sync-20261129\npm-cache\_npx\31e32ef8478fbf80\node_modules\@playwright\cli\playwright-cli.js' close` |
+| `candidate/runtime-evidence-archive` | `python3 $RUN/archive-runtime-evidence.py` |
+| `candidate/local-environment-cleanup` | `wsl -d Ubuntu-24.04 -u root -- bash $RUN/cleanup-local-environment.sh` |
+| `candidate/local-environment-cleanup-retry2` | `wsl -d Ubuntu-24.04 -u root -- bash $RUN/cleanup-local-environment.sh` |
+| `diagnostic/compatibility-working` | `go test -tags=unit -count=1 -run 'TestContentModerationLocalAudit.*Stop&#124;TestAnthropicStreamSafeRetryHydrates&#124;TestOpenAIResponsesWebSocket_SelectedAccount&#124;TestContentModerationStop&#124;TestSimpleModeGroupIsolation&#124;TestOpenAIChatSession&#124;TestForwardResponses_ChatFallbackSessionID&#124;TestOpenAIWSHTTPBridgeHTTPErrorPreservesFailoverMetadata&#124;TestOpenAIWSHTTPBridgeStreamErrorAfterClientWriteDoesNotFailover' ./internal/service ./internal/handler` |
+| `diagnostic/frontend-working` | `'C:/Program Files/nodejs/node.exe' D:/project/sub2api/tmp/upstream-sync-20261007/tools/pnpm/package/bin/pnpm.cjs --dir frontend run test:run src/components/account/__tests__/CreateAccountModal.spec.ts src/views/user/__tests__/UsageView.spec.ts --maxWorkers=2 --minWorkers=1` |
+| `diagnostic/environment-crlf-cancel` | `bash $RUN/cancel-crlf-tests.sh` |
+| `diagnostic/ui-clock-source-parity` | `'C:/Program Files/nodejs/node.exe' tmp/upstream-sync-20261203/compare-ui-clock.mjs` |
+| `diagnostic/ui-clock-baseline-1` | `'C:/Program Files/nodejs/node.exe' D:/project/sub2api/tmp/upstream-sync-20261007/tools/pnpm/package/bin/pnpm.cjs --dir frontend run test:run src/views/admin/__tests__/UsageView.spec.ts -t 'keeps model and group metric toggles independent without refetching chart data' --maxWorkers=2 --minWorkers=1` |
+| `diagnostic/ui-clock-baseline-2` | `'C:/Program Files/nodejs/node.exe' D:/project/sub2api/tmp/upstream-sync-20261007/tools/pnpm/package/bin/pnpm.cjs --dir frontend run test:run src/views/admin/__tests__/UsageView.spec.ts -t 'keeps model and group metric toggles independent without refetching chart data' --maxWorkers=2 --minWorkers=1` |
+| `diagnostic/ui-clock-baseline-3` | `'C:/Program Files/nodejs/node.exe' D:/project/sub2api/tmp/upstream-sync-20261007/tools/pnpm/package/bin/pnpm.cjs --dir frontend run test:run src/views/admin/__tests__/UsageView.spec.ts -t 'keeps model and group metric toggles independent without refetching chart data' --maxWorkers=2 --minWorkers=1` |
+| `diagnostic/ui-clock-baseline-4` | `'C:/Program Files/nodejs/node.exe' D:/project/sub2api/tmp/upstream-sync-20261007/tools/pnpm/package/bin/pnpm.cjs --dir frontend run test:run src/views/admin/__tests__/UsageView.spec.ts -t 'keeps model and group metric toggles independent without refetching chart data' --maxWorkers=2 --minWorkers=1` |
+| `diagnostic/ui-clock-baseline-5` | `'C:/Program Files/nodejs/node.exe' D:/project/sub2api/tmp/upstream-sync-20261007/tools/pnpm/package/bin/pnpm.cjs --dir frontend run test:run src/views/admin/__tests__/UsageView.spec.ts -t 'keeps model and group metric toggles independent without refetching chart data' --maxWorkers=2 --minWorkers=1` |
+| `diagnostic/ui-clock-baseline-6` | `'C:/Program Files/nodejs/node.exe' D:/project/sub2api/tmp/upstream-sync-20261007/tools/pnpm/package/bin/pnpm.cjs --dir frontend run test:run src/views/admin/__tests__/UsageView.spec.ts -t 'keeps model and group metric toggles independent without refetching chart data' --maxWorkers=2 --minWorkers=1` |
+| `diagnostic/ui-clock-baseline-7` | `'C:/Program Files/nodejs/node.exe' D:/project/sub2api/tmp/upstream-sync-20261007/tools/pnpm/package/bin/pnpm.cjs --dir frontend run test:run src/views/admin/__tests__/UsageView.spec.ts -t 'keeps model and group metric toggles independent without refetching chart data' --maxWorkers=2 --minWorkers=1` |
+| `diagnostic/ui-clock-baseline-8` | `'C:/Program Files/nodejs/node.exe' D:/project/sub2api/tmp/upstream-sync-20261007/tools/pnpm/package/bin/pnpm.cjs --dir frontend run test:run src/views/admin/__tests__/UsageView.spec.ts -t 'keeps model and group metric toggles independent without refetching chart data' --maxWorkers=2 --minWorkers=1` |
