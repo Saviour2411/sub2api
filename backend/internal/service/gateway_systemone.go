@@ -53,7 +53,9 @@ func (s *GatewayService) ForwardSystemOne(ctx context.Context, c *gin.Context, a
 		}
 		upstreamModel = mappedModel
 	}
-	req, err := typesafe.NewSystemOneRequest(ctx, baseURL, key, body)
+	upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
+	defer releaseUpstreamCtx()
+	req, err := typesafe.NewSystemOneRequest(upstreamCtx, baseURL, key, body)
 	if err != nil {
 		return nil, err
 	}

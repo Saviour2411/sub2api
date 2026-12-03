@@ -669,7 +669,7 @@ func TestAntigravityGatewayService_ForwardGemini_ModelRateLimitTriggersFailover(
 }
 
 // TestAntigravityGatewayService_Forward_StickySessionForceCacheBilling
-// 验证：粘性会话切换时，UpstreamFailoverError.ForceCacheBilling 应为 true
+// 验证：粘性会话切换不再触发缓存价补偿。
 func TestAntigravityGatewayService_Forward_StickySessionForceCacheBilling(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	writer := httptest.NewRecorder()
@@ -716,15 +716,14 @@ func TestAntigravityGatewayService_Forward_StickySessionForceCacheBilling(t *tes
 	require.Nil(t, result, "Forward should not return result when model rate limited")
 	require.NotNil(t, err, "Forward should return error")
 
-	// 核心验证：粘性会话切换时，ForceCacheBilling 应为 true
+	// 账号可以切换，但必须保持真实 Token 分类。
 	var failoverErr *UpstreamFailoverError
 	require.ErrorAs(t, err, &failoverErr, "error should be UpstreamFailoverError to trigger account switch")
 	require.Equal(t, http.StatusServiceUnavailable, failoverErr.StatusCode)
-	require.True(t, failoverErr.ForceCacheBilling, "ForceCacheBilling should be true for sticky session switch")
+	require.False(t, failoverErr.ForceCacheBilling, "粘性会话切换不能降低普通输入的收费")
 }
 
-// TestAntigravityGatewayService_ForwardGemini_StickySessionForceCacheBilling verifies
-// that ForwardGemini sets ForceCacheBilling=true for sticky session switch.
+// Gemini 原生入口的粘性会话切换同样不再触发缓存价补偿。
 func TestAntigravityGatewayService_ForwardGemini_StickySessionForceCacheBilling(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	writer := httptest.NewRecorder()
@@ -772,11 +771,11 @@ func TestAntigravityGatewayService_ForwardGemini_StickySessionForceCacheBilling(
 	require.Nil(t, result, "ForwardGemini should not return result when model rate limited")
 	require.NotNil(t, err, "ForwardGemini should return error")
 
-	// 核心验证：粘性会话切换时，ForceCacheBilling 应为 true
+	// Gemini 与 Claude 入口使用相同的真实用量规则。
 	var failoverErr *UpstreamFailoverError
 	require.ErrorAs(t, err, &failoverErr, "error should be UpstreamFailoverError to trigger account switch")
 	require.Equal(t, http.StatusServiceUnavailable, failoverErr.StatusCode)
-	require.True(t, failoverErr.ForceCacheBilling, "ForceCacheBilling should be true for sticky session switch")
+	require.False(t, failoverErr.ForceCacheBilling, "粘性会话切换不能降低普通输入的收费")
 }
 
 func TestAntigravityGatewayService_ForwardGemini_ClearsStickySessionOnGeminiRateLimit(t *testing.T) {
@@ -1199,7 +1198,7 @@ func TestAntigravityGatewayService_ForwardGemini_SignatureRetryPropagatesFailove
 	var failoverErr *UpstreamFailoverError
 	require.ErrorAs(t, err, &failoverErr, "signature retry should propagate failover instead of falling back to the original 400")
 	require.Equal(t, http.StatusServiceUnavailable, failoverErr.StatusCode)
-	require.True(t, failoverErr.ForceCacheBilling)
+	require.False(t, failoverErr.ForceCacheBilling)
 	require.Len(t, upstream.requestBodies, 1, "retry should stop at preflight failover and not issue a second upstream request")
 
 	raw, ok := c.Get(OpsUpstreamErrorsKey)

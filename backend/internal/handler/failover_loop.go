@@ -178,7 +178,7 @@ type FailoverState struct {
 	RecordedOutcomes      map[int64]failoverRecordedOutcome
 	PendingOutcomes       map[int64]failoverPendingOutcome
 	LastFailoverErr       *service.UpstreamFailoverError
-	ForceCacheBilling     bool
+	ForceCacheBilling     bool // 已停用，故障切换不得触发缓存价补偿。
 	hasBoundSession       bool
 
 	// profitVetoedAccountIDs 记录被分组利润门终检否决的账号，是 FailedAccountIDs
@@ -251,7 +251,7 @@ func (s *FailoverState) allExclusionsAreProfitVetoed() bool {
 }
 
 // HandleFailoverError 处理 UpstreamFailoverError，返回下一步动作。
-// 包含：缓存计费判断、同账号重试、临时封禁、切换计数、Antigravity 延时。
+// 包含：同账号重试、临时封禁、切换计数、Antigravity 延时，不改变计费用量。
 func (s *FailoverState) HandleFailoverError(
 	ctx context.Context,
 	gatewayService TempUnscheduler,
@@ -273,7 +273,7 @@ func (s *FailoverState) HandleFailoverError(
 		retryLimit = 0
 	}
 
-	// 同账号重试不算切换账号，粘性会话仅在实际切换时强制缓存计费。
+	// 同账号重试不算切换账号；两种情况均保留上游真实 Token 分类。
 	retryCount := s.SameAccountRetryCount[accountID]
 	sameAccountRetry := sameAccountRetryAllowed(failoverErr, retryCount, retryLimit)
 
@@ -284,9 +284,6 @@ func (s *FailoverState) HandleFailoverError(
 	if strictFailureUnscheduled {
 		delete(s.PendingOutcomes, accountID)
 		sameAccountRetry = false
-	}
-	if needForceCacheBilling(s.hasBoundSession, failoverErr, sameAccountRetry) {
-		s.ForceCacheBilling = true
 	}
 
 	// 同账号重试：对 RetryableOnSameAccount 的临时性错误，先在同一账号上重试。
@@ -568,12 +565,6 @@ func recordFailoverSuccessOutcome(
 	if recorder, ok := gatewayService.(FailoverSuccessOutcomeRecorder); ok {
 		recorder.RecordUpstreamSuccessOutcome(ctx, accountID)
 	}
-}
-
-// needForceCacheBilling 判断 failover 时是否需要强制缓存计费。
-// 粘性会话实际切换账号、或上游明确标记时，将 input_tokens 转为 cache_read 计费。
-func needForceCacheBilling(hasBoundSession bool, failoverErr *service.UpstreamFailoverError, sameAccountRetry bool) bool {
-	return (hasBoundSession && !sameAccountRetry) || (failoverErr != nil && failoverErr.ForceCacheBilling)
 }
 
 // failoverClientGone 判断下游客户端是否已断开（请求 context 已取消）。

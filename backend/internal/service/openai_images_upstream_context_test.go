@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 )
 
 func newOpenAIImagesTestContext(t *testing.T, body []byte) (*gin.Context, *httptest.ResponseRecorder) {
@@ -63,10 +64,22 @@ func openAIImagesJSONResponse() *http.Response {
 	}
 }
 
-// issue #5411：生图是长耗时、上游侧已经产生实际成本的操作。客户端中途断开时，
-// 如果连带取消上游请求，就会出现「上游已出图并计费、网关记 502 context canceled、
-// 用户不扣费」。非流式路径以前走 detachStreamUpstreamContext(ctx, false)，
-// 该函数在非流式时原样返回请求 context，因此不脱钩。
+type disconnectAfterDispatchUpstream struct {
+	HTTPUpstream
+	disconnect context.CancelFunc
+}
+
+func (u *disconnectAfterDispatchUpstream) Do(req *http.Request, proxy string, id int64, concurrency int) (*http.Response, error) {
+	u.disconnect()
+	return u.HTTPUpstream.Do(req, proxy, id, concurrency)
+}
+
+func (u *disconnectAfterDispatchUpstream) DoWithTLS(req *http.Request, proxy string, id int64, concurrency int, profile *tlsfingerprint.Profile) (*http.Response, error) {
+	u.disconnect()
+	return u.HTTPUpstream.DoWithTLS(req, proxy, id, concurrency, profile)
+}
+
+// 已发出的生图请求仍需收尾，不能用“发送前已经取消”替代此时序。
 func TestForwardOpenAIImagesAPIKey_NonStreamDetachesUpstreamContext(t *testing.T) {
 	body := []byte(`{"model":"gpt-image-2","prompt":"draw a cat","response_format":"b64_json"}`)
 	c, _ := newOpenAIImagesTestContext(t, body)
@@ -79,7 +92,9 @@ func TestForwardOpenAIImagesAPIKey_NonStreamDetachesUpstreamContext(t *testing.T
 	require.False(t, parsed.Stream, "本用例覆盖非流式生图")
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // 客户端已断开
+	defer cancel()
+	c.Request = c.Request.WithContext(ctx)
+	svc.httpUpstream = &disconnectAfterDispatchUpstream{HTTPUpstream: recorder, disconnect: cancel}
 
 	result, err := svc.ForwardImages(ctx, c, newOpenAIImagesAPIKeyAccount(), body, parsed, "")
 
@@ -116,7 +131,9 @@ func TestForwardOpenAIImagesAPIKey_StreamKeepsDetachedUpstreamContext(t *testing
 	require.True(t, parsed.Stream)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
+	defer cancel()
+	c.Request = c.Request.WithContext(ctx)
+	svc.httpUpstream = &disconnectAfterDispatchUpstream{HTTPUpstream: recorder, disconnect: cancel}
 
 	_, _ = svc.ForwardImages(ctx, c, newOpenAIImagesAPIKeyAccount(), body, parsed, "")
 
@@ -125,30 +142,47 @@ func TestForwardOpenAIImagesAPIKey_StreamKeepsDetachedUpstreamContext(t *testing
 		"流式路径原本就脱钩，不能被改回随客户端取消")
 }
 
-// 两个 detach 辅助函数的语义差异是本次修复的根据，锁死它们防止被悄悄改动。
+// 所有生成请求采用同一边界：已发请求继续收尾，未发请求禁止越过取消信号。
 func TestDetachUpstreamContextSemantics(t *testing.T) {
-	t.Run("detachUpstreamContext_always_detaches", func(t *testing.T) {
+	t.Run("detachUpstreamContext_detaches_inflight", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
 		detached, release := detachUpstreamContext(ctx)
 		defer release()
+		cancel()
 		require.NoError(t, detached.Err())
+		require.ErrorIs(t, CheckUpstreamRequestContext(detached), context.Canceled)
 	})
 
-	t.Run("detachStreamUpstreamContext_keeps_cancel_when_not_streaming", func(t *testing.T) {
+	t.Run("detachStreamUpstreamContext_detaches_nonstream_inflight", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-		same, release := detachStreamUpstreamContext(ctx, false)
+		detached, release := detachStreamUpstreamContext(ctx, false)
 		defer release()
-		require.ErrorIs(t, same.Err(), context.Canceled,
-			"非流式时该函数原样返回请求 context —— 生图路径不能用它")
+		cancel()
+		require.NoError(t, detached.Err())
+		require.ErrorIs(t, CheckUpstreamRequestContext(detached), context.Canceled)
 	})
 
 	t.Run("detachStreamUpstreamContext_detaches_when_streaming", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
 		detached, release := detachStreamUpstreamContext(ctx, true)
 		defer release()
+		cancel()
 		require.NoError(t, detached.Err())
+		require.ErrorIs(t, CheckUpstreamRequestContext(detached), context.Canceled)
 	})
+}
+
+func TestForwardOpenAIImagesAPIKey_CanceledBeforeDispatchDoesNotGenerate(t *testing.T) {
+	body := []byte(`{"model":"gpt-image-2","prompt":"test","response_format":"b64_json"}`)
+	c, _ := newOpenAIImagesTestContext(t, body)
+	recorder := &httpUpstreamRecorder{resp: openAIImagesJSONResponse()}
+	svc := newOpenAIImagesTestService(recorder)
+	parsed, err := svc.ParseOpenAIImagesRequest(c, body)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	result, err := svc.ForwardImages(ctx, c, newOpenAIImagesAPIKeyAccount(), body, parsed, "")
+	require.Error(t, err)
+	require.Nil(t, result)
+	require.Nil(t, recorder.lastReq, "取消后不得新发收费请求")
 }

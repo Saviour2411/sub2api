@@ -221,6 +221,31 @@ func TestOpenAIGatewayHandlerSubmitOpenAIUsageRecordTask_SearchCountUsesMandator
 	require.True(t, called.Load(), "search surcharge usage task must be mandatory when async submit is dropped")
 }
 
+func TestOpenAIGatewayHandlerSubmitOpenAIUsageRecordTask_SeedanceUsesMandatoryFallback(t *testing.T) {
+	pool := service.NewUsageRecordWorkerPoolWithOptions(service.UsageRecordWorkerPoolOptions{
+		WorkerCount: 1, QueueSize: 1, TaskTimeout: time.Second, OverflowPolicy: "drop",
+	})
+	t.Cleanup(pool.Stop)
+	h := &OpenAIGatewayHandler{usageRecordWorkerPool: pool}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+	pool.Submit(func(context.Context) {
+		close(started)
+		<-release
+	})
+	<-started
+	pool.Submit(func(context.Context) {})
+	client, cancel := context.WithCancel(context.Background())
+	cancel()
+	var calls atomic.Int64
+	h.submitOpenAIUsageRecordTask(client, &service.OpenAIForwardResult{ResponseID: "seedance:task", Usage: service.OpenAIUsage{OutputTokens: 12345}}, func(ctx context.Context) {
+		require.NoError(t, ctx.Err())
+		calls.Add(1)
+	})
+	require.Equal(t, int64(1), calls.Load(), "异步任务已领取扣费占位，队列溢出也必须同步结算一次")
+}
+
 // 正常鉴权请求携带UserID，必须覆盖SubmitKeyed而不仅是无用户上下文的Submit。
 func TestStoppedKeyedUsageRunsFallbackExactlyOnce(t *testing.T) {
 	pool := service.NewUsageRecordWorkerPoolWithOptions(service.UsageRecordWorkerPoolOptions{WorkerCount: 1, QueueSize: 1, TaskTimeout: time.Second})

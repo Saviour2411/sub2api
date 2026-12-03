@@ -27,9 +27,12 @@ func TestCodexDirectImagesRouting(t *testing.T) {
 			parsed, err := svc.ParseOpenAIImagesRequest(c, body)
 			require.NoError(t, err)
 			ctx, cancel := context.WithCancel(context.Background())
-			cancel()
+			defer cancel()
+			c.Request = c.Request.WithContext(ctx)
+			svc.httpUpstream = &disconnectAfterDispatchUpstream{HTTPUpstream: upstream, disconnect: cancel}
 			result, err := svc.ForwardImages(ctx, c, directImagesTestAccount(), body, parsed, "")
 			require.NoError(t, err)
+			require.ErrorIs(t, ctx.Err(), context.Canceled)
 			require.Equal(t, 1, result.ImageCount)
 			require.Equal(t, 20, result.Usage.ImageOutputTokens)
 			require.Equal(t, model, result.UpstreamModel)

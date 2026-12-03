@@ -3774,9 +3774,10 @@ func (h *OpenAIGatewayHandler) submitUsageRecordTask(parent context.Context, tas
 }
 
 func (h *OpenAIGatewayHandler) submitOpenAIUsageRecordTask(parent context.Context, result *service.OpenAIForwardResult, task service.UsageRecordTask) {
-	// Money-critical bills never drop on pool overflow: media, search surcharge, voice.
+	// 媒体、搜索、语音及已领取扣费占位的异步任务不能因队列满而丢弃。
 	if result != nil && (result.ImageCount > 0 || result.VideoCount > 0 ||
-		result.SearchCount > 0 || result.WebSearchCalls > 0 || result.AudioUsage != nil) {
+		result.SearchCount > 0 || result.WebSearchCalls > 0 || result.AudioUsage != nil ||
+		strings.HasPrefix(result.ResponseID, "seedance:")) {
 		h.submitMandatoryUsageRecordTask(parent, task)
 		return
 	}

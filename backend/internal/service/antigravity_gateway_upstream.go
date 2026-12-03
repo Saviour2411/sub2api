@@ -54,7 +54,9 @@ func (s *AntigravityGatewayService) ForwardUpstream(ctx context.Context, c *gin.
 	}
 
 	// 创建请求
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, upstreamURL, bytes.NewReader(body))
+	upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
+	req, err := http.NewRequestWithContext(upstreamCtx, http.MethodPost, upstreamURL, bytes.NewReader(body))
+	releaseUpstreamCtx()
 	if err != nil {
 		firstTokenAttempt.stopBeforeStreaming()
 		return nil, fmt.Errorf("create upstream request: %w", err)

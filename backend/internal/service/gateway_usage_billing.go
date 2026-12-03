@@ -51,7 +51,7 @@ type RecordUsageInput struct {
 	IPAddress          string             // 请求的客户端 IP 地址
 	SessionID          string             // 客户端显式会话标识（session_id / X-Session-Id 等请求头），仅用于用量行会话关联
 	RequestPayloadHash string             // 请求体语义哈希，用于降低 request_id 误复用时的静默误去重风险
-	ForceCacheBilling  bool               // 强制缓存计费：将 input_tokens 转为 cache_read 计费（用于粘性会话切换）
+	ForceCacheBilling  bool               // 已停用，仅兼容旧调用方；不改变上游 Token 分类或价格。
 	APIKeyService      APIKeyQuotaUpdater // 可选：用于更新API Key配额
 	QuotaPlatform      string             // user×platform 配额计量平台：handler 在请求 ctx 内经 QuotaPlatform() 算定后传入（后扣运行在 worker 池 background ctx 上，取不到 ForcePlatform）
 
@@ -599,14 +599,9 @@ func detachedBillingContext(ctx context.Context) (context.Context, context.Cance
 	return context.WithDeadline(base, fallbackDeadline)
 }
 
-func detachStreamUpstreamContext(ctx context.Context, stream bool) (context.Context, context.CancelFunc) {
-	if ctx == nil {
-		return context.Background(), func() {}
-	}
-	if !stream {
-		return ctx, func() {}
-	}
-	return context.WithoutCancel(ctx), lifecycle.Track(lifecycle.Upstream)
+func detachStreamUpstreamContext(ctx context.Context, _ bool) (context.Context, context.CancelFunc) {
+	// 客户端响应格式不决定上游是否产生费用，非流式也必须完成用量收尾。
+	return detachUpstreamContext(ctx)
 }
 
 // 保留上游调用签名；本地仍按生命周期与既有空闲超时收集断连后的用量。
@@ -614,7 +609,7 @@ func detachUpstreamContext(ctx context.Context, _ ...time.Duration) (context.Con
 	if ctx == nil {
 		return context.Background(), func() {}
 	}
-	return context.WithoutCancel(ctx), lifecycle.Track(lifecycle.Upstream)
+	return upstreamRequestContext(ctx), lifecycle.Track(lifecycle.Upstream)
 }
 
 // billingDeps 扣费逻辑依赖的服务（由各 gateway service 提供）
@@ -695,7 +690,6 @@ func (s *GatewayService) RecordUsage(ctx context.Context, input *RecordUsageInpu
 		IPAddress:          input.IPAddress,
 		SessionID:          input.SessionID,
 		RequestPayloadHash: input.RequestPayloadHash,
-		ForceCacheBilling:  input.ForceCacheBilling,
 		APIKeyService:      input.APIKeyService,
 		QuotaPlatform:      input.QuotaPlatform,
 		ChannelUsageFields: input.ChannelUsageFields,
@@ -718,7 +712,7 @@ type RecordUsageLongContextInput struct {
 	RequestPayloadHash    string
 	LongContextThreshold  int
 	LongContextMultiplier float64
-	ForceCacheBilling     bool
+	ForceCacheBilling     bool // 已停用，仅兼容旧调用方。
 	APIKeyService         APIKeyQuotaUpdater
 	QuotaPlatform         string
 
@@ -740,7 +734,6 @@ func (s *GatewayService) RecordUsageWithLongContext(ctx context.Context, input *
 		IPAddress:          input.IPAddress,
 		SessionID:          input.SessionID,
 		RequestPayloadHash: input.RequestPayloadHash,
-		ForceCacheBilling:  input.ForceCacheBilling,
 		APIKeyService:      input.APIKeyService,
 		QuotaPlatform:      input.QuotaPlatform,
 		ChannelUsageFields: input.ChannelUsageFields,
@@ -764,7 +757,6 @@ type recordUsageCoreInput struct {
 	IPAddress          string
 	SessionID          string
 	RequestPayloadHash string
-	ForceCacheBilling  bool
 	APIKeyService      APIKeyQuotaUpdater
 	QuotaPlatform      string
 	ChannelUsageFields
@@ -781,15 +773,6 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	subscription := input.Subscription
 	ApplyForwardImageBillingResolution(result)
 	logServiceTierBillingDowngrade("service.gateway", account, result.RequestID, ApplyForwardServiceTierBillingResolution(result))
-
-	// 强制缓存计费：将 input_tokens 转为 cache_read_input_tokens
-	// 用于粘性会话切换时的特殊计费处理
-	if input.ForceCacheBilling && result.Usage.InputTokens > 0 {
-		logger.LegacyPrintf("service.gateway", "force_cache_billing: %d input_tokens → cache_read_input_tokens (account=%d)",
-			result.Usage.InputTokens, account.ID)
-		result.Usage.CacheReadInputTokens += result.Usage.InputTokens
-		result.Usage.InputTokens = 0
-	}
 
 	// Cache TTL Override: 确保计费时 token 分类与账号设置一致。
 	// 账号级设置优先；全局 1h 请求注入开启时，默认把 usage 计费归回 5m。

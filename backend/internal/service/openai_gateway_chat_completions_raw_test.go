@@ -1106,7 +1106,7 @@ func TestForwardAsRawChatCompletions_UpstreamRequestIgnoresClientCancel(t *testi
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(body)).WithContext(reqCtx)
 	c.Request.Header.Set("Content-Type", "application/json")
-	cancel()
+	defer cancel()
 
 	upstreamBody := strings.Join([]string{
 		`data: {"id":"chatcmpl_1","object":"chat.completion.chunk","model":"gpt-5.4","choices":[],"usage":{"prompt_tokens":5,"completion_tokens":2,"total_tokens":7}}`,
@@ -1126,9 +1126,11 @@ func TestForwardAsRawChatCompletions_UpstreamRequestIgnoresClientCancel(t *testi
 	}
 	account := rawChatCompletionsTestAccount()
 
+	svc.httpUpstream = &disconnectAfterDispatchUpstream{HTTPUpstream: upstream, disconnect: cancel}
 	result, err := svc.forwardAsRawChatCompletions(reqCtx, c, account, body, "")
 	require.NoError(t, err)
 	require.NotNil(t, result)
+	require.ErrorIs(t, reqCtx.Err(), context.Canceled)
 	require.NotNil(t, upstream.lastReq)
 	require.NoError(t, upstream.contextErrAtDo)
 }

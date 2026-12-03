@@ -198,12 +198,14 @@ func (s *GatewayService) executeBedrockUpstream(
 	retryStart := time.Now()
 	for attempt := 1; attempt <= maxRetryAttempts; attempt++ {
 		firstTokenAttempt = newFirstTokenAttempt(ctx, c, s.rateLimitService, account, modelID, stream)
+		upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
 		var upstreamReq *http.Request
 		if account.IsBedrockAPIKey() {
-			upstreamReq, err = s.buildUpstreamRequestBedrockAPIKey(firstTokenAttempt.upstreamContext(ctx), body, modelID, region, stream, apiKey)
+			upstreamReq, err = s.buildUpstreamRequestBedrockAPIKey(firstTokenAttempt.upstreamContext(upstreamCtx), body, modelID, region, stream, apiKey)
 		} else {
-			upstreamReq, err = s.buildUpstreamRequestBedrock(firstTokenAttempt.upstreamContext(ctx), body, modelID, region, stream, signer)
+			upstreamReq, err = s.buildUpstreamRequestBedrock(firstTokenAttempt.upstreamContext(upstreamCtx), body, modelID, region, stream, signer)
 		}
+		releaseUpstreamCtx()
 		if err != nil {
 			firstTokenAttempt.stopBeforeStreaming()
 			return nil, nil, err

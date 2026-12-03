@@ -36,7 +36,7 @@ type antigravityRetryLoopParams struct {
 	accountRepo      AccountRepository // 用于智能重试的模型级别限流
 	handleError      func(ctx context.Context, prefix string, account *Account, statusCode int, headers http.Header, body []byte, requestedModel string, groupID int64, sessionHash string, isStickySession bool) *handleModelRateLimitResult
 	requestedModel   string // 用于限流检查的原始请求模型
-	isStickySession  bool   // 是否为粘性会话（用于账号切换时的缓存计费判断）
+	isStickySession  bool   // 是否为粘性会话，不影响计费分类。
 	groupID          int64  // 用于模型级限流时清除粘性会话
 	sessionHash      string // 用于模型级限流时清除粘性会话
 	firstTokenStream bool   // 客户端为 HTTP SSE 文本流时启用首 Token 超时
@@ -250,7 +250,9 @@ func (s *AntigravityGatewayService) handleSmartRetry(p antigravityRetryLoopParam
 
 			// 智能重试：创建新请求
 			firstTokenAttempt := newFirstTokenAttempt(p.ctx, p.c, s.rateLimitService, p.account, p.requestedModel, p.firstTokenStream)
-			retryReq, err := antigravity.NewAPIRequestWithURL(firstTokenAttempt.upstreamContext(p.ctx), baseURL, p.action, p.accessToken, p.body)
+			upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(p.ctx)
+			retryReq, err := antigravity.NewAPIRequestWithURL(firstTokenAttempt.upstreamContext(upstreamCtx), baseURL, p.action, p.accessToken, p.body)
+			releaseUpstreamCtx()
 			if err != nil {
 				firstTokenAttempt.stopBeforeStreaming()
 				logger.LegacyPrintf("service.antigravity_gateway", "%s status=smart_retry_request_build_failed error=%v", p.prefix, err)
@@ -448,7 +450,9 @@ func (s *AntigravityGatewayService) handleSingleAccountRetryInPlace(
 
 		// 创建新请求
 		firstTokenAttempt := newFirstTokenAttempt(p.ctx, p.c, s.rateLimitService, p.account, p.requestedModel, p.firstTokenStream)
-		retryReq, err := antigravity.NewAPIRequestWithURL(firstTokenAttempt.upstreamContext(p.ctx), baseURL, p.action, p.accessToken, p.body)
+		upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(p.ctx)
+		retryReq, err := antigravity.NewAPIRequestWithURL(firstTokenAttempt.upstreamContext(upstreamCtx), baseURL, p.action, p.accessToken, p.body)
+		releaseUpstreamCtx()
 		if err != nil {
 			firstTokenAttempt.stopBeforeStreaming()
 			logger.LegacyPrintf("service.antigravity_gateway", "%s single_account_503_retry: request_build_failed error=%v", p.prefix, err)
@@ -600,7 +604,9 @@ urlFallbackLoop:
 			default:
 			}
 
-			upstreamReq, err := antigravity.NewAPIRequestWithURL(firstTokenAttempt.upstreamContext(p.ctx), baseURL, p.action, p.accessToken, p.body)
+			upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(p.ctx)
+			upstreamReq, err := antigravity.NewAPIRequestWithURL(firstTokenAttempt.upstreamContext(upstreamCtx), baseURL, p.action, p.accessToken, p.body)
+			releaseUpstreamCtx()
 			if err != nil {
 				firstTokenAttempt.stopBeforeStreaming()
 				return nil, err

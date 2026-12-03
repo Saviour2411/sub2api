@@ -73,7 +73,9 @@ func (s *OpenAIGatewayService) ForwardAlphaSearch(ctx context.Context, c *gin.Co
 		return s.forwardAlphaSearchViaResponsesWebSearch(ctx, c, account, body, token, proxyURL, requestedModel, upstreamModel)
 	}
 
-	req, err := s.buildOpenAIAlphaSearchRequest(ctx, c, account, body, token)
+	upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
+	defer releaseUpstreamCtx()
+	req, err := s.buildOpenAIAlphaSearchRequest(upstreamCtx, c, account, body, token)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +177,9 @@ func (s *OpenAIGatewayService) forwardAlphaSearchViaResponsesWebSearch(
 	if err != nil {
 		return nil, err
 	}
-	req, err := s.buildOpenAIAlphaSearchResponsesWebSearchRequest(ctx, c, account, alphaBody, responsesBody, token)
+	upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
+	defer releaseUpstreamCtx()
+	req, err := s.buildOpenAIAlphaSearchResponsesWebSearchRequest(upstreamCtx, c, account, alphaBody, responsesBody, token)
 	if err != nil {
 		return nil, err
 	}

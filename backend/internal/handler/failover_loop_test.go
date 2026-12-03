@@ -404,13 +404,14 @@ func TestHandleFailoverError_BasicSwitch(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestHandleFailoverError_CacheBilling(t *testing.T) {
-	t.Run("hasBoundSession为true且实际切换时设置ForceCacheBilling", func(t *testing.T) {
+	t.Run("粘性会话实际切换也不启用缓存价补偿", func(t *testing.T) {
 		mock := &mockTempUnscheduler{}
 		fs := NewFailoverState(3, true) // hasBoundSession=true
 		err := newTestFailoverErr(500, false, false)
 
 		fs.HandleFailoverError(context.Background(), mock, 100, "openai", err, maxSameAccountRetries)
-		require.True(t, fs.ForceCacheBilling)
+		require.False(t, fs.ForceCacheBilling)
+		require.Equal(t, 1, fs.SwitchCount)
 	})
 
 	t.Run("同账号重试时仅凭hasBoundSession不设置ForceCacheBilling", func(t *testing.T) {
@@ -440,7 +441,7 @@ func TestHandleFailoverError_CacheBilling(t *testing.T) {
 		require.Empty(t, mock.calls)
 	})
 
-	t.Run("同账号重试耗尽并实际切换时设置ForceCacheBilling", func(t *testing.T) {
+	t.Run("同账号重试耗尽后仍不启用缓存价补偿", func(t *testing.T) {
 		mock := &mockTempUnscheduler{}
 		fs := NewFailoverState(3, true)
 		err := newTestFailoverErr(400, true, false)
@@ -451,27 +452,27 @@ func TestHandleFailoverError_CacheBilling(t *testing.T) {
 		}
 		fs.HandleFailoverError(context.Background(), mock, 100, "openai", err, maxSameAccountRetries)
 
-		require.True(t, fs.ForceCacheBilling)
+		require.False(t, fs.ForceCacheBilling)
 		require.Equal(t, 1, fs.SwitchCount)
 	})
 
-	t.Run("failoverErr.ForceCacheBilling为true时设置", func(t *testing.T) {
+	t.Run("忽略错误中的旧缓存补偿标记", func(t *testing.T) {
 		mock := &mockTempUnscheduler{}
 		fs := NewFailoverState(3, false)
 		err := newTestFailoverErr(500, false, true) // ForceCacheBilling=true
 
 		fs.HandleFailoverError(context.Background(), mock, 100, "openai", err, maxSameAccountRetries)
-		require.True(t, fs.ForceCacheBilling)
+		require.False(t, fs.ForceCacheBilling)
 	})
 
-	t.Run("同账号重试保留显式ForceCacheBilling", func(t *testing.T) {
+	t.Run("同账号重试也忽略旧缓存补偿标记", func(t *testing.T) {
 		mock := &mockTempUnscheduler{}
 		fs := NewFailoverState(3, true)
 		err := newTestFailoverErr(400, true, true)
 
 		fs.HandleFailoverError(context.Background(), mock, 100, "openai", err, maxSameAccountRetries)
 
-		require.True(t, fs.ForceCacheBilling)
+		require.False(t, fs.ForceCacheBilling)
 		require.Zero(t, fs.SwitchCount)
 	})
 
@@ -484,19 +485,19 @@ func TestHandleFailoverError_CacheBilling(t *testing.T) {
 		require.False(t, fs.ForceCacheBilling)
 	})
 
-	t.Run("一旦设置不会被后续错误重置", func(t *testing.T) {
+	t.Run("连续切号不累积缓存补偿状态", func(t *testing.T) {
 		mock := &mockTempUnscheduler{}
 		fs := NewFailoverState(3, false)
 
-		// 第一次：ForceCacheBilling=true → 设置
+		// 第一次错误携带旧标记，也不能改变计费。
 		err1 := newTestFailoverErr(500, false, true)
 		fs.HandleFailoverError(context.Background(), mock, 100, "openai", err1, maxSameAccountRetries)
-		require.True(t, fs.ForceCacheBilling)
+		require.False(t, fs.ForceCacheBilling)
 
-		// 第二次：ForceCacheBilling=false → 仍然保持 true
+		// 下一次错误仍按真实用量结算。
 		err2 := newTestFailoverErr(502, false, false)
 		fs.HandleFailoverError(context.Background(), mock, 200, "openai", err2, maxSameAccountRetries)
-		require.True(t, fs.ForceCacheBilling, "ForceCacheBilling 一旦设置不应被重置")
+		require.False(t, fs.ForceCacheBilling, "多次故障切换不应启用缓存价补偿")
 	})
 }
 
@@ -978,7 +979,7 @@ func TestHandleFailoverError_IntegrationScenario(t *testing.T) {
 		action := fs.HandleFailoverError(context.Background(), mock, 100, "openai", retryErr, maxSameAccountRetries)
 		require.Equal(t, FailoverContinue, action)
 		require.Equal(t, 1, fs.SwitchCount)
-		require.True(t, fs.ForceCacheBilling, "实际切换账号时应设置 ForceCacheBilling")
+		require.False(t, fs.ForceCacheBilling, "实际切换账号也不得改变计费分类")
 		require.Len(t, mock.calls, 1)
 
 		// 3. 账号 200 遇到不可重试错误 → 直接切换
@@ -999,7 +1000,7 @@ func TestHandleFailoverError_IntegrationScenario(t *testing.T) {
 		// 最终状态验证
 		require.Equal(t, 3, fs.SwitchCount, "耗尽时不再递增")
 		require.Len(t, fs.FailedAccountIDs, 4, "4个不同账号都在失败列表中")
-		require.True(t, fs.ForceCacheBilling)
+		require.False(t, fs.ForceCacheBilling)
 		require.Len(t, mock.calls, 1, "只有账号 100 触发了 TempUnschedule")
 	})
 
@@ -1031,7 +1032,7 @@ func TestHandleFailoverError_IntegrationScenario(t *testing.T) {
 		require.Less(t, elapsed, 200*time.Millisecond, "耗尽时不应有延迟")
 	})
 
-	t.Run("ForceCacheBilling通过错误标志设置", func(t *testing.T) {
+	t.Run("完整换号流程始终忽略旧缓存计费标记", func(t *testing.T) {
 		mock := &mockTempUnscheduler{}
 		fs := NewFailoverState(3, false) // hasBoundSession=false
 
@@ -1043,12 +1044,12 @@ func TestHandleFailoverError_IntegrationScenario(t *testing.T) {
 		// 第二次：ForceCacheBilling=true（Antigravity 粘性会话切换）
 		err2 := newTestFailoverErr(500, false, true)
 		fs.HandleFailoverError(context.Background(), mock, 200, "openai", err2, maxSameAccountRetries)
-		require.True(t, fs.ForceCacheBilling, "错误标志应触发 ForceCacheBilling")
+		require.False(t, fs.ForceCacheBilling, "旧标记不能触发缓存价补偿")
 
-		// 第三次：ForceCacheBilling=false，但状态仍保持 true
+		// 第三次继续保持真实分类。
 		err3 := newTestFailoverErr(500, false, false)
 		fs.HandleFailoverError(context.Background(), mock, 300, "openai", err3, maxSameAccountRetries)
-		require.True(t, fs.ForceCacheBilling, "不应重置")
+		require.False(t, fs.ForceCacheBilling, "后续换号不应恢复废弃行为")
 	})
 }
 

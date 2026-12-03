@@ -188,7 +188,9 @@ func (s *AntigravityGatewayService) attemptCreditsOveragesRetry(
 		p.prefix, modelKey, p.account.ID)
 
 	firstTokenAttempt := newFirstTokenAttempt(p.ctx, p.c, s.rateLimitService, p.account, p.requestedModel, p.firstTokenStream)
-	creditsReq, err := antigravity.NewAPIRequestWithURL(firstTokenAttempt.upstreamContext(p.ctx), baseURL, p.action, p.accessToken, creditsBody)
+	upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(p.ctx)
+	creditsReq, err := antigravity.NewAPIRequestWithURL(firstTokenAttempt.upstreamContext(upstreamCtx), baseURL, p.action, p.accessToken, creditsBody)
+	releaseUpstreamCtx()
 	if err != nil {
 		firstTokenAttempt.stopBeforeStreaming()
 		logger.LegacyPrintf("service.antigravity_gateway", "%s credit_overages_failed model=%s account=%d build_request_err=%v",
