@@ -1303,3 +1303,10 @@ CUST-ACC-003的快照测试新增字段完成gofmt空白对齐；断言和运行
 - `CUST-PROD-007`、`CUST-OPS-004`：根据官方公告，将`react-router`及`react-router-dom`最低约束和锁定版本更新为7.18.5，包完整性摘要核对npm官方元数据。仅更新这两个路由包，其他直接、间接依赖及React 19.2.5保持不变，不引入React Router 8.x。
 - 保留全部72个二开编号、画布默认开关、路由、鉴权消息桥和数据格式；`.github/audit-exceptions.yml`和CI检查项不变，不新增或延长漏洞豁免。产品版本仍为0.1.273，上游同步范围不扩展。
 - 修复验证使用新的独立源码与`tmp/upstream-ci-20261203/security-fix/`证据目录，不覆盖上游同步验收快照或首轮失败证据；冻结安装、Canvas类型/测试/构建和审计结果以对应实际执行记录为准，远端CI与Security Scan全部成功前不合并。
+
+### PR #67 安全补丁本地验证
+
+- 固定补丁提交`8120a586bf2b898e56607bb457e596f01f41995d`：冻结安装、依赖结构及npm完整性摘要核对、Canvas类型检查、8文件34测试和生产构建全部退出0。没有改动路由业务源码或其他依赖，构建大chunk警告保留。
+- 新的生产依赖审计为high=0、critical=0、moderate=1、low=1；原始`pnpm audit`退出1如实保留，仓库既有high/critical审计门禁退出0，不将其描述为所有级别漏洞清零。剩余为PrismJS中危及KaTeX低危，未纳入本次高危修复。
+- Windows归档将未固定eol的package.json转换为CRLF，格式初检及诊断复现退出1；同一Git提交使用`core.autocrlf=false`生成的原始LF依赖文件检查退出0。源码Git blob本身已为LF，未为消除环境差异修改源码或放宽规则。
+- 对应完整命令、退出码和日志SHA-256见`docs/upstream-sync-history.md`及本次证据目录。后续记录提交只修改文档，Canvas tree仍为`52db7177691318b0f0efabaae142807c27231291`；远端仍须对新的完整PR HEAD重跑全部CI与Security Scan。

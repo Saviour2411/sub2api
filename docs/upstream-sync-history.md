@@ -14125,3 +14125,23 @@ Go命令工作目录为对应Linux独立源码的backend，静态脚本为源码
 - 锁文件生成在独立目录执行；生成器带出的CodeMirror、Lezer及set-cookie-parser无关刷新不纳入补丁，其他直接和间接依赖保持原锁定版本。根工作区依赖存储不匹配的首次生成失败及后续隔离生成日志均保留，不覆盖既有node_modules或旧验收快照。
 - 对应更新`CUST-PROD-007`、`CUST-OPS-004`清单及二开历史，保留72个稳定编号、业务源码、默认值、数据库结构、产品版本0.1.273和全部审计豁免边界。新的Canvas回归及完整CI/Security执行结果单独取证；首次失败不能通过仅重跑、忽略检查或加豁免消除。
 - 后续仅在修复HEAD的9项CI及2项安全检查全部成功、远端基线和PR身份未变化时采用merge提交合入，并快进核对本地main。没有tag、发布、部署或生产服务器操作。
+
+### PR #67 安全补丁本地验证结果
+
+北京时间2026-12-03，固定代码提交`8120a586bf2b898e56607bb457e596f01f41995d`，Canvas tree为`52db7177691318b0f0efabaae142807c27231291`。使用Node 24.15.0、pnpm 9.15.9、仓库冻结锁文件和新的独立源码。所有原始记录保存在`tmp/upstream-ci-20261203/security-fix/`，命令完整参数与源码身份位于同名JSON。
+
+| 证据编号 | 实际检查 | 退出码 | 原始日志SHA-256 |
+| --- | --- | --- | --- |
+| `fixed-canvas-lock-scope` | YAML结构比较，仅两个路由包变化，摘要匹配npm官方元数据 | 0 | `f0ccd1921e5e5272171e5dce0d7f1fdfe54bc4a01ec48af0c4a9f5dc32a5c11b` |
+| `fixed-canvas-install` | `pnpm install --prefer-offline --frozen-lockfile --ignore-scripts` | 0 | `a16197ca34ae080b0d3aebb2f22ab15bf97074b7702f333e33c7b4448828abd4` |
+| `fixed-canvas-typecheck` | `pnpm run typecheck` | 0 | `eaa5d9d3658d095716c5567bd991ae3ac3f8c06638136b4d3ab5864f69baaa14` |
+| `fixed-canvas-test` | `pnpm run test --maxWorkers=2 --minWorkers=1`，8文件34用例 | 0 | `e0bf507a019f362b52505f8927599dd015d56d79592e3e2875400919ed4824e6` |
+| `fixed-canvas-build` | `pnpm run build`，保留大chunk警告 | 0 | `ca86595e6c5828629298a4425ee27ce3ee3a4995e750ddd0ed84e375ab772b00` |
+| `fixed-canvas-audit` | `pnpm audit --prod --audit-level=high --json`，真实统计及退出码保留 | 1 | `37c6b770491c812c537d6c3aaeacfeb1e2633cfb0cb2fdc166ea8e15b105471e` |
+| `fixed-canvas-audit-check` | 既有`tools/check_pnpm_audit_exceptions.py`与未修改的豁免清单 | 0 | `7d43d25c670141189993add098345a068fbaa06f64316955a48f2e77643fde28` |
+| `fixed-canvas-format-windows-diagnostic` | Windows CRLF归档的格式失败诊断复现 | 1 | `4223326c038d439c50dd86af9817eaba0de997e85661955324d95a01cb344430` |
+| `fixed-canvas-format-lf` | 同一提交禁用自动换行转换，原始LF依赖文件Prettier检查 | 0 | `17aa973d3f004560237d9a95171210b0671deff23d61628eecf7322ff5938f20` |
+
+修复后Canvas审计为high=0、critical=0、moderate=1、low=1。剩余PrismJS的`GHSA-x7hr-w5r2-h6wg`中危及KaTeX的`GHSA-238p-pmpm-9mq7`低危未在本次高危补丁中处理；不把原始审计退出1计为通过，也不把既有门禁通过描述为所有级别漏洞清零。原始审计JSON的SHA-256为`cb3da12a63baa134254bf7d7a3af1e4e6c8dfaf320cf03282dac86cd7efb2a18`。
+
+Windows格式失败来自`git archive`继承`core.autocrlf`：同一Git blob为LF，归档和解包文件为CRLF；原始LF归档检查通过，无需变更已提交源码或断言。首次根工作区store不匹配、隔离生成、格式诊断及安全首轮失败均保留。文档补充提交不改变Canvas或其他构建输入，修复后PR HEAD仍须重新通过全部9项CI和2项安全检查才允许合并；此前首轮CI虽全部通过，不能替代新HEAD的门禁。
