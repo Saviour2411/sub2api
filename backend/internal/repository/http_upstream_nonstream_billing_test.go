@@ -138,7 +138,8 @@ func TestHTTPUpstreamNonstreamDisconnectBilling(t *testing.T) {
 				wantCalls = 0
 			}
 			require.Equal(t, wantCalls, requests.Load(), "断连后不得新建或重试收费请求")
-			impl := upstream.(*httpUpstreamService)
+			impl, ok := upstream.(*httpUpstreamService)
+			require.True(t, ok, "本地上游必须使用可检查在途连接的实现")
 			requireNoUpstreamInFlight(t, impl)
 			for _, entry := range impl.clients {
 				entry.client.CloseIdleConnections()
