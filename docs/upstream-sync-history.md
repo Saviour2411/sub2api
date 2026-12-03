@@ -14116,3 +14116,12 @@ Go命令工作目录为对应Linux独立源码的backend，静态脚本为源码
 | `diagnostic/ui-clock-baseline-6` | `'C:/Program Files/nodejs/node.exe' D:/project/sub2api/tmp/upstream-sync-20261007/tools/pnpm/package/bin/pnpm.cjs --dir frontend run test:run src/views/admin/__tests__/UsageView.spec.ts -t 'keeps model and group metric toggles independent without refetching chart data' --maxWorkers=2 --minWorkers=1` |
 | `diagnostic/ui-clock-baseline-7` | `'C:/Program Files/nodejs/node.exe' D:/project/sub2api/tmp/upstream-sync-20261007/tools/pnpm/package/bin/pnpm.cjs --dir frontend run test:run src/views/admin/__tests__/UsageView.spec.ts -t 'keeps model and group metric toggles independent without refetching chart data' --maxWorkers=2 --minWorkers=1` |
 | `diagnostic/ui-clock-baseline-8` | `'C:/Program Files/nodejs/node.exe' D:/project/sub2api/tmp/upstream-sync-20261007/tools/pnpm/package/bin/pnpm.cjs --dir frontend run test:run src/views/admin/__tests__/UsageView.spec.ts -t 'keeps model and group metric toggles independent without refetching chart data' --maxWorkers=2 --minWorkers=1` |
+
+## 2026-12-03 PR #67 CI安全修复
+
+- 本地同步完成后，用户授权提交、通过CI后合入GitHub主线。PR #67的首次HEAD为`dad4401e16d9da5d215eea8b172395e86b85cac1`，基线为`d84f3f4125b14f6029c61d59329cd02c401dfbfc`；固定上游仍为`667902572f6d8a064dd29cbdd05609acc549f7d6`，不重新扩大同步范围。
+- 首轮Security Scan `47088013841`的`frontend-security`作业`144189178836`失败：Canvas锁定的React Router 7.18.2命中`GHSA-2rq8-3rm6-2w8f`、`GHSA-qhgm-jj2j-75wj`、`GHSA-x8j4-g9rr-8j87`三个high公告。原始失败日志SHA-256为`61c3e3ff7e3e091356c0144cdab262c8368ffd64749cc0bd08e2f98d8250ab59`，保留在`tmp/upstream-ci-20261203/`。
+- 认证读取GitHub官方公告并核对npm官方包元数据后，将`canvas/package.json`中的两个路由包最低约束提升至7.18.5，锁文件固定到7.18.5及对应完整性摘要。7.18.5同时满足三个公告的修复下限，保留7.x、React 19.2.5、原有Node及peer约束，不进行主版本升级。
+- 锁文件生成在独立目录执行；生成器带出的CodeMirror、Lezer及set-cookie-parser无关刷新不纳入补丁，其他直接和间接依赖保持原锁定版本。根工作区依赖存储不匹配的首次生成失败及后续隔离生成日志均保留，不覆盖既有node_modules或旧验收快照。
+- 对应更新`CUST-PROD-007`、`CUST-OPS-004`清单及二开历史，保留72个稳定编号、业务源码、默认值、数据库结构、产品版本0.1.273和全部审计豁免边界。新的Canvas回归及完整CI/Security执行结果单独取证；首次失败不能通过仅重跑、忽略检查或加豁免消除。
+- 后续仅在修复HEAD的9项CI及2项安全检查全部成功、远端基线和PR身份未变化时采用merge提交合入，并快进核对本地main。没有tag、发布、部署或生产服务器操作。
