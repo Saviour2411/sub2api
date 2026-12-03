@@ -852,8 +852,6 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 				RawResponse:     auditCapture.Bytes(),
 			})
 		}
-		// ForceCacheBilling 提前拍成标量，避免 worker 闭包保活 failover 状态里的响应体。
-		forceCacheBilling := fs.ForceCacheBilling
 		quotaPlatform := service.QuotaPlatform(c.Request.Context(), apiKey)
 		sessionID := service.ExtractClientSessionID(c)
 		// Gemini /v1beta 保留 200K 边际计费；该显式规则在计费核心中优先于
@@ -881,7 +879,6 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 				RequestPayloadHash:    requestPayloadHash,
 				LongContextThreshold:  longContextThreshold,
 				LongContextMultiplier: longContextMultiplier,
-				ForceCacheBilling:     forceCacheBilling,
 				APIKeyService:         h.apiKeyService,
 				SessionID:             sessionID,
 				ChannelUsageFields:    channelUsageFields,

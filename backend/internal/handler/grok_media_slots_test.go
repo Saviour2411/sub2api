@@ -125,16 +125,23 @@ type grokMediaSlotBindings struct {
 	key     string
 	billed  map[string]bool
 	pending map[string][]byte
+	usage   *safeHandlerUsageRepo
 }
 
-func (s *grokMediaSlotBindings) SetGrokVideoPendingBilling(_ context.Context, key string, body []byte, _ time.Duration) error {
+func (s *grokMediaSlotBindings) SetGrokVideoPendingBilling(ctx context.Context, key string, body []byte, _ time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if s.pending == nil {
 		s.pending = make(map[string][]byte)
 	}
 	s.pending[key] = append([]byte(nil), body...)
 	return nil
 }
-func (s *grokMediaSlotBindings) GetGrokVideoPendingBilling(_ context.Context, key string) ([]byte, error) {
+func (s *grokMediaSlotBindings) GetGrokVideoPendingBilling(ctx context.Context, key string) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return s.pending[key], nil
 }
 
@@ -144,7 +151,10 @@ func (s *grokMediaSlotBindings) GetSessionAccountID(_ context.Context, groupID i
 	}
 	return s.owner, nil
 }
-func (s *grokMediaSlotBindings) SetSessionAccountID(_ context.Context, _ int64, key string, owner int64, _ time.Duration) error {
+func (s *grokMediaSlotBindings) SetSessionAccountID(ctx context.Context, _ int64, key string, owner int64, _ time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	s.key, s.owner = key, owner
 	s.writes++
 	return nil
@@ -158,7 +168,10 @@ func (s *grokMediaSlotBindings) DeleteSessionAccountID(context.Context, int64, s
 	return nil
 }
 
-func (s *grokMediaSlotBindings) ClaimGrokVideoBilled(_ context.Context, key string, _ time.Duration) (bool, error) {
+func (s *grokMediaSlotBindings) ClaimGrokVideoBilled(ctx context.Context, key string, _ time.Duration) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	if s.billed == nil {
 		s.billed = make(map[string]bool)
 	}
@@ -167,6 +180,14 @@ func (s *grokMediaSlotBindings) ClaimGrokVideoBilled(_ context.Context, key stri
 	}
 	s.billed[key] = true
 	return true, nil
+}
+
+func (s *grokMediaSlotBindings) ReleaseGrokVideoBilled(ctx context.Context, key string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	delete(s.billed, key)
+	return nil
 }
 
 type grokMediaSlotRepo struct {
@@ -219,7 +240,7 @@ func newGrokMediaSlotHandler(t *testing.T, oauth, mismatch bool, platforms ...st
 	}
 	slots := &grokMediaSlotsCache{accounts: map[string]int64{}, users: map[string]int64{}}
 	concurrency := service.NewConcurrencyService(slots)
-	bindings := &grokMediaSlotBindings{owner: 1}
+	bindings := &grokMediaSlotBindings{owner: 1, usage: &safeHandlerUsageRepo{}}
 	upstream := &grokMediaSlotUpstream{call: func(*http.Request, int64) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}},
 			Body: io.NopCloser(strings.NewReader(`{"request_id":"task","status":"pending"}`))}, nil
@@ -234,7 +255,7 @@ func newGrokMediaSlotHandler(t *testing.T, oauth, mismatch bool, platforms ...st
 		_, err := provider.GetAccessToken(context.Background(), &accounts[1])
 		require.NoError(t, err)
 	}
-	gateway := service.NewOpenAIGatewayService(repo, nil, nil, nil, nil, nil, bindings, cfg, nil, concurrency, nil, nil, nil, upstream, nil, nil, provider, nil, nil, nil, nil, nil)
+	gateway := service.NewOpenAIGatewayService(repo, bindings.usage, nil, nil, nil, nil, bindings, cfg, nil, concurrency, service.NewBillingService(cfg, nil), nil, nil, upstream, &service.DeferredService{}, nil, provider, nil, nil, nil, nil, nil)
 	groupID := int64(24)
 	require.NoError(t, gateway.BindGrokMediaVideoRequestAccount(context.Background(), &groupID, "task", 10, 20, 1))
 	bindings.writes = 0

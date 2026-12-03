@@ -181,10 +181,9 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 			return nil, err
 		}
 		// 检查是否是账号切换信号，转换为 UpstreamFailoverError 让 Handler 切换账号
-		if switchErr, ok := IsAntigravityAccountSwitchError(err); ok {
+		if _, ok := IsAntigravityAccountSwitchError(err); ok {
 			return nil, &UpstreamFailoverError{
-				StatusCode:        http.StatusServiceUnavailable,
-				ForceCacheBilling: switchErr.IsStickySession,
+				StatusCode: http.StatusServiceUnavailable,
 			}
 		}
 		// 区分客户端取消和真正的上游失败，返回更准确的错误消息
@@ -216,7 +215,9 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 
 				fallbackWrapped, err := s.wrapV1InternalRequest(projectID, fallbackModel, injectedBody)
 				if err == nil {
-					fallbackReq, err := antigravity.NewAPIRequest(ctx, upstreamAction, accessToken, fallbackWrapped)
+					upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
+					fallbackReq, err := antigravity.NewAPIRequest(upstreamCtx, upstreamAction, accessToken, fallbackWrapped)
+					releaseUpstreamCtx()
 					if err == nil {
 						fallbackResp, err := s.httpUpstream.Do(fallbackReq, proxyURL, account.ID, account.Concurrency)
 						if err == nil && fallbackResp.StatusCode < 400 {
@@ -311,7 +312,7 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 						}
 					}
 				} else {
-					if switchErr, ok := IsAntigravityAccountSwitchError(retryErr); ok {
+					if _, ok := IsAntigravityAccountSwitchError(retryErr); ok {
 						appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
 							ProxyID:            opsUpstreamProxyID(account),
 							ProxyName:          opsUpstreamProxyName(account),
@@ -323,8 +324,7 @@ func (s *AntigravityGatewayService) ForwardGemini(ctx context.Context, c *gin.Co
 							Message:            sanitizeUpstreamErrorMessage(retryErr.Error()),
 						})
 						return nil, &UpstreamFailoverError{
-							StatusCode:        http.StatusServiceUnavailable,
-							ForceCacheBilling: switchErr.IsStickySession,
+							StatusCode: http.StatusServiceUnavailable,
 						}
 					}
 					appendOpsUpstreamError(c, OpsUpstreamErrorEvent{

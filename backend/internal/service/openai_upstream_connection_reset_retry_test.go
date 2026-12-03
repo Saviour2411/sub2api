@@ -214,13 +214,16 @@ func TestOpenAIForwardDoesNotRetryConnectionResetOnTimeoutOrCancel(t *testing.T)
 		Op: "read", Net: "tcp", Err: openAIResetRetryTimeoutError{},
 	}}
 	for _, tc := range []struct {
-		name string
-		err  error
-		ctx  context.Context
+		name             string
+		err              error
+		ctx              context.Context
+		cancelOnDispatch bool
+		wantCalls        int
 	}{
-		{name: "deadline_exceeded", err: &url.Error{Op: "Post", URL: "https://upstream.example/v1/responses", Err: context.DeadlineExceeded}},
-		{name: "network_timeout", err: timeoutErr},
-		{name: "client_canceled", err: &url.Error{Op: "Post", URL: "https://upstream.example/v1/responses", Err: syscall.ECONNRESET}, ctx: canceledOpenAIResetRetryContext()},
+		{name: "deadline_exceeded", err: &url.Error{Op: "Post", URL: "https://upstream.example/v1/responses", Err: context.DeadlineExceeded}, wantCalls: 1},
+		{name: "network_timeout", err: timeoutErr, wantCalls: 1},
+		{name: "client_canceled_before_dispatch", err: syscall.ECONNRESET, ctx: canceledOpenAIResetRetryContext(), wantCalls: 0},
+		{name: "client_canceled_inflight", err: &url.Error{Op: "Post", URL: "https://upstream.example/v1/responses", Err: syscall.ECONNRESET}, cancelOnDispatch: true, wantCalls: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			upstream := &openAIResetRetryUpstream{
@@ -230,11 +233,17 @@ func TestOpenAIForwardDoesNotRetryConnectionResetOnTimeoutOrCancel(t *testing.T)
 				},
 			}
 			c, _, body, svc := newOpenAIResetRetryForward(t, upstream, tc.ctx)
+			if tc.cancelOnDispatch {
+				ctx, cancel := context.WithCancel(c.Request.Context())
+				defer cancel()
+				c.Request = c.Request.WithContext(ctx)
+				svc.httpUpstream = &disconnectAfterDispatchUpstream{HTTPUpstream: upstream, disconnect: cancel}
+			}
 
 			_, err := svc.Forward(c.Request.Context(), c, newOpenAIResetRetryAccount(), body)
 
 			require.Error(t, err)
-			require.Len(t, upstream.requests, 1, "timeout/cancel must not be replayed")
+			require.Len(t, upstream.requests, tc.wantCalls, "发送前取消不产生请求，发送后取消和超时均不重放")
 		})
 	}
 }

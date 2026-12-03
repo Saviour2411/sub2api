@@ -590,6 +590,9 @@ func (s *OpenAIGatewayService) ReleaseGrokVideoBilling(
 	if key == "" {
 		return fmt.Errorf("grok video billing claim key is invalid")
 	}
+	// 扣费任务可能已经超时，释放占位必须有独立预算，才能允许后续查询重试扣费。
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
 	return s.cache.ReleaseGrokVideoBilled(ctx, key)
 }
 
@@ -911,30 +914,52 @@ func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
 		SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
 		return nil, err
 	}
+	// 完成状态已经证明上游产生费用；后续下载或客户端回写失败不能丢弃该事实。
+	result := &OpenAIForwardResult{
+		RequestID:       statusRequestID,
+		UpstreamHeaders: statusResp.Header,
+		ResponseHeaders: statusResp.Header.Clone(),
+	}
+	if billed := ExtractGrokVideoBillingFromStatusBody(statusBody, nil, requestID); billed != nil {
+		result.ResponseID = firstNonEmpty(billed.ResponseID, strings.TrimSpace(requestID))
+		result.Model = billed.Model
+		result.BillingModel = billed.BillingModel
+		result.UpstreamModel = billed.UpstreamModel
+		result.VideoCount = billed.VideoCount
+		result.VideoResolution = billed.VideoResolution
+		result.VideoDurationSeconds = billed.VideoDurationSeconds
+	}
+	defer func() {
+		result.Duration = time.Since(startTime)
+		result.ClientDisconnect = ctx.Err() != nil
+	}()
+	if ctx.Err() != nil {
+		return result, nil
+	}
 
 	contentURL, err := grokMediaSignedVideoContentURL(statusBody, requestID)
 	if err != nil {
 		SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
-		return nil, err
+		return result, err
 	}
 	signedContent := contentURL != ""
 	if !signedContent {
 		contentURL, err = buildGrokMediaURL(account, s.cfg, GrokMediaEndpointVideoContent, requestID)
 		if err != nil {
 			SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
-			return nil, err
+			return result, err
 		}
 	}
 
 	contentReq, err := http.NewRequestWithContext(
-		WithHTTPUpstreamRedirectsDisabled(upstreamCtx),
+		WithHTTPUpstreamRedirectsDisabled(upstreamReadbackContext(upstreamCtx)),
 		http.MethodGet,
 		contentURL,
 		nil,
 	)
 	if err != nil {
 		SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
-		return nil, err
+		return result, err
 	}
 	contentReq.Header.Set("Accept", "*/*")
 	if c != nil {
@@ -953,40 +978,23 @@ func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
 	contentResp, err := s.httpUpstream.Do(contentReq, proxyURL, account.ID, account.Concurrency)
 	SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
 	if err != nil {
-		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
+		return result, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
 	}
 	defer func() { _ = contentResp.Body.Close() }()
 	contentRequestID := firstNonEmpty(contentResp.Header.Get("x-request-id"), contentResp.Header.Get("xai-request-id"), statusRequestID)
+	result.RequestID = contentRequestID
+	result.UpstreamHeaders = contentResp.Header
+	result.ResponseHeaders = contentResp.Header.Clone()
 	if contentResp.StatusCode >= 300 && contentResp.StatusCode < 400 {
-		return nil, fmt.Errorf("grok media signed content redirect is not allowed")
+		return result, fmt.Errorf("grok media signed content redirect is not allowed")
 	}
 	if contentResp.StatusCode >= 400 && contentResp.StatusCode != http.StatusRequestedRangeNotSatisfiable {
-		return s.handleGrokMediaErrorResponse(ctx, contentResp, c, account, contentRequestID, "")
+		_, err := s.handleGrokMediaErrorResponse(ctx, contentResp, c, account, contentRequestID, "")
+		return result, err
 	}
 
 	s.updateGrokUsageFromResponse(withGrokTeamRateLimitModel(ctx, ""), account, contentResp.Header, contentResp.StatusCode)
-	if err := writeGrokMediaContentResponse(c, contentResp); err != nil {
-		return nil, err
-	}
-	// Content download is an alternate completion observation: when status body is
-	// official done+video.url, attach billable units so the handler can claim once
-	// (same path as status polling). Pending snapshot is merged in the handler.
-	result := &OpenAIForwardResult{
-		RequestID:       contentRequestID,
-		UpstreamHeaders: contentResp.Header,
-		ResponseHeaders: contentResp.Header.Clone(),
-		Duration:        time.Since(startTime),
-	}
-	if billed := ExtractGrokVideoBillingFromStatusBody(statusBody, nil, requestID); billed != nil {
-		result.ResponseID = firstNonEmpty(billed.ResponseID, strings.TrimSpace(requestID))
-		result.Model = billed.Model
-		result.BillingModel = billed.BillingModel
-		result.UpstreamModel = billed.UpstreamModel
-		result.VideoCount = billed.VideoCount
-		result.VideoResolution = billed.VideoResolution
-		result.VideoDurationSeconds = billed.VideoDurationSeconds
-	}
-	return result, nil
+	return result, writeGrokMediaContentResponse(c, contentResp)
 }
 
 func grokMediaSignedVideoContentURL(body []byte, requestID string) (string, error) {

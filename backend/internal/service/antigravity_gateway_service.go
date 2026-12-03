@@ -93,7 +93,7 @@ var errAntigravityProjectIDRequired = errors.New("该 standard-tier Antigravity 
 type AntigravityAccountSwitchError struct {
 	OriginalAccountID int64
 	RateLimitedModel  string
-	IsStickySession   bool // 是否为粘性会话切换（决定是否缓存计费）
+	IsStickySession   bool // 是否为粘性会话切换，不影响计费分类。
 }
 
 func (e *AntigravityAccountSwitchError) Error() string {
@@ -114,7 +114,7 @@ func IsAntigravityAccountSwitchError(err error) (*AntigravityAccountSwitchError,
 // 转为 UpstreamFailoverError，让 Handler 切换账号；不是切换信号时返回 nil。
 // 与 Gemini 路径对二次重试切换信号的处理一致。
 func antigravityRetrySwitchToFailover(c *gin.Context, account *Account, retryErr error) *UpstreamFailoverError {
-	switchErr, ok := IsAntigravityAccountSwitchError(retryErr)
+	_, ok := IsAntigravityAccountSwitchError(retryErr)
 	if !ok {
 		return nil
 	}
@@ -129,8 +129,7 @@ func antigravityRetrySwitchToFailover(c *gin.Context, account *Account, retryErr
 		Message:            sanitizeUpstreamErrorMessage(retryErr.Error()),
 	})
 	return &UpstreamFailoverError{
-		StatusCode:        http.StatusServiceUnavailable,
-		ForceCacheBilling: switchErr.IsStickySession,
+		StatusCode: http.StatusServiceUnavailable,
 	}
 }
 

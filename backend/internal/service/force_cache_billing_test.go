@@ -4,7 +4,11 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestIsForceCacheBilling(t *testing.T) {
@@ -65,69 +69,44 @@ func TestWithForceCacheBilling(t *testing.T) {
 	}
 }
 
-func TestForceCacheBilling_TokenConversion(t *testing.T) {
-	tests := []struct {
-		name                    string
-		forceCacheBilling       bool
-		inputTokens             int
-		cacheReadInputTokens    int
-		expectedInputTokens     int
-		expectedCacheReadTokens int
-	}{
-		{
-			name:                    "force cache billing converts input to cache_read",
-			forceCacheBilling:       true,
-			inputTokens:             1000,
-			cacheReadInputTokens:    500,
-			expectedInputTokens:     0,
-			expectedCacheReadTokens: 1500, // 500 + 1000
-		},
-		{
-			name:                    "no force cache billing keeps tokens unchanged",
-			forceCacheBilling:       false,
-			inputTokens:             1000,
-			cacheReadInputTokens:    500,
-			expectedInputTokens:     1000,
-			expectedCacheReadTokens: 500,
-		},
-		{
-			name:                    "force cache billing with zero input tokens does nothing",
-			forceCacheBilling:       true,
-			inputTokens:             0,
-			cacheReadInputTokens:    500,
-			expectedInputTokens:     0,
-			expectedCacheReadTokens: 500,
-		},
-		{
-			name:                    "force cache billing with zero cache_read tokens",
-			forceCacheBilling:       true,
-			inputTokens:             1000,
-			cacheReadInputTokens:    0,
-			expectedInputTokens:     0,
-			expectedCacheReadTokens: 1000,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// 模拟 RecordUsage 中的 ForceCacheBilling 逻辑
-			usage := ClaudeUsage{
-				InputTokens:          tt.inputTokens,
-				CacheReadInputTokens: tt.cacheReadInputTokens,
+func TestForceCacheBillingRetiredPreservesActualUsageAndPrice(t *testing.T) {
+	for _, legacyFlag := range []bool{false, true} {
+		for _, longContext := range []bool{false, true} {
+			for _, cached := range []int{0, 500} {
+				t.Run(fmt.Sprintf("legacy=%v/long=%v/cache=%d", legacyFlag, longContext, cached), func(t *testing.T) {
+					logs := &openAIRecordUsageLogRepoStub{}
+					billing := &openAIRecordUsageBillingRepoStub{}
+					svc := newGatewayRecordUsageServiceWithBillingRepoForTest(logs, billing, nil, nil)
+					usage := ClaudeUsage{InputTokens: 1000, OutputTokens: 100, CacheReadInputTokens: cached, CacheCreationInputTokens: 200}
+					if longContext {
+						usage.InputTokens = 250000
+					}
+					result := &ForwardResult{RequestID: "real-usage", Model: "claude-sonnet-4", Usage: usage, Duration: time.Second}
+					key, user, account := &APIKey{ID: 1}, &User{ID: 2}, &Account{ID: 3}
+					expected, err := svc.billingService.CalculateCost(result.Model, usage.billingUsageTokens(), 1.1)
+					require.NoError(t, err)
+					if longContext {
+						expected, err = svc.billingService.CalculateCostWithLongContext(result.Model, usage.billingUsageTokens(), 1.1, 200000, 2)
+						require.NoError(t, err)
+						err = svc.RecordUsageWithLongContext(context.Background(), &RecordUsageLongContextInput{
+							Result: result, APIKey: key, User: user, Account: account, ForceCacheBilling: legacyFlag,
+							LongContextThreshold: 200000, LongContextMultiplier: 2,
+						})
+					} else {
+						err = svc.RecordUsage(context.Background(), &RecordUsageInput{Result: result, APIKey: key, User: user, Account: account, ForceCacheBilling: legacyFlag})
+					}
+					require.NoError(t, err)
+					require.Equal(t, usage, result.Usage, "废弃标记不能修改真实用量")
+					require.Equal(t, 1, billing.calls)
+					require.Equal(t, usage.InputTokens, billing.lastCmd.InputTokens)
+					require.Equal(t, cached, billing.lastCmd.CacheReadTokens)
+					require.Equal(t, 200, billing.lastCmd.CacheCreationTokens)
+					require.InDelta(t, expected.ActualCost, billing.lastCmd.BalanceCost, 1e-8)
+					require.InDelta(t, expected.TotalCost, logs.lastLog.TotalCost, 1e-12)
+					require.Equal(t, usage.InputTokens, logs.lastLog.InputTokens)
+					require.Equal(t, cached, logs.lastLog.CacheReadTokens)
+				})
 			}
-
-			// 这是 RecordUsage 中的实际逻辑
-			if tt.forceCacheBilling && usage.InputTokens > 0 {
-				usage.CacheReadInputTokens += usage.InputTokens
-				usage.InputTokens = 0
-			}
-
-			if usage.InputTokens != tt.expectedInputTokens {
-				t.Errorf("InputTokens = %d, want %d", usage.InputTokens, tt.expectedInputTokens)
-			}
-			if usage.CacheReadInputTokens != tt.expectedCacheReadTokens {
-				t.Errorf("CacheReadInputTokens = %d, want %d", usage.CacheReadInputTokens, tt.expectedCacheReadTokens)
-			}
-		})
+		}
 	}
 }

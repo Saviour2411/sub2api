@@ -173,7 +173,7 @@ func newFirstTokenAttemptWithTimeout(
 	// 账号尝试开始后由本守卫负责等待首 Token，暂停 handler 层预响应心跳，
 	// 避免心跳先提交 200 导致后续无法切换账号。
 	StopPreResponseKeepaliveBeforeResponseFromContext(requestCtx)
-	upstreamCtx, cancel := context.WithCancel(context.WithoutCancel(requestCtx))
+	upstreamCtx, cancel := context.WithCancel(upstreamRequestContext(requestCtx))
 	attempt := &firstTokenAttempt{
 		timeout:        timeout,
 		timeoutSeconds: int((timeout + time.Second - 1) / time.Second),
