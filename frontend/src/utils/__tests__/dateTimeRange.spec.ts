@@ -1,7 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { formatLocalDateTime, getLast24HoursRange, parseRangeBoundary, toDateTimeInput, toRangeISO } from '../dateTimeRange'
+import { formatLocalDateTime, getLast24HoursRange, getTodayRange, parseRangeBoundary, toDateTimeInput, toRangeISO } from '../dateTimeRange'
 
 describe('秒级时间范围', () => {
+  it.each([
+    ['2026-12-03T12:34:56.789', '2026-12-03T00:00:00', '2026-12-04T00:00:00'],
+    ['2026-12-31T23:59:59.999', '2026-12-31T00:00:00', '2027-01-01T00:00:00'],
+    ['2028-02-29T00:00:00', '2028-02-29T00:00:00', '2028-03-01T00:00:00'],
+    ['2026-03-08T12:34:56', '2026-03-08T00:00:00', '2026-03-09T00:00:00'],
+    ['2026-11-01T12:34:56', '2026-11-01T00:00:00', '2026-11-02T00:00:00'],
+  ])('今天按本地日历返回零点边界且不修改传入时间：%s', (value, start, end) => {
+    const now = new Date(value)
+    const timestamp = now.getTime()
+    expect(getTodayRange(now)).toEqual({ start, end })
+    expect(now.getTime()).toBe(timestamp)
+  })
+
   it('近24小时冻结到秒且始终相差24小时', () => {
     const now = new Date(2026, 10, 28, 10, 15, 20, 987)
     const range = getLast24HoursRange(now)

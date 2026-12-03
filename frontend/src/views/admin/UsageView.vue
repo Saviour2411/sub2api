@@ -208,7 +208,7 @@ import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { formatReasoningEffort } from '@/utils/format'
 import { exportUsagePages, isExportCanceled, USAGE_EXPORT_PAGE_SIZE } from '@/utils/usageExport'
 import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usageRequestType'
-import { getLast24HoursRange, parseRangeBoundary, toRangeISO } from '@/utils/dateTimeRange'
+import { getTodayRange, parseRangeBoundary, toRangeISO } from '@/utils/dateTimeRange'
 import AppLayout from '@/components/layout/AppLayout.vue'; import Pagination from '@/components/common/Pagination.vue'; import Select from '@/components/common/Select.vue'; import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import UsageStatsCards from '@/components/admin/usage/UsageStatsCards.vue'; import UsageFilters from '@/components/admin/usage/UsageFilters.vue'
 import UsageTable from '@/components/admin/usage/UsageTable.vue'; import UsageExportProgress from '@/components/admin/usage/UsageExportProgress.vue'
@@ -300,7 +300,7 @@ const getGranularityForRange = (start: string, end: string): 'day' | 'hour' => {
   const endTime = parseRangeBoundary(end, true)?.getTime() ?? 0
   return endTime - startTime <= 86400000 ? 'hour' : 'day'
 }
-const defaultRange = getLast24HoursRange()
+const defaultRange = getTodayRange()
 const startDate = ref(defaultRange.start); const endDate = ref(defaultRange.end)
 const filters = ref<AdminUsageQueryParams>({ user_id: undefined, model: undefined, group_id: undefined, request_type: undefined, native_compaction_v2: null, billing_type: null, start_date: startDate.value, end_date: endDate.value })
 const pagination = reactive({ page: 1, page_size: getPersistedPageSize(), total: 0, totalKnown: false, hasMore: false })
@@ -606,7 +606,7 @@ const refreshData = () => {
   if (rankingMounted.value) rankingRef.value?.reload()
 }
 const resetFilters = () => {
-  const range = getLast24HoursRange()
+  const range = getTodayRange()
   startDate.value = range.start
   endDate.value = range.end
   filters.value = { start_date: startDate.value, end_date: endDate.value, request_type: undefined, native_compaction_v2: null, billing_type: null, billing_mode: undefined }
