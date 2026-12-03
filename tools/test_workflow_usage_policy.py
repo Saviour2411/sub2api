@@ -69,6 +69,28 @@ class WorkflowUsagePolicyTests(unittest.TestCase):
         self.assertEqual(integration["run"], "make test-integration")
         self.assertIn("127.0.0.1:15467/modelquality", integration["env"]["MODEL_QUALITY_TEST_DSN"])
 
+    def test_release_version_exception_is_limited_to_our_tag_push_or_explicit_manual_input(self):
+        workflow = load_workflow("release.yml")
+        step = next(step for step in workflow["jobs"]["prepare"]["steps"] if step.get("id") == "plan")
+        self.assertEqual(step["env"]["ALLOW_VERSION_MISMATCH"],
+                         "${{ (github.repository == 'Saviour2411/sub2api' && github.event_name == 'push' && "
+                         "startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && "
+                         "inputs.allow_version_mismatch == true) }}")
+        self.assertEqual(workflow["on"]["workflow_dispatch"]["inputs"]["allow_version_mismatch"]["default"], "false")
+        self.assertIn('if [[ "$ALLOW_VERSION_MISMATCH" == true ]]; then args+=(--allow-version-mismatch); fi', step["run"])
+
+    def test_release_keeps_version_archive_and_production_gates(self):
+        jobs = load_workflow("release.yml")["jobs"]
+        self.assertEqual(jobs["sync-version-file"]["needs"], ["prepare", "release"])
+        self.assertIn("needs.prepare.outputs.dry_run != 'true'", jobs["sync-version-file"]["if"])
+        deploy = jobs["deploy-production"]
+        self.assertEqual(deploy["needs"], ["prepare", "release"])
+        self.assertEqual(deploy["environment"], "production")
+        self.assertEqual(deploy["concurrency"]["cancel-in-progress"], "false")
+        self.assertIn("needs.prepare.outputs.dry_run != 'true'", deploy["if"])
+        self.assertIn("needs.prepare.outputs.simple != 'true'", deploy["if"])
+        self.assertIn("github.event.inputs.deploy_production == 'true'", deploy["if"])
+
 
 if __name__ == "__main__":
     unittest.main()
