@@ -37,6 +37,14 @@ export function toRangeISO(value: string | undefined, end = false): string | und
   return value ? parseRangeBoundary(value, end)?.toISOString() : undefined
 }
 
+export function getTodayRange(now = new Date()): { start: string; end: string } {
+  const start = new Date(now.getTime())
+  start.setHours(0, 0, 0, 0)
+  const end = new Date(start.getTime())
+  end.setDate(end.getDate() + 1)
+  return { start: formatLocalDateTime(start), end: formatLocalDateTime(end) }
+}
+
 export function getLast24HoursRange(now = new Date()): { start: string; end: string } {
   const end = new Date(Math.floor(now.getTime() / 1000) * 1000)
   return { start: formatLocalDateTime(new Date(end.getTime() - 86400000)), end: formatLocalDateTime(end) }

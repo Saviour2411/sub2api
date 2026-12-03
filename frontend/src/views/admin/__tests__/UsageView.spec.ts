@@ -5,7 +5,6 @@ import { defineComponent, ref } from 'vue'
 import UsageView from '../UsageView.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
-import { formatLocalDateTime } from '@/utils/dateTimeRange'
 
 const { list, exportList, showError, showWarning, getCount, getStats, getSnapshotV2, getById, getModelStats, listErrorLogs, routeQuery, aoaToSheet, sheetAddAoa, saveAs, xlsxWrite } = vi.hoisted(() => {
   vi.stubGlobal('localStorage', {
@@ -211,15 +210,26 @@ describe('管理员使用记录秒级查询与免计数跳页', () => {
     return wrapper
   }
 
-  it('默认24小时和自定义范围在列表、图表、统计、错误与导出之间保持相同秒边界', async () => {
+  it('默认今天和自定义范围在列表、图表、统计、错误与导出之间保持相同秒边界', async () => {
     const view = await openView()
     const expected = {
-      start_date: formatLocalDateTime(new Date(2026, 10, 27, 12, 34, 56)),
-      end_date: formatLocalDateTime(new Date(2026, 10, 28, 12, 34, 56)),
+      start_date: '2026-11-28T00:00:00',
+      end_date: '2026-11-29T00:00:00',
     }
     expect(list).toHaveBeenCalledWith(expect.objectContaining(expected), expect.anything())
-    expect(getSnapshotV2).toHaveBeenCalledWith(expect.objectContaining(expected))
-    expect(view.findComponent(DateRangePicker).props('withTime')).toBe(true)
+    for (const request of [getStats, getSnapshotV2, getModelStats]) {
+      expect(request).toHaveBeenCalledWith(expect.objectContaining(expected))
+    }
+    expect(view.findComponent(DateRangePicker).props()).toMatchObject({
+      withTime: true, startDate: expected.start_date, endDate: expected.end_date,
+    })
+    await (view.vm as any).loadAdminErrors()
+    expect(listErrorLogs).toHaveBeenLastCalledWith(expect.objectContaining({
+      start_time: new Date(expected.start_date).toISOString(),
+      end_time: new Date(expected.end_date).toISOString(),
+    }))
+    await (view.vm as any).exportToExcel()
+    expect(exportList).toHaveBeenLastCalledWith(expect.objectContaining(expected), expect.anything())
 
     const range = { startDate: '2026-11-28T10:15:20', endDate: '2026-11-28T12:30:40', preset: null }
     view.findComponent(DateRangePicker).vm.$emit('change', range)
@@ -236,6 +246,29 @@ describe('管理员使用记录秒级查询与免计数跳页', () => {
     }))
     await (view.vm as any).exportToExcel()
     expect(exportList).toHaveBeenCalledWith(expect.objectContaining(params), expect.anything())
+  })
+
+  it('跨日后重置筛选重新选择今天，恢复整日边界和小时粒度', async () => {
+    const view = await openView()
+    view.findComponent(DateRangePicker).vm.$emit('change', {
+      startDate: '2026-11-01T01:02:03', endDate: '2026-11-03T04:05:06', preset: null,
+    })
+    await flushPromises()
+    expect((view.vm as any).granularity).toBe('day')
+
+    vi.setSystemTime(new Date(2026, 10, 29, 0, 0, 1))
+    ;(view.vm as any).resetFilters()
+    await flushPromises()
+
+    const expected = { start_date: '2026-11-29T00:00:00', end_date: '2026-11-30T00:00:00' }
+    expect(view.findComponent(DateRangePicker).props()).toMatchObject({
+      startDate: expected.start_date, endDate: expected.end_date,
+    })
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ ...expected, page: 1 }), expect.anything())
+    for (const request of [getStats, getSnapshotV2, getModelStats]) {
+      expect(request).toHaveBeenLastCalledWith(expect.objectContaining(expected))
+    }
+    expect((view.vm as any).granularity).toBe('hour')
   })
 
   it('总数未知仍可跳到第1000页，翻页不请求统计或总数', async () => {
@@ -280,7 +313,7 @@ describe('管理员使用记录秒级查询与免计数跳页', () => {
     view.findComponent(Pagination).vm.$emit('request:total')
     await flushPromises()
     expect(getCount).toHaveBeenCalledTimes(1)
-    expect(getCount).toHaveBeenCalledWith(expect.objectContaining({ start_date: '2026-11-27T12:34:56', end_date: '2026-11-28T12:34:56' }), expect.anything())
+    expect(getCount).toHaveBeenCalledWith(expect.objectContaining({ start_date: '2026-11-28T00:00:00', end_date: '2026-11-29T00:00:00' }), expect.anything())
     expect(view.findComponent(Pagination).props('totalKnown')).toBe(true)
     expect(view.findComponent(Pagination).props('total')).toBe(120000)
     expect(list).not.toHaveBeenCalled()
@@ -497,6 +530,7 @@ describe('admin UsageView native compaction filter', () => {
 describe('admin UsageView distribution metric toggles', () => {
   beforeEach(() => {
     vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 3, 12, 34, 56, 950))
     list.mockReset()
     getStats.mockReset()
     getSnapshotV2.mockReset()
@@ -589,11 +623,9 @@ describe('admin UsageView distribution metric toggles', () => {
     await flushPromises()
 
     expect(getSnapshotV2).toHaveBeenCalledTimes(1)
-    const now = new Date()
-    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000)
     expect(getSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({
-      start_date: formatLocalDateTime(yesterday),
-      end_date: formatLocalDateTime(now),
+      start_date: '2026-12-03T00:00:00',
+      end_date: '2026-12-04T00:00:00',
       granularity: 'hour'
     }))
 

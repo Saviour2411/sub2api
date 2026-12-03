@@ -19,6 +19,21 @@ async function openPicker() {
 }
 
 describe('秒级日期控件', () => {
+  it.each([
+    { withTime: false, startDate: '2026-11-28', endDate: '2026-11-28' },
+    { withTime: true, startDate: '2026-11-28T00:00:00', endDate: '2026-11-29T00:00:00' },
+  ])('初始化整日范围时默认选中今天：$withTime', async (props) => {
+    const wrapper = mount(DateRangePicker, { props, global: { stubs: { Icon: true } } })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.date-picker-trigger').text()).toBe('dates.today')
+    await wrapper.get('.date-picker-trigger').trigger('click')
+    expect(page().get('.date-picker-preset-active').text()).toBe('dates.today')
+    await page().get('.date-picker-apply').trigger('click')
+    expect(wrapper.emitted('change')?.[0]?.[0]).toEqual({
+      startDate: props.startDate, endDate: props.endDate, preset: 'today',
+    })
+  })
+
   it('输入与显示完整秒数并且只在应用时提交', async () => {
     const wrapper = await openPicker()
     const inputs = page().findAll('input[type="datetime-local"]')

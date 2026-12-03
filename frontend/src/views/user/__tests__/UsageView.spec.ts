@@ -275,22 +275,72 @@ describe('user UsageView', () => {
     wrapper.unmount()
   })
 
-  it('loads logs, stats, model stats, and snapshot on first render', async () => {
+  it('默认今天，并向列表、统计、模型、图表、错误记录和导出传递当天日期', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 3, 12, 34, 56))
     const wrapper = mountUsageView()
-    await flushPromises()
+    try {
+      await flushPromises()
+      const expected = { start_date: '2026-12-03', end_date: '2026-12-03' }
+      expect(wrapper.findComponent(DateRangePicker).props()).toMatchObject({
+        withTime: false, startDate: expected.start_date, endDate: expected.end_date,
+      })
+      expect(wrapper.findComponent(UsageTable).props('columns').map((column: { key: string }) => column.key)).toContain('latency')
+      expect(query).toHaveBeenCalledWith(expect.objectContaining(expected), expect.anything())
+      for (const request of [getStats, getDashboardModels, getDashboardSnapshotV2]) {
+        expect(request).toHaveBeenCalledWith(expect.objectContaining(expected))
+      }
+      expect(getDashboardSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({
+        include_trend: true,
+        include_model_stats: false,
+        include_group_stats: true,
+      }))
+      expect(list).toHaveBeenCalledTimes(1)
+      expect(list).toHaveBeenCalledWith(1, 100)
+      expect(getAvailable).toHaveBeenCalled()
 
-    expect(wrapper.findComponent(UsageTable).props('columns').map((column: { key: string }) => column.key)).toContain('latency')
-    expect(query).toHaveBeenCalled()
-    expect(getStats).toHaveBeenCalled()
-    expect(getDashboardModels).toHaveBeenCalled()
-    expect(getDashboardSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({
-      include_trend: true,
-      include_model_stats: false,
-      include_group_stats: true,
-    }))
-    expect(list).toHaveBeenCalledTimes(1)
-    expect(list).toHaveBeenCalledWith(1, 100)
-    expect(getAvailable).toHaveBeenCalled()
+      await wrapper.findAll('button').find((button) => button.text() === 'Error records')!.trigger('click')
+      await flushPromises()
+      expect(listMyErrorRequests).toHaveBeenCalledWith(expect.objectContaining(expected))
+      exportPage.mockResolvedValueOnce({ items: [], next_cursor: '' })
+      await (wrapper.vm as any).exportToCSV()
+      expect(exportPage).toHaveBeenCalledWith(expect.objectContaining(expected), expect.anything())
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('跨日后重置筛选重新选择今天并恢复小时粒度', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 3, 23, 59, 59))
+    const wrapper = mountUsageView()
+    try {
+      await flushPromises()
+      wrapper.findComponent(DateRangePicker).vm.$emit('change', {
+        startDate: '2026-11-01', endDate: '2026-11-07', preset: '7days',
+      })
+      await flushPromises()
+      expect((wrapper.vm as any).granularity).toBe('day')
+
+      await wrapper.findAll('button').find((button) => button.text() === 'Error records')!.trigger('click')
+      vi.setSystemTime(new Date(2026, 11, 4, 0, 0, 1))
+      await wrapper.findAll('button').find((button) => button.text() === 'Reset')!.trigger('click')
+      await flushPromises()
+
+      const expected = { start_date: '2026-12-04', end_date: '2026-12-04' }
+      expect(wrapper.findComponent(DateRangePicker).props()).toMatchObject({
+        startDate: expected.start_date, endDate: expected.end_date,
+      })
+      expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ ...expected, page: 1 }), expect.anything())
+      for (const request of [getStats, getDashboardModels, getDashboardSnapshotV2, listMyErrorRequests]) {
+        expect(request).toHaveBeenLastCalledWith(expect.objectContaining(expected))
+      }
+      expect((wrapper.vm as any).granularity).toBe('hour')
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
   })
 
   it('将列设置下拉框挂载到 body，避免被使用记录表头覆盖', async () => {
