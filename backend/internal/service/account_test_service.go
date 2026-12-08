@@ -540,6 +540,7 @@ func (s *AccountTestService) testOllamaCloudAccountConnection(c *gin.Context, ac
 		// 无静态目录：默认探测账号自身的第一个可出站模型（保存期门禁保证
 		// mapping 或 allowed_models 至少其一非空）。
 		testModelID = defaultOllamaCloudTestModel(account)
+		account = accountWithExactTestModel(account, testModelID)
 	}
 	switch account.GetAPIProtocol() {
 	case APIProtocolAdaptive:
@@ -549,7 +550,7 @@ func (s *AccountTestService) testOllamaCloudAccountConnection(c *gin.Context, ac
 	case APIProtocolAnthropic:
 		return s.testCNProviderAnthropicConnection(c, account, testModelID, s.resolveTextTestPrompt(c.Request.Context(), prompt))
 	case APIProtocolResponses:
-		return s.testModelRoutedResponsesConnection(c, account, testModelID, prompt)
+		return s.testModelRoutedResponsesConnection(c, account, account.GetMappedModel(testModelID), prompt)
 	default:
 		return s.testCNProviderChatCompletionsConnection(c, account, testModelID, prompt)
 	}

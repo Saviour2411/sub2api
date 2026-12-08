@@ -241,7 +241,7 @@ func TestResponsesStreamBareCyberErrorDefersMarkUntilAuthoritativeTerminal(t *te
 				`data: {"type":"error","error":{"code":"cyber_policy","message":"transient"}}`,
 				"",
 				"event: response.completed",
-				`data: {"type":"response.completed","response":{"id":"resp_ok","status":"completed","output":[{"type":"message"}],"usage":{"input_tokens":11,"output_tokens":2}}}`,
+				`data: {"type":"response.completed","response":{"id":"resp_ok","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":11,"output_tokens":2}}}`,
 				"",
 			}, "\n")
 			rec := httptest.NewRecorder()
@@ -258,6 +258,7 @@ func TestResponsesStreamBareCyberErrorDefersMarkUntilAuthoritativeTerminal(t *te
 			require.Equal(t, 2, usage.OutputTokens)
 			require.Nil(t, GetOpsCyberPolicy(c))
 			require.Contains(t, rec.Body.String(), "response.completed")
+			require.Contains(t, rec.Body.String(), `"text":"ok"`)
 			require.NotContains(t, rec.Body.String(), "response.failed")
 		})
 	}

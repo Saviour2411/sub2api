@@ -256,7 +256,7 @@ func TestEnforceCacheControlLimit_CountsTopLevelBreakpoint(t *testing.T) {
 		}
 	})
 
-	t.Run("top-level 1h with four block breakpoints trims and raises remaining ttl", func(t *testing.T) {
+	t.Run("顶层一小时断点计入上限且保留客户端五分钟TTL", func(t *testing.T) {
 		body := []byte(`{"cache_control":{"type":"ephemeral","ttl":"1h"},` +
 			`"tools":[{"name":"a","cache_control":{"type":"ephemeral","ttl":"5m"}}],` +
 			`"system":[{"type":"text","text":"s","cache_control":{"type":"ephemeral","ttl":"5m"}}],` +
@@ -266,9 +266,15 @@ func TestEnforceCacheControlLimit_CountsTopLevelBreakpoint(t *testing.T) {
 
 		out := enforceCacheControlLimit(body)
 		require.False(t, gjson.GetBytes(out, "tools.0.cache_control").Exists())
-		require.Equal(t, "1h", gjson.GetBytes(out, "system.0.cache_control.ttl").String())
-		require.Equal(t, "1h", gjson.GetBytes(out, "messages.0.content.0.cache_control.ttl").String())
-		require.Equal(t, "1h", gjson.GetBytes(out, "messages.0.content.1.cache_control.ttl").String())
-		requireCacheTTLOrderAccepted(t, out)
+		require.Equal(t, "1h", gjson.GetBytes(out, "cache_control.ttl").String())
+		require.Equal(t, "5m", gjson.GetBytes(out, "system.0.cache_control.ttl").String())
+		require.Equal(t, "5m", gjson.GetBytes(out, "messages.0.content.0.cache_control.ttl").String())
+		require.Equal(t, "5m", gjson.GetBytes(out, "messages.0.content.1.cache_control.ttl").String())
+		require.JSONEq(t, `{"cache_control":{"type":"ephemeral","ttl":"1h"},
+			"tools":[{"name":"a"}],
+			"system":[{"type":"text","text":"s","cache_control":{"type":"ephemeral","ttl":"5m"}}],
+			"messages":[{"role":"user","content":[
+			{"type":"text","text":"one","cache_control":{"type":"ephemeral","ttl":"5m"}},
+			{"type":"text","text":"two","cache_control":{"type":"ephemeral","ttl":"5m"}}]}]}`, string(out))
 	})
 }

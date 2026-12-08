@@ -392,10 +392,9 @@ func (s *AntigravityGatewayService) cooldownAndSwitchAntigravity429(
 		// Keep the actual 429 so selection exhaustion never treats it as a
 		// capacity 503 and retries the single account before its deadline.
 		switchErr.upstream429 = &UpstreamFailoverError{
-			StatusCode:        resp.StatusCode,
-			ResponseBody:      respBody,
-			ResponseHeaders:   resp.Header.Clone(),
-			ForceCacheBilling: p.isStickySession,
+			StatusCode:      resp.StatusCode,
+			ResponseBody:    respBody,
+			ResponseHeaders: resp.Header.Clone(),
 		}
 	}
 	logger.LegacyPrintf("service.antigravity_gateway", "%s status=%d %s account=%d body=%s (cool down and switch account, skip same-account retries)",

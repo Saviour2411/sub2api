@@ -107,8 +107,7 @@ func (e *AntigravityAccountSwitchError) failoverError() *UpstreamFailoverError {
 		return e.upstream429
 	}
 	return &UpstreamFailoverError{
-		StatusCode:        http.StatusServiceUnavailable,
-		ForceCacheBilling: e.IsStickySession,
+		StatusCode: http.StatusServiceUnavailable,
 	}
 }
 

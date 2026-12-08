@@ -377,7 +377,7 @@ func TestAuditR6_OAuthGPTOSS_TagRestriction_AdminGates_MonitorAndCyber(t *testin
 	require.True(t, snap.Success)
 	require.True(t, snap.BalanceLow)
 
-	// M4: RecordCyberPolicyUsageLog 解析账号级映射模型计费，而非按未定价公开别名落 $0。
+	// M4：审计拒绝路径也按请求型号计费；缺价时不能借账号映射绕过门禁。
 	usageRepo := &openAIRecordUsageLogRepoStub{inserted: true}
 	cyberCatalog := `{"gpt-5.5-pro": {"input_cost_per_token": 15e-06, "output_cost_per_token": 120e-06, "litellm_provider": "openai", "mode": "chat"}}`
 	cyberBS := NewBillingService(&config.Config{}, newStubPricingServiceFromJSON(t, cyberCatalog))
@@ -389,14 +389,26 @@ func TestAuditR6_OAuthGPTOSS_TagRestriction_AdminGates_MonitorAndCyber(t *testin
 		resolver:       NewModelPricingResolver(nil, cyberBS),
 	}
 	compGroup := &Group{ID: groupID, Platform: PlatformComposite, RateMultiplier: 1}
-	oaSvc.RecordCyberPolicyUsageLog(context.Background(), CyberPolicyUsageInput{
+	cyberInput := CyberPolicyUsageInput{
 		APIKey:       &APIKey{ID: 1, GroupID: &groupID, Group: compGroup, User: &User{ID: 1}},
 		Account:      &Account{ID: 88, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"model_mapping": map[string]any{"team/coder": "gpt-5.5-pro"}}},
 		RequestID:    "req_cyber_alias",
 		Model:        "team/coder",
 		InputTokens:  10_000,
 		OutputTokens: 1_000,
-	})
+	}
+	oaSvc.RecordCyberPolicyUsageLog(context.Background(), cyberInput)
+	require.Nil(t, usageRepo.lastLog, "请求别名缺价时不应按映射型号生成账单")
+
+	cyberCatalog = `{"team/coder": {"input_cost_per_token": 2e-06, "output_cost_per_token": 8e-06, "mode": "chat"}, "gpt-5.5-pro": {"input_cost_per_token": 15e-06, "output_cost_per_token": 120e-06, "litellm_provider": "openai", "mode": "chat"}}`
+	cyberBS = NewBillingService(&config.Config{}, newStubPricingServiceFromJSON(t, cyberCatalog))
+	oaSvc.billingService = cyberBS
+	oaSvc.resolver = NewModelPricingResolver(nil, cyberBS)
+	oaSvc.RecordCyberPolicyUsageLog(context.Background(), cyberInput)
 	require.NotNil(t, usageRepo.lastLog)
-	require.InDelta(t, 0.27, usageRepo.lastLog.TotalCost, 1e-9)
+	require.InDelta(t, 0.028, usageRepo.lastLog.TotalCost, 1e-9)
+	require.Equal(t, "team/coder", usageRepo.lastLog.Model)
+	require.Equal(t, "team/coder", usageRepo.lastLog.RequestedModel)
+	require.NotNil(t, usageRepo.lastLog.UpstreamModel)
+	require.Equal(t, "gpt-5.5-pro", *usageRepo.lastLog.UpstreamModel)
 }
