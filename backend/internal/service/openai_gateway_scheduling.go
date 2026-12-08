@@ -955,38 +955,6 @@ func ResolveOpenAIAccountUpstreamModelForRequest(account *Account, requestedMode
 	return resolveOpenAIAccountUpstreamModelForRequest(account, requestedModel, requireCompact)
 }
 
-func (s *OpenAIGatewayService) isUpstreamModelRestrictedByChannel(ctx context.Context, groupID int64, account *Account, requestedModel string, requireCompact bool) bool {
-	if s.channelService == nil {
-		return false
-	}
-	if ctx != nil {
-		if compactForwardModel, ok := ctx.Value(openAIForwardModelContextKey{}).(openAIForwardModel); ok {
-			requestedModel = compactForwardModel.model
-			requireCompact = compactForwardModel.useCompactModelMapping
-		}
-	}
-	upstreamModel := resolveOpenAIAccountUpstreamModelForRequest(account, requestedModel, requireCompact)
-	if upstreamModel == "" {
-		return false
-	}
-	return s.channelService.IsModelRestricted(ctx, groupID, upstreamModel)
-}
-
-func (s *OpenAIGatewayService) needsUpstreamChannelRestrictionCheck(ctx context.Context, groupID *int64) bool {
-	if groupID == nil || s.channelService == nil {
-		return false
-	}
-	ch, err := s.channelService.GetChannelForGroup(ctx, *groupID)
-	if err != nil {
-		slog.Warn("failed to check openai channel upstream restriction", "group_id", *groupID, "error", err)
-		return false
-	}
-	if ch == nil || !ch.RestrictModels {
-		return false
-	}
-	return ch.BillingModelSource == BillingModelSourceUpstream
-}
-
 // resolveOpenAIForwardMappedModels is the shared account mapping chain for
 // Forward callers. billingModel retains the ordinary mapping used for usage
 // accounting, while upstreamModel is the model the scheduler has admitted.

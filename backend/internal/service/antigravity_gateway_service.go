@@ -125,7 +125,7 @@ func IsAntigravityAccountSwitchError(err error) (*AntigravityAccountSwitchError,
 // 转为 UpstreamFailoverError，让 Handler 切换账号；不是切换信号时返回 nil。
 // 与 Gemini 路径对二次重试切换信号的处理一致。
 func antigravityRetrySwitchToFailover(c *gin.Context, account *Account, retryErr error) *UpstreamFailoverError {
-	_, ok := IsAntigravityAccountSwitchError(retryErr)
+	switchErr, ok := IsAntigravityAccountSwitchError(retryErr)
 	if !ok {
 		return nil
 	}

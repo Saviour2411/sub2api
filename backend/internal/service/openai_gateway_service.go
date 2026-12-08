@@ -679,11 +679,13 @@ func (s *OpenAIGatewayService) isUpstreamModelRestrictedByChannel(ctx context.Co
 		return false
 	}
 	poolActive := openAICompositePoolActive(ctx)
-	if compactForwardModel, ok := openAIForwardModelFromContext(ctx); ok {
-		if !poolActive {
-			requestedModel = compactForwardModel.model
+	if ctx != nil {
+		if compactForwardModel, ok := ctx.Value(openAIForwardModelContextKey{}).(openAIForwardModel); ok {
+			if !poolActive {
+				requestedModel = compactForwardModel.model
+			}
+			requireCompact = compactForwardModel.useCompactModelMapping
 		}
-		requireCompact = compactForwardModel.useCompactModelMapping
 	}
 	if poolActive && account.Platform != "" {
 		ctx = WithResolvedTargetPlatform(ctx, account.Platform)

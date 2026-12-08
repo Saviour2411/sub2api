@@ -770,8 +770,9 @@ type recordUsageCoreInput struct {
 	ChannelUsageFields
 }
 
-// recordUsageCore 是 RecordUsage 和 RecordUsageWithLongContext 的统一实现。
-// LongContextThreshold > 0 时 Token 计费回退走 CalculateCostWithLongContext。
+// responseModelBillingCostEpsilon 仅供保留的上游成本比较辅助函数使用。
+const responseModelBillingCostEpsilon = 1e-12
+
 // responseModelBillingDeclaration 保留上游响应模型准入辅助契约，空值表示沿用基线模型。
 // 本地两条计费主干均按请求模型计费，不调用此辅助函数改价。
 //

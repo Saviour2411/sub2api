@@ -1,6 +1,6 @@
 <template>
   <HelpTooltip class="group/usage relative text-sm !block !ml-0" trigger="click" width-class="w-80" :disabled="!(hasBreakdown)">
-    <template #trigger>
+    <template #trigger="{ open, close, tooltipId }">
       <div class="flex flex-wrap items-center gap-1.5">
         <span class="text-gray-500 dark:text-gray-400">{{ t('admin.users.today') }}:</span>
         <span class="font-medium text-gray-900 dark:text-white">${{ today.toFixed(4) }}</span>
@@ -8,7 +8,11 @@
           v-if="hasBreakdown"
           type="button"
           :aria-label="t('admin.users.platformBreakdown')"
+          :aria-expanded="open"
+          :aria-controls="tooltipId"
           class="text-gray-400 dark:text-gray-500"
+          @keydown.esc="close"
+          @blur="close"
         >
           <Icon name="infoCircle" size="xs" />
         </button>

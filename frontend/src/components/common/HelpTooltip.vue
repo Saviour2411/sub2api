@@ -153,7 +153,7 @@ onBeforeUnmount(() => {
     @focusout="onFocusOut"
   >
     <!-- 触发图标 -->
-    <slot name="trigger">
+    <slot name="trigger" :open="show" :close="closeTooltip" :tooltip-id="tooltipId">
       <svg
         class="h-4 w-4 cursor-help text-gray-400 transition-colors hover:text-primary-600 dark:text-gray-500 dark:hover:text-primary-400"
         fill="none"

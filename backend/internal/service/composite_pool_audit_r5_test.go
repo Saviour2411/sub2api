@@ -174,7 +174,7 @@ func TestWithoutCompositeRouteContext_ClearsPoolStateOnFallbackGroup(t *testing.
 	require.EqualValues(t, 7001, res.Account.ID)
 }
 
-func TestCompositePoolChannelRestriction_NonPoolPlatformAndAccountUpstreamScope(t *testing.T) {
+func TestCompositePoolChannelRestriction_NonPoolPlatformAndRequestedModelScope(t *testing.T) {
 	groupID := poolAttemptGroupID
 	ch := Channel{
 		ID:                 1,
@@ -183,14 +183,14 @@ func TestCompositePoolChannelRestriction_NonPoolPlatformAndAccountUpstreamScope(
 		RestrictModels:     true,
 		BillingModelSource: BillingModelSourceChannelMapped,
 		ModelMapping: map[string]map[string]string{
-			// 非池内的 anthropic 平台把别名映射到未配价模型；池内 deepseek / ollama_cloud 正常配价。
+			// 映射仍按平台独立；准入只看该平台上的请求别名定价。
 			PlatformAnthropic:   {"shared-alias": "unlisted-claude"},
 			PlatformDeepseek:    {"shared-alias": "deepseek-chat"},
 			PlatformOllamaCloud: {"shared-alias": "qwen3.5:397b"},
 		},
 		ModelPricing: []ChannelModelPricing{
-			{Platform: PlatformDeepseek, Models: []string{"deepseek-chat"}},
-			{Platform: PlatformOllamaCloud, Models: []string{"qwen3.5:397b"}},
+			{Platform: PlatformDeepseek, Models: []string{"shared-alias"}},
+			{Platform: PlatformOllamaCloud, Models: []string{"shared-alias"}},
 		},
 	}
 	channelSvc := newPoolAttemptChannelService(t, ch)
@@ -199,11 +199,14 @@ func TestCompositePoolChannelRestriction_NonPoolPlatformAndAccountUpstreamScope(
 
 	poolCtx := WithCompositeCandidatePlatforms(context.Background(), []string{PlatformDeepseek, PlatformOllamaCloud})
 	require.False(t, oaSvc.checkChannelPricingRestriction(poolCtx, &groupID, "shared-alias"),
-		"non-pool anthropic channel mapping must not block [deepseek, ollama_cloud] pool")
+		"非池内平台的映射不能阻断已配置请求定价的候选池")
 	require.False(t, gwSvc.checkChannelPricingRestriction(poolCtx, &groupID, "shared-alias"))
 
 	allRestrictedCtx := WithCompositeCandidatePlatforms(context.Background(), []string{PlatformAnthropic})
 	require.True(t, oaSvc.checkChannelPricingRestriction(allRestrictedCtx, &groupID, "shared-alias"))
+	require.True(t, gwSvc.checkChannelPricingRestriction(allRestrictedCtx, &groupID, "shared-alias"))
+	require.True(t, oaSvc.checkChannelPricingRestriction(poolCtx, &groupID, "deepseek-chat"),
+		"映射后的型号不能替代公开请求型号的准入定价")
 }
 
 func TestPassthroughModelFilter_EnforcesCompositeClaimTier(t *testing.T) {

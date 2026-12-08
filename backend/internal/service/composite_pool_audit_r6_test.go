@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// C1：composite 账号池不改写请求体 model 时，通用链与 OpenAI 链对未识别公开别名或
-// LiteLLM $0 占位条目均必须按实际转发的具体模型计费，且通配倍率卡不得误留别名。
-func TestCompositePoolPublicAliasBilling_BothChainsBillConcreteModel(t *testing.T) {
+// 组合分组沿用本地计费边界：通用链保留无渠道价别名回退，OpenAI 链按请求价，
+// 已有渠道卡片不能被账号映射隐式替换。
+func TestCompositePoolPublicAliasBilling_PreservesLocalPricingContracts(t *testing.T) {
 	catalog := `{
 		"gemini-flash-experimental": {"input_cost_per_token": 0.0, "output_cost_per_token": 0.0, "litellm_provider": "gemini", "mode": "chat"},
 		"claude-opus-5": {"input_cost_per_token": 5e-06, "output_cost_per_token": 25e-06, "litellm_provider": "anthropic", "mode": "chat"},
@@ -55,7 +55,7 @@ func TestCompositePoolPublicAliasBilling_BothChainsBillConcreteModel(t *testing.
 		}
 	})
 
-	t.Run("openai_chain_requested_source_falls_back_to_concrete_model_in_composite", func(t *testing.T) {
+	t.Run("openai_chain_keeps_explicit_zero_requested_price", func(t *testing.T) {
 		usageRepo := &openAIRecordUsageLogRepoStub{inserted: true}
 		oaSvc := &OpenAIGatewayService{
 			cfg:            cfg,
@@ -84,11 +84,13 @@ func TestCompositePoolPublicAliasBilling_BothChainsBillConcreteModel(t *testing.
 		})
 		require.NoError(t, err)
 		require.NotNil(t, usageRepo.lastLog)
-		// qwen3.5:397b: 100k * $0.60e-6 + 10k * $3.60e-6 = $0.096 (绝非 $0)
-		require.InDelta(t, 0.096, usageRepo.lastLog.TotalCost, 1e-9)
+		// 显式零价与缺价不同；不能按账号映射擅自改收 qwen 价格。
+		require.Equal(t, 0.0, usageRepo.lastLog.TotalCost)
+		require.Equal(t, "gemini-flash-experimental", usageRepo.lastLog.RequestedModel)
+		require.Equal(t, "qwen3.5:397b", *usageRepo.lastLog.UpstreamModel)
 	})
 
-	t.Run("hosted_model_with_wildcard_multiplier_card_keeps_upstream_price", func(t *testing.T) {
+	t.Run("hosted_model_with_wildcard_card_keeps_requested_price", func(t *testing.T) {
 		chSvc := newChannelServiceWithPricings(groupID, []ChannelModelPricing{{
 			Platform:                   PlatformOllamaCloud,
 			Models:                     []string{"*"},
@@ -120,7 +122,8 @@ func TestCompositePoolPublicAliasBilling_BothChainsBillConcreteModel(t *testing.
 			},
 		})
 		require.NoError(t, err)
-		require.InDelta(t, 0.096, usageRepo.lastLog.TotalCost, 1e-9, "hosted ollama_cloud must bill qwen3.5:397b, not gpt-5.4")
+		require.NotNil(t, usageRepo.lastLog)
+		require.InDelta(t, 0.4, usageRepo.lastLog.TotalCost, 1e-9, "通配渠道卡沿用 gpt-5.4 请求价，不按账号映射更换计费模型")
 	})
 }
 

@@ -14,9 +14,8 @@ import "context"
 // 渠道/计费/forward），再用本文件的入口做平台作用域策略检查。这里只复用既有
 // 语义、不新增渠道服务行为：
 //   - CompositePoolAttemptChannelRestricted 与调度阶段同一组合检查：
-//     checkChannelPricingRestriction（requested/channel_mapped/response 计费基准）
-//     + BillingModelSource=upstream 时的逐账号 upstream 模型检查，仅作用域换为
-//     选中平台。
+//     checkChannelPricingRestriction，作用域换为选中平台。本地准入仍按请求模型
+//     定价，不启用按账号映射模型追加限制。
 //   - CompositePoolAttemptChannelMapping 返回平台作用域的渠道映射，供
 //     per-attempt 派生 channel-mapped body 与 usage 字段。
 //
@@ -83,8 +82,8 @@ func checkCompositePoolChannelPricingRestriction(ctx context.Context, restricted
 }
 
 // CompositePoolAttemptChannelRestriction 报告选中账号平台作用域下该模型是否被渠道定价限制拒绝，
-// 并区分平台级限制（requested / channel_mapped / response）与逐账号限制（upstream）：
-// 后者仅代表当前账号映射后的上游模型受限，不得将同平台其它合法账号整平台屏蔽。
+// 并保留平台级与账号级两个返回值。当前本地契约只启用请求模型的平台级限制，
+// 不将映射结果作为额外的账号级定价门禁。
 func (s *OpenAIGatewayService) CompositePoolAttemptChannelRestriction(ctx context.Context, groupID *int64, account *Account, requestedModel string, requireCompact bool) (platformRestricted bool, accountRestricted bool) {
 	if s == nil || groupID == nil || account == nil || requestedModel == "" {
 		return false, false
@@ -114,8 +113,7 @@ func (s *OpenAIGatewayService) CompositePoolAttemptChannelRestriction(ctx contex
 
 // CompositePoolAttemptChannelRestricted 报告选中账号平台作用域下该模型是否被
 // 渠道定价限制拒绝。ctx 必须是带 ResolvedTargetPlatform=account.Platform 的
-// attempt 局部 ctx。语义与调度阶段逐候选检查一致（checkChannelPricingRestriction
-// + upstream 计费基准的逐账号检查），不重复检查用户配额或 RPM。
+// attempt 局部 ctx。语义与调度阶段请求模型的逐候选检查一致，不重复检查用户配额或 RPM。
 func (s *OpenAIGatewayService) CompositePoolAttemptChannelRestricted(ctx context.Context, groupID *int64, account *Account, requestedModel string, requireCompact bool) bool {
 	platformRestricted, accountRestricted := s.CompositePoolAttemptChannelRestriction(ctx, groupID, account, requestedModel, requireCompact)
 	return platformRestricted || accountRestricted

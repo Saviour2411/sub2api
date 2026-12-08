@@ -164,9 +164,8 @@ func TestCompositePoolAttemptChannelRestricted_ScopesToSelectedPlatform(t *testi
 		context.Background(), &groupID, &Account{Platform: PlatformDeepseek}, "gpt-4", false))
 }
 
-func TestCompositePoolAttemptChannelRestricted_UpstreamBillingSourcePerAccount(t *testing.T) {
-	// BillingModelSource=upstream：调度阶段 checkChannelPricingRestriction 不判
-	// （billingModel 为空），改由逐账号 upstream 模型检查。attempt 作用域同样适用。
+func TestCompositePoolAttemptChannelRestricted_UpstreamSourceKeepsRequestedModel(t *testing.T) {
+	// 即使渠道选择 upstream，准入仍按请求模型检查，账号映射不能替代请求定价。
 	ch := Channel{
 		ID:                 1,
 		Status:             StatusActive,
@@ -174,6 +173,7 @@ func TestCompositePoolAttemptChannelRestricted_UpstreamBillingSourcePerAccount(t
 		RestrictModels:     true,
 		BillingModelSource: BillingModelSourceUpstream,
 		ModelPricing: []ChannelModelPricing{
+			{Platform: PlatformOpenAI, Models: []string{"gpt-4"}},
 			{Platform: PlatformDeepseek, Models: []string{"deepseek-chat"}},
 		},
 	}
@@ -187,11 +187,11 @@ func TestCompositePoolAttemptChannelRestricted_UpstreamBillingSourcePerAccount(t
 		},
 	}
 
-	// openai 账号把 gpt-4 映射为 deepseek-chat，但 openai 作用域没有该定价 → 拒绝。
-	require.True(t, svc.CompositePoolAttemptChannelRestricted(
+	// 请求 gpt-4 已定价，即使映射目标没有定价也不追加账号级拒绝。
+	require.False(t, svc.CompositePoolAttemptChannelRestricted(
 		poolAttemptCtx(PlatformOpenAI), &groupID, openAIAccount, "gpt-4", false))
 
-	// deepseek 作用域存在 deepseek-chat 定价 → 放行。
+	// 只有映射目标定价不能放行没有请求定价的 deepseek 平台。
 	deepseekAccount := &Account{
 		Platform: PlatformDeepseek, Type: AccountTypeAPIKey,
 		Credentials: map[string]any{
@@ -199,7 +199,11 @@ func TestCompositePoolAttemptChannelRestricted_UpstreamBillingSourcePerAccount(t
 			"model_mapping": map[string]any{"gpt-4": "deepseek-chat"},
 		},
 	}
-	require.False(t, svc.CompositePoolAttemptChannelRestricted(
+	platformRestricted, accountRestricted := svc.CompositePoolAttemptChannelRestriction(
+		poolAttemptCtx(PlatformDeepseek), &groupID, deepseekAccount, "gpt-4", false)
+	require.True(t, platformRestricted)
+	require.False(t, accountRestricted)
+	require.True(t, svc.CompositePoolAttemptChannelRestricted(
 		poolAttemptCtx(PlatformDeepseek), &groupID, deepseekAccount, "gpt-4", false))
 }
 
