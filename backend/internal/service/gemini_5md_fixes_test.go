@@ -106,7 +106,7 @@ func newGemini5MDTestService(upstream HTTPUpstream, cache GatewayCache) *GeminiM
 			URLAllowlist: config.URLAllowlistConfig{AllowInsecureHTTP: true},
 		},
 	}
-	return NewGeminiMessagesCompatService(nil, nil, cache, nil, nil, nil, upstream, nil, cfg)
+	return NewGeminiMessagesCompatService(nil, nil, cache, nil, nil, nil, upstream, nil, nil, cfg)
 }
 
 func newGemini5MDTestAccount() *Account {

@@ -943,7 +943,7 @@ func TestOpenAICompositePool_PreviousResponseIDCNAndOpenCodePoolOwners(t *testin
 	svc, store = buildSvc(t, repo.accounts)
 	require.NoError(t, store.BindResponseAccount(poolCtx, groupID, responseID, 38002, time.Hour))
 	singleCtx := context.Background()
-	selection, decision, err = svc.selectAccountWithScheduler(singleCtx, &groupID, responseID, "", model, nil, OpenAIUpstreamTransportAny, "", "", false, PlatformKimi, false, true)
+	selection, decision, err = svc.selectAccountWithScheduler(singleCtx, &groupID, responseID, "", model, nil, OpenAIUpstreamTransportAny, "", "", "", false, PlatformKimi, false, true)
 	require.NoError(t, err)
 	require.NotNil(t, selection)
 	require.False(t, decision.StickyPreviousHit, "单平台 kimi 不得启用 OpenAI previous_response pin")
@@ -1032,7 +1032,7 @@ func TestOpenAICompositePool_LegacySchedulerPoolPreviousResponseIDOwners(t *test
 	svc, store := buildSvc(t, repo.accounts)
 	require.NoError(t, store.BindResponseAccount(poolCtx, groupID, responseID, 39001, time.Hour))
 	selection, decision, err := svc.selectAccountWithScheduler(poolCtx, &groupID, responseID, "", model, nil,
-		OpenAIUpstreamTransportAny, OpenAIEndpointCapabilityResponses, "", false, PlatformOpenAI, false, true)
+		OpenAIUpstreamTransportAny, OpenAIEndpointCapabilityResponses, "", "", false, PlatformOpenAI, false, true)
 	require.NoError(t, err)
 	require.NotNil(t, selection)
 	require.EqualValues(t, 39001, selection.Account.ID)

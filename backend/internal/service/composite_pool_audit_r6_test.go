@@ -90,41 +90,63 @@ func TestCompositePoolPublicAliasBilling_PreservesLocalPricingContracts(t *testi
 		require.Equal(t, "qwen3.5:397b", *usageRepo.lastLog.UpstreamModel)
 	})
 
-	t.Run("hosted_model_with_wildcard_card_keeps_requested_price", func(t *testing.T) {
-		chSvc := newChannelServiceWithPricings(groupID, []ChannelModelPricing{{
-			Platform:                   PlatformOllamaCloud,
-			Models:                     []string{"*"},
-			BillingMode:                BillingModeToken,
-			ReasoningEffortMultipliers: map[string]float64{"high": 1.0},
-		}})
-		usageRepo := &openAIRecordUsageLogRepoStub{inserted: true}
-		svc := newGatewayRecordUsageServiceForTest(usageRepo, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{})
-		svc.billingService = bs
-		svc.channelService = chSvc
-		svc.resolver = NewModelPricingResolver(chSvc, bs)
+	for _, tc := range []struct {
+		name           string
+		fastMultiplier *float64
+		wantCost       float64
+	}{
+		{"reasoning_only_card_keeps_existing_concrete_fallback", nil, 0.096},
+		{"fast_multiplier_card_keeps_requested_price", func() *float64 { v := 1.0; return &v }(), 0.4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			chSvc := &ChannelService{}
+			chSvc.cache.Store(populateChannelCache([]Channel{{
+				ID: 1, Status: StatusActive, GroupIDs: []int64{groupID},
+				ModelPricing: []ChannelModelPricing{{
+					Platform:                   PlatformOllamaCloud,
+					Models:                     []string{"*"},
+					BillingMode:                BillingModeToken,
+					FastMultiplier:             tc.fastMultiplier,
+					ReasoningEffortMultipliers: map[string]float64{"high": 1.0},
+				}},
+			}}, map[int64]string{groupID: PlatformComposite}))
+			usageRepo := &openAIRecordUsageLogRepoStub{inserted: true}
+			svc := newGatewayRecordUsageServiceForTest(usageRepo, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{})
+			svc.billingService = bs
+			svc.channelService = chSvc
+			svc.resolver = NewModelPricingResolver(chSvc, bs)
+			resolved := svc.resolveChannelPricing(context.Background(), "gpt-5.4", apiKey)
+			if tc.fastMultiplier == nil {
+				require.Nil(t, resolved, "仅推理倍率卡沿用既有解析规则，不视为渠道定价")
+			} else {
+				require.NotNil(t, resolved, "Fast 倍率卡必须被识别为渠道定价")
+			}
 
-		err := svc.RecordUsage(context.Background(), &RecordUsageInput{
-			Result: &ForwardResult{
-				RequestID:     "ollama_wildcard_card",
-				Model:         "gpt-5.4",
-				UpstreamModel: "qwen3.5:397b",
-				Usage:         ClaudeUsage{InputTokens: 100_000, OutputTokens: 10_000},
-				Duration:      time.Second,
-			},
-			QuotaPlatform: PlatformOllamaCloud,
-			APIKey:        apiKey,
-			User:          apiKey.User,
-			Account:       &Account{ID: 13, Platform: PlatformOllamaCloud, Type: AccountTypeAPIKey},
-			ChannelUsageFields: ChannelUsageFields{
-				OriginalModel:      "gpt-5.4",
-				ChannelMappedModel: "gpt-5.4",
-				BillingModelSource: BillingModelSourceChannelMapped,
-			},
+			err := svc.RecordUsage(context.Background(), &RecordUsageInput{
+				Result: &ForwardResult{
+					RequestID:     "ollama_wildcard_card",
+					Model:         "gpt-5.4",
+					UpstreamModel: "qwen3.5:397b",
+					Usage:         ClaudeUsage{InputTokens: 100_000, OutputTokens: 10_000},
+					Duration:      time.Second,
+				},
+				QuotaPlatform: PlatformOllamaCloud,
+				APIKey:        apiKey,
+				User:          apiKey.User,
+				Account:       &Account{ID: 13, Platform: PlatformOllamaCloud, Type: AccountTypeAPIKey},
+				ChannelUsageFields: ChannelUsageFields{
+					OriginalModel:      "gpt-5.4",
+					ChannelMappedModel: "gpt-5.4",
+					BillingModelSource: BillingModelSourceChannelMapped,
+				},
+			})
+			require.NoError(t, err)
+			require.NotNil(t, usageRepo.lastLog)
+			require.InDelta(t, tc.wantCost, usageRepo.lastLog.TotalCost, 1e-9, "通配卡按同步前的渠道定价识别规则决定是否保留请求型号")
+			require.Equal(t, "gpt-5.4", usageRepo.lastLog.RequestedModel)
+			require.Equal(t, "qwen3.5:397b", *usageRepo.lastLog.UpstreamModel)
 		})
-		require.NoError(t, err)
-		require.NotNil(t, usageRepo.lastLog)
-		require.InDelta(t, 0.4, usageRepo.lastLog.TotalCost, 1e-9, "通配渠道卡沿用 gpt-5.4 请求价，不按账号映射更换计费模型")
-	})
+	}
 }
 
 // C2：仅配倍率的通配分组/渠道卡片不得把未定价模型伪装成 $0 已定价绕过 ollama_cloud 预检。

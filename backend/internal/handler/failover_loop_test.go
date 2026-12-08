@@ -235,7 +235,7 @@ func TestHandleFailoverErrorLogsEffectiveRetryBudget(t *testing.T) {
 	err.SameAccountRetryDeadline = time.Now().Add(time.Minute)
 	err.SameAccountRetryDelay = time.Nanosecond
 
-	fs.HandleFailoverError(ctx, mock, 100, "openai", maxSameAccountRetries, err)
+	fs.HandleFailoverError(ctx, mock, 100, "openai", err, maxSameAccountRetries)
 
 	entries := observed.FilterMessage("gateway.failover_same_account_retry").All()
 	require.Len(t, entries, 1)

@@ -230,8 +230,8 @@ func TestGatewayServiceRecordUsage_GeminiFlashThinkingTierUsesCatalogPrice(t *te
 	}
 }
 
-// 跨族池的通用链继续按用户请求模型计费，出站映射只用于转发和审计。
-func TestGatewayServiceRecordUsage_HostedModelAccountsBillByRequestedModel(t *testing.T) {
+// 普通分组按请求模型计费；组合分组保留没有渠道价时回退具体模型的既有规则。
+func TestGatewayServiceRecordUsage_HostedModelAccountsPreserveGroupPricing(t *testing.T) {
 	pricing := map[string]*LiteLLMModelPricing{
 		"claude-sonnet-4-5": {InputCostPerToken: 3e-6, OutputCostPerToken: 15e-6},
 		"glm-5.3":           {InputCostPerToken: 1e-6, OutputCostPerToken: 2e-6},
@@ -247,32 +247,47 @@ func TestGatewayServiceRecordUsage_HostedModelAccountsBillByRequestedModel(t *te
 		{"cn provider unmapped claude", &Account{ID: 703, Platform: PlatformKimi, Type: AccountTypeAPIKey}, "claude-sonnet-4-5", 1000*3e-6 + 100*15e-6},
 		{"anthropic keeps requested model", &Account{ID: 704, Platform: PlatformAnthropic, Type: AccountTypeAPIKey}, "glm-5.3", 1000*3e-6 + 100*15e-6},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			usageRepo := &openAIRecordUsageLogRepoStub{inserted: true}
-			svc := newGatewayRecordUsageServiceForTest(usageRepo, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{})
-			svc.billingService = NewBillingService(svc.cfg, &PricingService{pricingData: pricing})
-			svc.resolver = NewModelPricingResolver(nil, svc.billingService)
-			group := &Group{ID: 28, Platform: PlatformComposite, RateMultiplier: 1}
+	for _, composite := range []bool{false, true} {
+		for _, tc := range cases {
+			groupKind := "普通分组/"
+			if composite {
+				groupKind = "组合分组/"
+			}
+			t.Run(groupKind+tc.name, func(t *testing.T) {
+				usageRepo := &openAIRecordUsageLogRepoStub{inserted: true}
+				svc := newGatewayRecordUsageServiceForTest(usageRepo, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{})
+				svc.billingService = NewBillingService(svc.cfg, &PricingService{pricingData: pricing})
+				svc.resolver = NewModelPricingResolver(nil, svc.billingService)
+				group := &Group{ID: 28, Platform: tc.account.Platform, RateMultiplier: 1}
+				wantCost := tc.wantCost
+				if composite {
+					group.Platform = PlatformComposite
+					if tc.upstreamModel == "glm-5.3" {
+						wantCost = 1000*1e-6 + 100*2e-6
+					}
+				}
 
-			err := svc.RecordUsage(context.Background(), &RecordUsageInput{
-				Result: &ForwardResult{
-					RequestID:     "hosted_model_billing",
-					Model:         "claude-sonnet-4-5",
-					UpstreamModel: tc.upstreamModel,
-					Usage:         ClaudeUsage{InputTokens: 1000, OutputTokens: 100},
-					Duration:      time.Second,
-				},
-				APIKey:  &APIKey{ID: 501, GroupID: &group.ID, Group: group},
-				User:    &User{ID: 601},
-				Account: tc.account,
+				err := svc.RecordUsage(context.Background(), &RecordUsageInput{
+					Result: &ForwardResult{
+						RequestID:     "hosted_model_billing",
+						Model:         "claude-sonnet-4-5",
+						UpstreamModel: tc.upstreamModel,
+						Usage:         ClaudeUsage{InputTokens: 1000, OutputTokens: 100},
+						Duration:      time.Second,
+					},
+					APIKey:  &APIKey{ID: 501, GroupID: &group.ID, Group: group},
+					User:    &User{ID: 601},
+					Account: tc.account,
+				})
+
+				require.NoError(t, err)
+				require.NotNil(t, usageRepo.lastLog)
+				require.Equal(t, "claude-sonnet-4-5", usageRepo.lastLog.RequestedModel)
+				require.NotNil(t, usageRepo.lastLog.UpstreamModel)
+				require.Equal(t, tc.upstreamModel, *usageRepo.lastLog.UpstreamModel)
+				require.InDelta(t, wantCost, usageRepo.lastLog.TotalCost, 1e-12)
 			})
-
-			require.NoError(t, err)
-			require.NotNil(t, usageRepo.lastLog)
-			require.Equal(t, "claude-sonnet-4-5", usageRepo.lastLog.RequestedModel)
-			require.InDelta(t, tc.wantCost, usageRepo.lastLog.TotalCost, 1e-12)
-		})
+		}
 	}
 }
 

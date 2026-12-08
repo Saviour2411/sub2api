@@ -407,7 +407,7 @@ type ollamaGateSchedulableCall struct {
 }
 
 // ollamaGateAdminRepoStub 在 upstreamBillingProbeAccountRepo 之上补齐本组回归所需的
-// 两个写入口：SetSchedulable（记录调用）与 CreateWithAccountGroups（复制路径的原子创建）。
+// 两个写入口：SetSchedulable（记录调用）与 CreateDuplicateWithPlans（复制路径的原子创建）。
 type ollamaGateAdminRepoStub struct {
 	*upstreamBillingProbeAccountRepo
 	schedulableCalls []ollamaGateSchedulableCall
@@ -431,6 +431,10 @@ func (r *ollamaGateAdminRepoStub) SetSchedulable(_ context.Context, id int64, sc
 
 func (r *ollamaGateAdminRepoStub) CreateWithAccountGroups(ctx context.Context, account *Account, _ []AccountGroup) error {
 	return r.Create(ctx, account)
+}
+
+func (r *ollamaGateAdminRepoStub) CreateDuplicateWithPlans(ctx context.Context, _ int64, account *Account, groups []AccountGroup) error {
+	return r.CreateWithAccountGroups(ctx, account, groups)
 }
 
 // seedOllamaGateAccount 直接经 repo 落库一个账号（绕过 Create 路径门禁），
