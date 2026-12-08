@@ -573,6 +573,7 @@ func blockingSegmentsLatestUserAndPreviousOutput(values []promptSegment) []strin
 func normalizedPromptSegments(values []promptSegment) []promptSegment {
 	normalized := make([]promptSegment, 0, len(values))
 	for _, value := range values {
+		// 保留完整文本扫描，不能依据可伪造的图片边界跳过审计内容。
 		value.text = strings.TrimSpace(value.text)
 		if value.text != "" {
 			normalized = append(normalized, value)

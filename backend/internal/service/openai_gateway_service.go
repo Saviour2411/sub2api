@@ -308,6 +308,7 @@ type OpenAIForwardResult struct {
 
 	wsReplayInput                []json.RawMessage
 	wsReplayInputExists          bool
+	wsReplayOutputsComplete      bool
 	wsAccountFailoverReplayInput []json.RawMessage
 }
 
@@ -513,6 +514,7 @@ type OpenAIGatewayService struct {
 	openaiWSRetryMetrics                openAIWSRetryMetrics
 	responseHeaderFilter                *responseheaders.CompiledHeaderFilter
 	codexSnapshotThrottle               *accountWriteThrottle
+	modelAvailabilityDiagCache          modelAvailabilityDiagnosisCache
 	openAIModelsCache                   openAIModelsCache
 	openaiCompatSessionResponses        sessionMemoryCache
 	openaiCompatAnthropicDigestSessions sessionMemoryCache
@@ -659,12 +661,51 @@ func (s *OpenAIGatewayService) checkChannelPricingRestriction(ctx context.Contex
 	if groupID == nil || s.channelService == nil || requestedModel == "" {
 		return false
 	}
+	if openAICompositePoolActive(ctx) {
+		return checkCompositePoolChannelPricingRestriction(ctx, func(candCtx context.Context) bool {
+			return s.checkChannelPricingRestriction(candCtx, groupID, requestedModel)
+		})
+	}
 	for _, candidate := range usageBillingModelCandidates(requestedModel) {
 		if !s.channelService.IsModelRestricted(ctx, *groupID, candidate) {
 			return false
 		}
 	}
 	return true
+}
+
+func (s *OpenAIGatewayService) isUpstreamModelRestrictedByChannel(ctx context.Context, groupID int64, account *Account, requestedModel string, requireCompact bool) bool {
+	if s.channelService == nil || account == nil {
+		return false
+	}
+	poolActive := openAICompositePoolActive(ctx)
+	if compactForwardModel, ok := openAIForwardModelFromContext(ctx); ok {
+		if !poolActive {
+			requestedModel = compactForwardModel.model
+		}
+		requireCompact = compactForwardModel.useCompactModelMapping
+	}
+	if poolActive && account.Platform != "" {
+		ctx = WithResolvedTargetPlatform(ctx, account.Platform)
+		if mapping := s.channelService.ResolveChannelMapping(ctx, groupID, requestedModel); mapping.Mapped {
+			requestedModel = mapping.MappedModel
+		}
+	}
+	var upstreamModel string
+	if account.Platform == PlatformAntigravity {
+		upstreamModel = mapAntigravityModel(account, requestedModel)
+	} else {
+		upstreamModel = resolveOpenAIAccountUpstreamModelForRequest(account, requestedModel, requireCompact)
+	}
+	if upstreamModel == "" {
+		return false
+	}
+	return s.channelService.IsModelRestricted(ctx, groupID, upstreamModel)
+}
+
+func (s *OpenAIGatewayService) needsUpstreamChannelRestrictionCheck(ctx context.Context, groupID *int64) bool {
+	// 渠道限制与本地扣费均按客户端请求模型检查，不按账号映射结果追加限制。
+	return false
 }
 
 // ReplaceModelInBody 替换请求体中的 JSON model 字段（通用 gjson/sjson 实现）。

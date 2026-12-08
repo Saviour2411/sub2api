@@ -728,6 +728,7 @@ type adminServiceImpl struct {
 	compositeRouteRepo           CompositeModelRouteRepository
 	compositeResolver            *CompositeRouteResolver
 	userPlatformQuotaRepo        UserPlatformQuotaRepository
+	billingService               *BillingService
 	// 分组平台变更后用来失效渠道缓存；可为 nil（缓存会在 TTL 到期后自然重建）
 	channelCacheInvalidator ChannelCacheInvalidator
 }
@@ -773,6 +774,7 @@ func NewAdminService(
 	compositeRouteRepo CompositeModelRouteRepository,
 	compositeResolver *CompositeRouteResolver,
 	channelCacheInvalidator ChannelCacheInvalidator,
+	billingService *BillingService,
 	userPlatformQuotaRepo UserPlatformQuotaRepository,
 ) AdminService {
 	if settingService != nil {
@@ -809,5 +811,6 @@ func NewAdminService(
 		compositeResolver:            compositeResolver,
 		channelCacheInvalidator:      channelCacheInvalidator,
 		userPlatformQuotaRepo:        userPlatformQuotaRepo,
+		billingService:               billingService,
 	}
 }

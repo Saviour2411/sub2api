@@ -76,6 +76,18 @@ func rememberOpenCodeInboundBody(c *gin.Context, body []byte) {
 	}
 }
 
+func rememberOpenCodeInboundSessionFromView(c *gin.Context, view openAIRequestView) {
+	if c == nil || len(view.body) == 0 {
+		return
+	}
+	raw := view.PromptCacheKey
+	if raw == "" {
+		raw = openCodeSessionIDFromMetadataUserID(view.MetadataUserID)
+	}
+	sessionID := sanitizeSessionID(raw)
+	c.Set(openCodeInboundBodyContextKey, openCodeSessionHintBody(sessionID))
+}
+
 func openCodeInboundBodies(c *gin.Context) [][]byte {
 	if c == nil {
 		return nil
