@@ -16,9 +16,8 @@ const (
 // A terminal declaration wins over an earlier declaration; otherwise the first
 // declaration is retained. Observation never affects the forwarding path.
 //
-// 通常仅把观测模型用于使用日志和不一致诊断，普通计费始终固定使用请求模型；
-// 只有渠道显式配置 billing_model_source=response_model 时才允许按响应模型计费，
-// 且观测冲突会回退到基线模型（见 responseModelBillingDeclaration）。
+// 观测模型仅用于使用日志和不一致诊断，不改变本地计费模型选择；
+// 即使渠道配置 billing_model_source=response_model，也不采用响应型号改价。
 //
 // 同一观察器也记录上游实际使用的 service tier（OpenAI service_tier、Anthropic
 // usage.speed）。观测值与最终出站档位保持分离，直到用量记录阶段按所选凭据协议
