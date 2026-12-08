@@ -250,13 +250,21 @@ func TestGeminiCompatForward_VertexEmptyStreamFailsOverBeforeWriting(t *testing.
 		"no parsable data": "data: {not json\n\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			svc, _, c, rec := newGeminiVertexMessagesTestForward(t, upstream)
-			result, err := svc.Forward(context.Background(), c, geminiVertexAPIKeyTestAccount(""), []byte(reqBody))
-			require.Nil(t, result)
-			var failoverErr *UpstreamFailoverError
-			require.True(t, errors.As(err, &failoverErr), "want UpstreamFailoverError, got %v", err)
-			require.True(t, failoverErr.RetryableOnSameAccount)
-			require.Zero(t, rec.Body.Len(), "nothing may reach the client before failover")
+			for _, poolMode := range []bool{false, true} {
+				svc, _, c, rec := newGeminiVertexMessagesTestForward(t, upstream)
+				account := geminiVertexAPIKeyTestAccount("")
+				account.Credentials["pool_mode"] = poolMode
+				account.Credentials["pool_mode_retry_status_codes"] = []any{http.StatusBadGateway}
+				result, err := svc.Forward(context.Background(), c, account, []byte(reqBody))
+				require.Nil(t, result)
+				var failoverErr *UpstreamFailoverError
+				require.True(t, errors.As(err, &failoverErr), "期望切号错误，实际为 %v", err)
+				require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
+				require.Contains(t, string(failoverErr.ResponseBody), "empty stream response")
+				// Vertex 服务账号不支持池模式，误配池凭据也不能启用同账号重试。
+				require.False(t, failoverErr.RetryableOnSameAccount, "pool_mode=%v", poolMode)
+				require.Zero(t, rec.Body.Len(), "切号前不能向客户端写出内容")
+			}
 		})
 	}
 }

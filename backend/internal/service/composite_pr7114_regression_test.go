@@ -111,7 +111,7 @@ func TestHostedModels_WildcardExplicitRateCardBillsExplicitRateNotZero(t *testin
 		require.InDelta(t, 0.14, usageRepo.lastLog.TotalCost, 1e-9, "100k*$1e-6 + 10k*$4e-6 = $0.14")
 	})
 
-	t.Run("composite_alias_still_prefers_concrete_model_card_over_wildcard_card", func(t *testing.T) {
+	t.Run("组合别名按请求型号命中通配价卡", func(t *testing.T) {
 		groupID := int64(9603)
 		compGroup := &Group{ID: groupID, Platform: PlatformComposite, Status: StatusActive, Hydrated: true, RateMultiplier: 1}
 		specificIn, specificOut := 0.5e-6, 2.0e-6
@@ -140,7 +140,7 @@ func TestHostedModels_WildcardExplicitRateCardBillsExplicitRateNotZero(t *testin
 		}
 		err := oaSvc.RecordUsage(context.Background(), &OpenAIRecordUsageInput{
 			Result: &OpenAIForwardResult{
-				RequestID:     "comp_concrete_wins",
+				RequestID:     "comp_requested_wildcard",
 				Model:         "claude-sonnet-4-5",
 				BillingModel:  "qwen3.5:397b",
 				UpstreamModel: "qwen3.5:397b",
@@ -157,7 +157,12 @@ func TestHostedModels_WildcardExplicitRateCardBillsExplicitRateNotZero(t *testin
 			},
 		})
 		require.NoError(t, err)
-		require.InDelta(t, 0.07, usageRepo.lastLog.TotalCost, 1e-9, "concrete qwen3.5:397b card ($0.07) must win over '*' ($0.65)")
+		require.NotNil(t, usageRepo.lastLog)
+		require.InDelta(t, 0.65, usageRepo.lastLog.TotalCost, 1e-9, "请求型号命中通配价卡，映射目标的独立价卡不能覆盖请求价")
+		require.Equal(t, "claude-sonnet-4-5", usageRepo.lastLog.Model)
+		require.Equal(t, "claude-sonnet-4-5", usageRepo.lastLog.RequestedModel)
+		require.NotNil(t, usageRepo.lastLog.UpstreamModel)
+		require.Equal(t, "qwen3.5:397b", *usageRepo.lastLog.UpstreamModel)
 	})
 }
 
