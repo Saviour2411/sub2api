@@ -15805,3 +15805,13 @@ Windows格式失败来自`git archive`继承`core.autocrlf`：同一Git blob为L
 | `candidate/go-lint-net-retry2` | `nsenter --target 149708 --net golangci-lint run --timeout=30m ./...` |
 | `candidate/runtime-cleanup` | `python3 /mnt/d/project/sub2api/tmp/upstream-sync-20261208/cleanup-runtime.py` |
 | `candidate/runtime-cleanup-retry2` | `python3 /mnt/d/project/sub2api/tmp/upstream-sync-20261208/cleanup-runtime.py` |
+
+## 2026-12-09 远端 CI 启动阻塞与主线保留
+
+- 状态：同步代码、本地验收及记录已提交并推送同步分支，远端 CI 尚未运行，未合入主线，整轮任务未完成。本节仅追加执行事实，不修改功能代码或此前验收结论。
+- 北京时间 2026-12-09 03:58:30，`sync/upstream-20261208-fa5fcab5f` 已推送至 `af4748b1c65cacb1b0568a50ea4a827ff38b7288`；该提交仅追加两份历史，最后功能提交仍为 `3c2a9d641cae4ca431ebd344be6ea8813934101c`。本节后续记录提交自身 SHA 不在文档中自引用。
+- `CI` 和 `Security Scan` 的手动派发均返回 HTTP 422，消息为 `Actions has been disabled for this repository.`；北京时间 04:01:11 和 04:01:13 有限重试结果相同，没有生成运行编号，不得记作通过或使用其他提交的历史成功代替。
+- 只读核验发现仓库 Actions 权限为 `enabled=true`、`allowed_actions=all`，两个工作流为 `active`，仓库未归档或停用。Actions 页面另行明确提示该 fork 因 GitHub Actions 运行用量规模暂停工作流，并说明维护者可以重新启用；这不是普通权限开关关闭。尚未确认具体额度、计费情况或恢复条件，不据此推断欠费，也不修改权限、增加额度或绕过平台限制。
+- 派发诊断保存在 `tmp/upstream-sync-20261208/github-dispatch-diagnostic.json`，SHA-256 为 `2917843bb8383a43e0c55dad71e471846ff888c9333a8537f443ba9b9d9cf880`；两次请求编号分别为 `6EA5:33221:ED3167:16D2929:6B186206`、`6EA5:33221:ED342A:16D2D74:6B186206`。设置与工作流只读快照同目录保留，未记录凭据。
+- 本地与远端 `main` 核验仍为 `16c8b59a93ca6d8ba92e35d7fd939b393c4dbe78`，备份分支保留。没有创建 PR、tag、发布镜像或访问生产，没有强推、自动 stash 或重置工作区。
+- 恢复步骤：由维护者登录仓库 Actions 页面处理重新启用提示；恢复后，对包含本节记录的最终同步分支提交重新派发 `CI` 和 `Security Scan`，确认同一最终 SHA 的全部必需作业通过，再实时核验主线与备份基线，以 `--ff-only` 更新并非强制推送 `main`。恢复前不提前合入，不把本地验收代替远端 CI。
