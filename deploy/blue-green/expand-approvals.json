@@ -2,6 +2,55 @@
   "version": 1,
   "approvals": [
     {
+      "compatible_from": "f10215afff37d9650528ad37df6b0675c4a7a402",
+      "path": "backend/migrations/243_ollama_cloud_channel_monitor_provider.sql",
+      "checksum": "6d5c11e66f256cda8bd9faa0ae57cf30f06f62beb9341490a54e81e93c81cf5c",
+      "profile": "monitor-provider-guarded-243-v1",
+      "schema_changes": [
+        {
+          "path": "backend/ent/schema/channel_monitor.go",
+          "from_checksum": "716c26341ca3244eb57874d063cef61b837150b4acf74e4af4dd505c19062ccc",
+          "to_checksum": "6d752e7dd3220d455bfd1793aa63ca2e77df0affda2b2896000de72d63ea6392"
+        },
+        {
+          "path": "backend/ent/schema/channel_monitor_request_template.go",
+          "from_checksum": "b062d5b7ac9625de4eeb4ff25099d8da937399f5c6de88287af3679b5890749a",
+          "to_checksum": "9bd6db4fe84efbff617893985d2e1bc981f96fbe433ec1ba846638c835e54020"
+        }
+      ],
+      "legacy_contracts": [
+        {
+          "path": "backend/internal/repository/channel_monitor_repo.go",
+          "checksum": "d759a98cd2929207733e28852ff1c9ca01f1312ed1491ebb1437894ff7ec4cad"
+        },
+        {
+          "path": "backend/internal/repository/channel_monitor_template_repo.go",
+          "checksum": "bf98737710830edc222436d08ea525a93e0d0900e5c3d2d848396eaea304545d"
+        },
+        {
+          "path": "backend/internal/service/channel_monitor_service.go",
+          "checksum": "b6d8bfd63553acea522145ea8eb7cd4155e89cca9366002b194400944afd87ca"
+        },
+        {
+          "path": "backend/internal/service/channel_monitor_template_service.go",
+          "checksum": "a17c3d6170d6e516ee99cd1d362e4d4451a63aa60a8ac917fd59b4296cacdc3c"
+        },
+        {
+          "path": "backend/internal/service/channel_monitor_runner.go",
+          "checksum": "e89e688214a44f874dd49e859f119ce1b2c3be66f5a2d5b9bc0f10204323ab7e"
+        },
+        {
+          "path": "backend/ent/channelmonitor.go",
+          "checksum": "d7ffd5417a70deb96f174a62c88e2a8e639de1b0c71a4d625582dc3e2cc49cda"
+        },
+        {
+          "path": "backend/ent/channelmonitorrequesttemplate.go",
+          "checksum": "d64c96919bd75127afbfd8c8f4e8a2d0987e55097ffc1b12f129380d09c2a345"
+        }
+      ],
+      "review": "2026-12-09按用户更新tag并自动蓝绿部署的要求，补充v0.1.274到原始243迁移的固定兼容适配。仅扩展两张监控表provider约束，旧Ent按字符串读取但旧探测器不识别Ollama，因此双版本并存及回滚时保留十种provider写入保护，旧实例全部退役并核对身份、配置、挂载和健康后解除。PostgreSQL18、16MiB普通表、NOWAIT、1/5/10秒预算，原SQL与账本同事务，无DML或表重写；固定七处旧读写和探测摘要，不放宽其他迁移门禁。"
+    },
+    {
       "compatible_from": "3d5d7724c42bbfd712220b901205f7ce175fdc3d",
       "path": "backend/migrations/253_model_quality_v2.sql",
       "checksum": "6c21f152ee5f10f0a846f5957f749df19d8af64fe0760a831640a317604bb200",

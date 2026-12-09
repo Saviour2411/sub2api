@@ -16,6 +16,22 @@ REQUIRED = {
 }
 MIGRATION_PATHS = ["backend/migrations", "backend/ent/schema"]
 APPROVALS_PATH = "deploy/blue-green/expand-approvals.json"
+MONITOR243_BASE = "f10215afff37d9650528ad37df6b0675c4a7a402"
+MONITOR243_PROFILE = "monitor-provider-guarded-243-v1"
+MONITOR243_FILE = "243_ollama_cloud_channel_monitor_provider.sql"
+MONITOR243_SCHEMAS = [
+    {"path": "backend/ent/schema/channel_monitor.go",
+     "from_checksum": "716c26341ca3244eb57874d063cef61b837150b4acf74e4af4dd505c19062ccc",
+     "to_checksum": "6d752e7dd3220d455bfd1793aa63ca2e77df0affda2b2896000de72d63ea6392"},
+    {"path": "backend/ent/schema/channel_monitor_request_template.go",
+     "from_checksum": "b062d5b7ac9625de4eeb4ff25099d8da937399f5c6de88287af3679b5890749a",
+     "to_checksum": "9bd6db4fe84efbff617893985d2e1bc981f96fbe433ec1ba846638c835e54020"},
+]
+MONITOR243_LEGACY_PATHS = {
+    "backend/internal/repository/channel_monitor_repo.go", "backend/internal/repository/channel_monitor_template_repo.go",
+    "backend/internal/service/channel_monitor_service.go", "backend/internal/service/channel_monitor_template_service.go",
+    "backend/internal/service/channel_monitor_runner.go", "backend/ent/channelmonitor.go", "backend/ent/channelmonitorrequesttemplate.go",
+}
 ULTRAFAST252_BASE = "335710cc79789e337f3bd8f0c8511afdd08fd004"
 ULTRAFAST252_PROFILE = "channel-ultrafast-guarded-252-v1"
 ULTRAFAST252_FILE = "252_channel_pricing_ultrafast_multiplier.sql"
@@ -80,6 +96,7 @@ QUALITY_V2_BASE = "3d5d7724c42bbfd712220b901205f7ce175fdc3d"
 QUALITY_V2_PROFILE = "model-quality-v2-guarded-253-v1"
 QUALITY_V2_FILE = "253_model_quality_v2.sql"
 SPECIAL_MIGRATIONS = {
+    MONITOR243_FILE: (MONITOR243_PROFILE, "6d5c11e66f256cda8bd9faa0ae57cf30f06f62beb9341490a54e81e93c81cf5c"),
     QUALITY_V2_FILE: (QUALITY_V2_PROFILE, "6c21f152ee5f10f0a846f5957f749df19d8af64fe0760a831640a317604bb200"),
     ULTRAFAST252_FILE: (ULTRAFAST252_PROFILE, "458752b3523254ee60ab4a821261ab64df9216a6f208c1960e7b816f8c7cfd1d"),
     MCP249_FILE: (MCP249_PROFILE, "751a1dcee6108afcecbd580b6e3140cca3480853fecd2174861b02f3a71e54a1"),
@@ -129,6 +146,17 @@ PLATFORM242_SCHEMAS = [
         "to_checksum": "cc2e48c8fe7305805f106de7b8cec77a94aee3650cb0009ae5d60cba2434f6d6"
     }
 ]
+
+
+def reviewed_monitor243_schemas(base, sha, changed, git):
+    lines = {line for line in changed.splitlines()
+             if not re.fullmatch(r"[AM]\tbackend/migrations/[a-zA-Z0-9_]+_test\.go", line)}
+    expected = {"A\tbackend/migrations/" + MONITOR243_FILE}
+    expected.update("M\t" + item["path"] for item in MONITOR243_SCHEMAS)
+    require(base == MONITOR243_BASE and lines == expected, "243仅覆盖v0.1.274、固定监控迁移及两处Ent差异")
+    for item in MONITOR243_SCHEMAS:
+        for revision, key in ((base, "from_checksum"), (sha, "to_checksum")):
+            require(checksum(git("show", revision+":"+item["path"])) == item[key], "243监控Ent固定摘要不符")
 
 
 def reviewed_cache250_schema(base, sha, changed, git):
@@ -232,6 +260,9 @@ def migration_evidence(base, sha, git):
         fields = line.split("\t")
         require(len(fields) == 2, "迁移差异格式不受支持")
         status, path = fields
+        if status == "M" and path in {item["path"] for item in MONITOR243_SCHEMAS}:
+            reviewed_monitor243_schemas(base, sha, changed, git)
+            continue
         if status == "M" and path == ROLLUP251_SCHEMA["path"] and "A\tbackend/migrations/251_group_force_openai_ultrafast.sql" in changed.splitlines():
             reviewed_rollup251_schema(base, sha, changed, git)
             continue
@@ -260,6 +291,8 @@ def migration_evidence(base, sha, git):
         if special:
             require(checksum(content) == special[1], "专项迁移固定 SQL 摘要不符")
             contract = {"profile": special[0]}
+            if special[0] == MONITOR243_PROFILE:
+                reviewed_monitor243_schemas(base, sha, changed, git)
             if special[0] == QUALITY_V2_PROFILE:
                 require(base == QUALITY_V2_BASE and changed.splitlines() == ["A\t"+path], "253专项仅覆盖固定生产基线和新版检测迁移")
             if special[0] == ULTRAFAST252_PROFILE:
@@ -314,6 +347,10 @@ def migration_evidence(base, sha, git):
             require(approval.get("column") == contract and "profile" not in approval, "新增字段与兼容审批不符")
         contracts = approval.get("legacy_contracts", [])
         require(isinstance(contracts, list) and contracts, "缺少旧版读写契约审查")
+        if special and special[0] == MONITOR243_PROFILE:
+            require(approval.get("schema_changes") == MONITOR243_SCHEMAS, "243审批缺少两处固定监控Ent差异")
+            require(len(contracts) == len(MONITOR243_LEGACY_PATHS) and
+                    {item.get("path") for item in contracts} == MONITOR243_LEGACY_PATHS, "243旧监控读写、探测及模板契约不完整")
         if special and special[0] == ULTRAFAST252_PROFILE:
             require(len(contracts) == len(ULTRAFAST252_LEGACY_PATHS) and
                     {item.get("path") for item in contracts} == ULTRAFAST252_LEGACY_PATHS,

@@ -15823,3 +15823,9 @@ Windows格式失败来自`git archive`继承`core.autocrlf`：同一Git blob为L
 - `Security Scan` 运行 [#48283735736](https://github.com/Saviour2411/sub2api/actions/runs/48283735736) 同时核验为 `completed/success`，`backend-security` 与 `frontend-security` 全部通过。两项运行的 `head_sha` 均为上述最终提交，没有用其他提交的历史结果替代本轮验收。
 - 派发及完成状态原始证据保存在 `tmp/upstream-sync-20261208/github-actions-restored-dispatch.json`（SHA-256：`BBC2D9ED0F62654C30B011D7EACECC6C7966739C3D1DB28CAEBFD8BF4C39B5AB`）和 `tmp/upstream-sync-20261208/github-actions-live-status.json`（SHA-256：`6C45CD674D77F5B9A559950E598750B6E072004BAC0C5FCB66E144839C49AA57`）。
 - 本节仅记录 Actions 恢复和远端验收状态，不改变功能代码、二开默认值、生产配置或部署范围；完成远端验收后，按既定门禁实时核对主线并以 `--ff-only` 合入。
+
+## 2026-12-09 上游0.2.28正式发布准备
+
+- 用户在同步归档完成后要求更新tag自动蓝绿部署。服务器1只读核验当前为v0.1.274（`f10215afff37d9650528ad37df6b0675c4a7a402`），状态stable、pending为空；双入口健康、生产配置及挂载符合基线。最新远端tag为v0.1.274，计划下一版本v0.1.275。
+- 原样保留上游 `243_ollama_cloud_channel_monitor_provider.sql`，新增固定蓝绿兼容策略与新旧监控provider共存保护；旧实例退役前禁止新provider写入监控两表，正常旧provider读写保留。专项审批绑定实际旧SHA、SQL及Ent/旧代码摘要，未放宽其他未知迁移。
+- 此适配属于发布门禁二开行为，已同步更新二开清单。正式发布须在最终提交的完整CI及Security Scan通过后进行，版本、镜像、切流及退役结果以本轮运维记录为准，不把发布准备记作已上线。

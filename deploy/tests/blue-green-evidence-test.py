@@ -15,6 +15,52 @@ spec.loader.exec_module(e)
 
 
 class EvidenceTests(unittest.TestCase):
+    def monitor243_fixture(self):
+        approval = copy.deepcopy(next(item for item in json.loads((ROOT/e.APPROVALS_PATH).read_text())["approvals"]
+                                      if item.get("profile") == e.MONITOR243_PROFILE))
+        base, sha = e.MONITOR243_BASE, "b"*40
+        values = {sha+":"+approval["path"]: (ROOT/approval["path"]).read_text()}
+        for item in e.MONITOR243_SCHEMAS:
+            current = (ROOT/item["path"]).read_text()
+            values[sha+":"+item["path"]] = current
+            values[base+":"+item["path"]] = current.replace(', "ollama_cloud")', ')')
+        for item in approval["legacy_contracts"]:
+            values[base+":"+item["path"]] = "已审查的旧契约：" + item["path"]
+            item["checksum"] = e.checksum(values[base+":"+item["path"]])
+        values["diff"] = "\n".join(["A\t"+approval["path"], *["M\t"+item["path"] for item in e.MONITOR243_SCHEMAS]])
+        values[sha+":"+e.APPROVALS_PATH] = json.dumps({"version":1,"approvals":[approval]})
+        def git(*args):
+            if args[0] == "diff": return values["diff"]
+            if args[0] == "show": return values[args[1]]
+            return ""
+        return base, sha, approval, values, git
+
+    def test_monitor243_exact_scope_and_legacy_contracts(self):
+        base, sha, approval, values, git = self.monitor243_fixture()
+        result = e.migration_evidence(base, sha, git)
+        self.assertEqual("expand", result["migration_class"])
+        self.assertEqual([{ "filename":e.MONITOR243_FILE,"checksum":approval["checksum"],"profile":e.MONITOR243_PROFILE}],
+                         result["migration_policy"]["migrations"])
+        for key in [sha+":"+approval["path"], *[ref+":"+item["path"] for item in e.MONITOR243_SCHEMAS for ref in (base,sha)],
+                    *[base+":"+item["path"] for item in approval["legacy_contracts"]]]:
+            original = values[key]
+            values[key] += "\n// 未审查变化"
+            with self.subTest(key=key), self.assertRaises(RuntimeError): e.migration_evidence(base,sha,git)
+            values[key] = original
+        original = values["diff"]
+        for change in (original+"\nA\tbackend/migrations/999_other.sql", original+"\nM\tbackend/ent/schema/account.go",
+                       original.replace("A\t"+approval["path"],"M\t"+approval["path"]),
+                       original.replace("M\t"+e.MONITOR243_SCHEMAS[1]["path"],"")):
+            values["diff"] = change
+            with self.assertRaises(RuntimeError): e.migration_evidence(base,sha,git)
+        values["diff"] = original
+        for field, value in (("compatible_from","c"*40),("schema_changes",[]),("legacy_contracts",approval["legacy_contracts"][:-1]),
+                             ("checksum","0"*64),("profile","other")):
+            values[sha+":"+e.APPROVALS_PATH] = json.dumps({"version":1,"approvals":[dict(approval,**{field:value})]})
+            with self.subTest(field=field), self.assertRaises(RuntimeError): e.migration_evidence(base,sha,git)
+        values[sha+":"+e.APPROVALS_PATH] = json.dumps({"version":1,"approvals":[approval,approval]})
+        with self.assertRaises(RuntimeError): e.migration_evidence(base,sha,git)
+
     def test_ultrafast252_exact_baseline_contracts_and_migration(self):
         approval = next(item for item in json.loads((ROOT/e.APPROVALS_PATH).read_text())["approvals"]
                         if item.get("profile") == e.ULTRAFAST252_PROFILE)
@@ -170,7 +216,7 @@ class EvidenceTests(unittest.TestCase):
         for approval in approvals["approvals"]:
             if "profile" not in approval:
                 continue
-            if approval["profile"] in ("platform-guarded-242-v1", e.UPSTREAM216_PROFILE, e.RELEASE260_PROFILE, e.IMAGE248_PROFILE, e.CACHE250_PROFILE, e.ROLLUP251_PROFILE):
+            if approval["profile"] in ("platform-guarded-242-v1", e.UPSTREAM216_PROFILE, e.RELEASE260_PROFILE, e.IMAGE248_PROFILE, e.CACHE250_PROFILE, e.ROLLUP251_PROFILE, e.MONITOR243_PROFILE):
                 # 关联多个结构或迁移的审批边界在专用夹具中验证。
                 continue
             for contract in approval["legacy_contracts"]:
