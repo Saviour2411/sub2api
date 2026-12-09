@@ -15815,3 +15815,11 @@ Windows格式失败来自`git archive`继承`core.autocrlf`：同一Git blob为L
 - 派发诊断保存在 `tmp/upstream-sync-20261208/github-dispatch-diagnostic.json`，SHA-256 为 `2917843bb8383a43e0c55dad71e471846ff888c9333a8537f443ba9b9d9cf880`；两次请求编号分别为 `6EA5:33221:ED3167:16D2929:6B186206`、`6EA5:33221:ED342A:16D2D74:6B186206`。设置与工作流只读快照同目录保留，未记录凭据。
 - 本地与远端 `main` 核验仍为 `16c8b59a93ca6d8ba92e35d7fd939b393c4dbe78`，备份分支保留。没有创建 PR、tag、发布镜像或访问生产，没有强推、自动 stash 或重置工作区。
 - 恢复步骤：由维护者登录仓库 Actions 页面处理重新启用提示；恢复后，对包含本节记录的最终同步分支提交重新派发 `CI` 和 `Security Scan`，确认同一最终 SHA 的全部必需作业通过，再实时核验主线与备份基线，以 `--ff-only` 更新并非强制推送 `main`。恢复前不提前合入，不把本地验收代替远端 CI。
+
+## 2026-12-09 Actions 恢复及远端验收完成
+
+- 北京时间 2026-12-09 18:41:30，维护者在仓库 Actions 页面完成重新启用，页面确认 `Actions Enabled.`；随后针对同步分支 `sync/upstream-20261208-fa5fcab5f` 的最终提交 `c7c7624f7d7fe66a22a1baee9974a63b7fc620fe` 重新派发 `CI` 与 `Security Scan`。
+- `CI` 运行 [#48283730422](https://github.com/Saviour2411/sub2api/actions/runs/48283730422) 于北京时间 2026-12-09 18:57:45 核验为 `completed/success`，`golangci-lint`、`bluegreen-protocol`、`shell`、`stream-race`、`test`、`redis-inflight`、`release-helpers`、`frontend`、`lifecycle-race` 共 9 个作业全部通过。
+- `Security Scan` 运行 [#48283735736](https://github.com/Saviour2411/sub2api/actions/runs/48283735736) 同时核验为 `completed/success`，`backend-security` 与 `frontend-security` 全部通过。两项运行的 `head_sha` 均为上述最终提交，没有用其他提交的历史结果替代本轮验收。
+- 派发及完成状态原始证据保存在 `tmp/upstream-sync-20261208/github-actions-restored-dispatch.json`（SHA-256：`BBC2D9ED0F62654C30B011D7EACECC6C7966739C3D1DB28CAEBFD8BF4C39B5AB`）和 `tmp/upstream-sync-20261208/github-actions-live-status.json`（SHA-256：`6C45CD674D77F5B9A559950E598750B6E072004BAC0C5FCB66E144839C49AA57`）。
+- 本节仅记录 Actions 恢复和远端验收状态，不改变功能代码、二开默认值、生产配置或部署范围；完成远端验收后，按既定门禁实时核对主线并以 `--ff-only` 合入。

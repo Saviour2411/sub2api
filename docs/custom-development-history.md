@@ -1421,3 +1421,8 @@ CUST-ACC-003的快照测试新增字段完成gofmt空白对齐；断言和运行
 - 代码及本地验收记录已推送同步分支，但 GitHub 因 Actions 运行用量规模暂停该 fork 的工作流；`CI`、`Security Scan` 派发及有限重试均返回 HTTP 422，尚未生成运行记录。
 - 本节不改变任何二开功能或默认值。最后功能提交仍为 `3c2a9d641cae4ca431ebd344be6ea8813934101c`；本地和远端 `main` 保持同步前的 `16c8b59a93ca6d8ba92e35d7fd939b393c4dbe78`，未部署。
 - 等待维护者处理 Actions 页面重新启用提示；恢复后必须对最终提交重新执行两项工作流，通过后才合入主线。诊断、请求编号和恢复边界见 `docs/upstream-sync-history.md` 同日阻塞章节，不能将本地验收或历史 CI 成功作为本次远端验收通过。
+
+## 2026-12-09 上游同步远端验收恢复
+
+- Actions 已恢复；同步分支最终提交 `c7c7624f7d7fe66a22a1baee9974a63b7fc620fe` 对应的 `CI`（运行 [#48283730422](https://github.com/Saviour2411/sub2api/actions/runs/48283730422)）和 `Security Scan`（运行 [#48283735736](https://github.com/Saviour2411/sub2api/actions/runs/48283735736)）均成功，全部必需作业通过。
+- 本记录不新增、修改或停用任何二开功能及默认值；它关闭此前的远端 CI 阻塞记录，功能提交、二开编号和本地行为保持不变。原始状态证据及 SHA-256 摘要见 `docs/upstream-sync-history.md` 同日恢复章节。
