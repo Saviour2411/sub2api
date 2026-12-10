@@ -522,11 +522,16 @@ return cjson.encode({mode=redis.call('HGET',key,'mode'),owner=redis.call('HGET',
 
     def nginx_workers(self):
         # PID 与启动 tick 一同记录，避免重跑时误把 PID 复用当作旧 worker。
+        # 只观察执行器所在 PID 命名空间，不能把 Docker 中无关站点的 Nginx
+        # 误记为本次 reload 的旧 worker；读取自身命名空间失败时仍拒绝继续。
+        proc = Path("/proc")
+        namespace = (proc / "self/ns/pid").readlink()
         result = {}
-        for entry in Path("/proc").iterdir():
+        for entry in proc.iterdir():
             if entry.name.isdigit():
                 try:
-                    if b"nginx: worker process" in (entry / "cmdline").read_bytes():
+                    if (b"nginx: worker process" in (entry / "cmdline").read_bytes()
+                            and (entry / "ns/pid").readlink() == namespace):
                         result[entry.name] = (entry / "stat").read_text().rsplit(")", 1)[1].split()[19]
                 except (FileNotFoundError, ProcessLookupError):
                     pass
