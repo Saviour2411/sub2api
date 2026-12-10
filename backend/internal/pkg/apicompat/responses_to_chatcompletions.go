@@ -35,6 +35,7 @@ func ResponsesToChatCompletions(resp *ResponsesResponse, model string) *ChatComp
 	var refusalText string
 	var reasoningText string
 	var toolCalls []ChatToolCall
+	var logprobs *ChatLogprobs
 	var annotations []ChatAnnotation
 	textRuneOffset := 0
 
@@ -42,6 +43,12 @@ func ResponsesToChatCompletions(resp *ResponsesResponse, model string) *ChatComp
 		switch item.Type {
 		case "message":
 			for _, part := range item.Content {
+				if part.Type == "output_text" && part.Logprobs != nil {
+					if logprobs == nil {
+						logprobs = &ChatLogprobs{Content: []json.RawMessage{}}
+					}
+					logprobs.Content = append(logprobs.Content, part.Logprobs...)
+				}
 				switch {
 				case part.Type == "output_text":
 					if len(part.Annotations) > 0 {
@@ -108,6 +115,7 @@ func ResponsesToChatCompletions(resp *ResponsesResponse, model string) *ChatComp
 		Index:        0,
 		Message:      msg,
 		FinishReason: finishReason,
+		Logprobs:     logprobs,
 	}}
 
 	out.Usage = chatUsageFromResponsesUsage(resp.Usage)
@@ -278,12 +286,20 @@ func resToChatHandleCreated(evt *ResponsesStreamEvent, state *ResponsesEventToCh
 }
 
 func resToChatHandleTextDelta(evt *ResponsesStreamEvent, state *ResponsesEventToChatState) []ChatCompletionsChunk {
-	if evt.Delta == "" {
+	if evt.Delta == "" && len(evt.Logprobs) == 0 {
 		return nil
 	}
-	state.SawText = true
-	content := evt.Delta
-	return []ChatCompletionsChunk{makeChatDeltaChunk(state, ChatDelta{Content: &content})}
+	delta := ChatDelta{}
+	if evt.Delta != "" {
+		state.SawText = true
+		content := evt.Delta
+		delta.Content = &content
+	}
+	chunk := makeChatDeltaChunk(state, delta)
+	if evt.Logprobs != nil {
+		chunk.Choices[0].Logprobs = &ChatLogprobs{Content: evt.Logprobs}
+	}
+	return []ChatCompletionsChunk{chunk}
 }
 
 func resToChatHandleTextAnnotationAdded(evt *ResponsesStreamEvent, state *ResponsesEventToChatState) []ChatCompletionsChunk {
@@ -589,6 +605,8 @@ type BufferedResponseAccumulator struct {
 	toolSearchCalls []ResponsesOutput
 
 	text                 strings.Builder
+	textLogprobs         []json.RawMessage
+	textParts            map[[2]int]*bufferedTextPart
 	refusal              strings.Builder
 	reasoning            strings.Builder
 	funcCalls            []bufferedFuncCall
@@ -598,6 +616,11 @@ type BufferedResponseAccumulator struct {
 	// custom_tool_call that IsServerSideSearchCall is then rebuilt as that item
 	// instead of as a client function_call.
 	XAIServerSideSearch bool
+}
+
+type bufferedTextPart struct {
+	text     strings.Builder
+	logprobs []json.RawMessage
 }
 
 // NewBufferedResponseAccumulator returns an initialised accumulator.
@@ -615,6 +638,21 @@ func (a *BufferedResponseAccumulator) ProcessEvent(event *ResponsesStreamEvent) 
 	case "response.output_text.delta":
 		if event.Delta != "" {
 			_, _ = a.text.WriteString(event.Delta)
+		}
+		// 普通流不建立概率缓存；只为上游实际携带概率的流保留关联文本。
+		if len(event.Logprobs) > 0 || a.textParts != nil {
+			a.textLogprobs = append(a.textLogprobs, event.Logprobs...)
+			if a.textParts == nil {
+				a.textParts = make(map[[2]int]*bufferedTextPart)
+			}
+			key := [2]int{event.OutputIndex, event.ContentIndex}
+			part := a.textParts[key]
+			if part == nil {
+				part = &bufferedTextPart{}
+				a.textParts[key] = part
+			}
+			_, _ = part.text.WriteString(event.Delta)
+			part.logprobs = append(part.logprobs, event.Logprobs...)
 		}
 	case "response.refusal.delta":
 		if event.Delta != "" {
@@ -686,7 +724,7 @@ func (a *BufferedResponseAccumulator) BuildOutput() []ResponsesOutput {
 	if a.text.Len() > 0 || a.refusal.Len() > 0 {
 		var content []ResponsesContentPart
 		if a.text.Len() > 0 {
-			content = append(content, ResponsesContentPart{Type: "output_text", Text: a.text.String()})
+			content = append(content, ResponsesContentPart{Type: "output_text", Text: a.text.String(), Logprobs: a.textLogprobs})
 		}
 		if a.refusal.Len() > 0 {
 			content = append(content, ResponsesContentPart{Type: "refusal", Refusal: a.refusal.String()})
@@ -757,6 +795,20 @@ func (a *BufferedResponseAccumulator) SupplementResponseOutput(resp *ResponsesRe
 
 	for outputIndex := range resp.Output {
 		item := &resp.Output[outputIndex]
+		if item.Type == "message" {
+			for contentIndex := range item.Content {
+				part := &item.Content[contentIndex]
+				if part.Type != "output_text" || len(part.Logprobs) > 0 {
+					continue
+				}
+				// 只在文本一致时补全概率，避免把终态改写后的文本与旧概率配对。
+				if accumulated := a.textParts[[2]int{outputIndex, contentIndex}]; accumulated != nil && accumulated.text.String() == part.Text {
+					part.Logprobs = accumulated.logprobs
+				} else if part.Text == a.text.String() {
+					part.Logprobs = a.textLogprobs
+				}
+			}
+		}
 		if item.Type != "function_call" || item.Arguments != "" {
 			continue
 		}

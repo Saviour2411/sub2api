@@ -344,6 +344,7 @@ type ResponsesRequest struct {
 	Instructions       string              `json:"instructions,omitempty"`
 	Input              json.RawMessage     `json:"input"` // string or []ResponsesInputItem
 	MaxOutputTokens    *int                `json:"max_output_tokens,omitempty"`
+	TopLogprobs        *int                `json:"top_logprobs,omitempty"`
 	Temperature        *float64            `json:"temperature,omitempty"`
 	TopP               *float64            `json:"top_p,omitempty"`
 	Stream             bool                `json:"stream,omitempty"`
@@ -365,7 +366,7 @@ type ResponsesRequest struct {
 
 // ResponsesReasoning configures reasoning effort in the Responses API.
 type ResponsesReasoning struct {
-	Effort  string `json:"effort"`            // "low" | "medium" | "high" | "xhigh"
+	Effort  string `json:"effort,omitempty"`  // "low" | "medium" | "high" | "xhigh"
 	Summary string `json:"summary,omitempty"` // "auto" | "concise" | "detailed"
 }
 
@@ -450,6 +451,7 @@ type ResponsesContentPart struct {
 	Refusal               string                `json:"refusal,omitempty"`   // type=refusal
 	ImageURL              string                `json:"image_url,omitempty"` // data URI for input_image
 	Annotations           []ResponsesAnnotation `json:"annotations,omitempty"`
+	Logprobs              []json.RawMessage     `json:"logprobs,omitempty"`
 
 	// input_file fields.
 	Filename string `json:"filename,omitempty"`
@@ -766,11 +768,12 @@ type ResponsesStreamEvent struct {
 	Item *ResponsesOutput `json:"item,omitempty"`
 
 	// response.output_text.delta / response.output_text.done
-	OutputIndex  int    `json:"output_index,omitempty"`
-	ContentIndex int    `json:"content_index,omitempty"`
-	Delta        string `json:"delta,omitempty"`
-	Text         string `json:"text,omitempty"`
-	ItemID       string `json:"item_id,omitempty"`
+	OutputIndex  int               `json:"output_index,omitempty"`
+	ContentIndex int               `json:"content_index,omitempty"`
+	Delta        string            `json:"delta,omitempty"`
+	Text         string            `json:"text,omitempty"`
+	ItemID       string            `json:"item_id,omitempty"`
+	Logprobs     []json.RawMessage `json:"logprobs,omitempty"`
 
 	// response.function_call_arguments.delta / done
 	CallID    string `json:"call_id,omitempty"`
@@ -809,24 +812,28 @@ type ResponsesStreamEvent struct {
 
 // ChatCompletionsRequest is the request body for POST /v1/chat/completions.
 type ChatCompletionsRequest struct {
-	PromptCacheOptions  json.RawMessage    `json:"prompt_cache_options,omitempty"`
-	Model               string             `json:"model"`
-	Messages            []ChatMessage      `json:"messages"`
-	Instructions        string             `json:"instructions,omitempty"` // OpenAI Responses API compat
-	MaxTokens           *int               `json:"max_tokens,omitempty"`
-	MaxCompletionTokens *int               `json:"max_completion_tokens,omitempty"`
-	Temperature         *float64           `json:"temperature,omitempty"`
-	TopP                *float64           `json:"top_p,omitempty"`
-	Stream              bool               `json:"stream,omitempty"`
-	StreamOptions       *ChatStreamOptions `json:"stream_options,omitempty"`
-	Tools               []ChatTool         `json:"tools,omitempty"`
-	ParallelToolCalls   *bool              `json:"parallel_tool_calls,omitempty"`
-	ToolChoice          json.RawMessage    `json:"tool_choice,omitempty"`
-	ReasoningEffort     string             `json:"reasoning_effort,omitempty"` // "low" | "medium" | "high" | "xhigh"
-	ServiceTier         string             `json:"service_tier,omitempty"`
-	Stop                json.RawMessage    `json:"stop,omitempty"` // string or []string
-	ResponseFormat      json.RawMessage    `json:"response_format,omitempty"`
-	WebSearchOptions    json.RawMessage    `json:"web_search_options,omitempty"`
+	PromptCacheOptions  json.RawMessage     `json:"prompt_cache_options,omitempty"`
+	Model               string              `json:"model"`
+	Messages            []ChatMessage       `json:"messages"`
+	Instructions        string              `json:"instructions,omitempty"` // OpenAI Responses API compat
+	MaxTokens           *int                `json:"max_tokens,omitempty"`
+	MaxCompletionTokens *int                `json:"max_completion_tokens,omitempty"`
+	Logprobs            *bool               `json:"logprobs,omitempty"`
+	TopLogprobs         *int                `json:"top_logprobs,omitempty"`
+	Reasoning           *ResponsesReasoning `json:"reasoning,omitempty"`
+	Summary             string              `json:"summary,omitempty"`
+	Temperature         *float64            `json:"temperature,omitempty"`
+	TopP                *float64            `json:"top_p,omitempty"`
+	Stream              bool                `json:"stream,omitempty"`
+	StreamOptions       *ChatStreamOptions  `json:"stream_options,omitempty"`
+	Tools               []ChatTool          `json:"tools,omitempty"`
+	ParallelToolCalls   *bool               `json:"parallel_tool_calls,omitempty"`
+	ToolChoice          json.RawMessage     `json:"tool_choice,omitempty"`
+	ReasoningEffort     string              `json:"reasoning_effort,omitempty"` // "low" | "medium" | "high" | "xhigh"
+	ServiceTier         string              `json:"service_tier,omitempty"`
+	Stop                json.RawMessage     `json:"stop,omitempty"` // string or []string
+	ResponseFormat      json.RawMessage     `json:"response_format,omitempty"`
+	WebSearchOptions    json.RawMessage     `json:"web_search_options,omitempty"`
 
 	// Legacy function calling (deprecated but still supported)
 	Functions    []ChatFunction  `json:"functions,omitempty"`
@@ -943,9 +950,16 @@ type ChatCompletionsResponse struct {
 
 // ChatChoice is a single completion choice.
 type ChatChoice struct {
-	Index        int         `json:"index"`
-	Message      ChatMessage `json:"message"`
-	FinishReason string      `json:"finish_reason"` // "stop" | "length" | "tool_calls" | "content_filter"
+	Index        int           `json:"index"`
+	Message      ChatMessage   `json:"message"`
+	FinishReason string        `json:"finish_reason"` // "stop" | "length" | "tool_calls" | "content_filter"
+	Logprobs     *ChatLogprobs `json:"logprobs,omitempty"`
+}
+
+// ChatLogprobs 保留上游提供的 token、概率、字节及候选列表，不重新估算。
+type ChatLogprobs struct {
+	Content []json.RawMessage `json:"content"`
+	Refusal []json.RawMessage `json:"refusal"`
 }
 
 // ChatUsage holds token counts in Chat Completions format.
@@ -1031,9 +1045,10 @@ type ChatCompletionsChunk struct {
 
 // ChatChunkChoice is a single choice in a streaming chunk.
 type ChatChunkChoice struct {
-	Index        int       `json:"index"`
-	Delta        ChatDelta `json:"delta"`
-	FinishReason *string   `json:"finish_reason"` // pointer: null when not final
+	Index        int           `json:"index"`
+	Delta        ChatDelta     `json:"delta"`
+	FinishReason *string       `json:"finish_reason"` // pointer: null when not final
+	Logprobs     *ChatLogprobs `json:"logprobs,omitempty"`
 }
 
 // ChatDelta carries incremental content in a streaming chunk.

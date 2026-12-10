@@ -1,5 +1,15 @@
 # 二次开发功能台账
 
+## 2026-12-11 Chat → Responses 参数与 detailed 摘要修复
+
+新增 `CUST-PROTO-010`。针对AZ分组实测中的0上限被忽略、96被提高到128、概率字段及detailed摘要丢失，修复普通Chat转换：显式正数max_tokens/max_completion_tokens保留原值，后者优先；非正整数和错误字段类型返回400，不发送上游请求。`gateway.min_output_tokens`不再抬高Chat显式上限，其他协议的既有最低预算行为保持。供应商不支持的小预算由上游正常拒绝，不静默扩大客户预算。
+
+支持`reasoning.summary`及顶层`summary`兼容写法，允许auto/concise/detailed；两处同时填写不同模式返回400；Chat原生`reasoning_effort`优先，嵌套effort作为补充。未指定摘要时保留auto，不自动改成detailed。启用logprobs时请求Responses概率include，保留0—20的top_logprobs并校验依赖关系；更严格的模型限制仍由现有模型策略及上游决定。响应仅转发上游实际返回的token概率和候选，支持流式、非流式和空终态重建，不伪造缺失概率。
+
+新增转换层与完整网关转发回归，校验错误请求零上游调用、出站参数、摘要回传、概率及用量。原先要求提高Chat预算的测试改为精确保留客户端上限；其他协议测试保留。本次按正常CI与PR流程合入，不进行生产部署或版本发布。
+
+扩展回归补充：旧客户端在Responses入口发送Chat结构也共用转换器，对应旧测试从期望128改为精确期望请求中的64，工具和其他参数断言保留。首轮本地HTTP/2用例受临时下载环境禁用HTTP/2的设置影响，恢复测试环境后重跑，不修改这些HTTP/2用例或业务逻辑；失败日志单独保存。
+
 ## 2026-11-28 等待计数超时泄漏与假性队满修复
 
 关联 `CUST-BILL-008`、`CUST-OPS-001`。生产账号1102在20:15出现102次等待计数释放超时，活动实例继续续租残留的100个等待，导致Claude-AWSB-VIP普通请求被本地429拒绝。修复将本实例真实等待数作为纠偏依据：请求结束即减少本地计数，零值保留到Redis确认，既有续租任务补偿失败；绝对值写入和单调操作序号防止重复增减、旧快照及迟到命令恢复已结束的等待。保留旧计数格式及同伴实例字段，不清空共享Redis。
@@ -287,6 +297,7 @@ CI 测试夹具修复：隔离 Nginx 初次 warmup 曾在 TLS 就绪前执行而
 | `CUST-PROTO-007` | Responses 渠道监控请求格式 | `probe` 和 `quota_probe` 使用结构化 Responses `input` 消息数组，而不是普通字符串；`quota` 只读取额度，不构造 LLM 请求，上游同步不得退回非标准请求体。 | `backend/internal/service/channel_monitor_checker.go`、`frontend/src/components/admin/monitor/MonitorAdvancedRequestConfig.vue` | 兼容覆盖 |
 | `CUST-PROTO-008` | Anthropic 采样参数过滤 | 按最终上游模型精确匹配或末尾通配符匹配，在模型校验前删除根级 `temperature`、`top_k`、`top_p`；覆盖 Messages、令牌计数、API Key/OAuth、协议转换、直通和账号测试。可选择 Anthropic 分组停用整个功能；独立跳过 thinking 和 tool_choice 模型限制的开关默认关闭，受总开关、模型白名单及实际转发分组共同约束。无分组账号测试只保留采样过滤。 2026-11-12 上游适配：新增Claude 5.2规则时保留SkipThinkingValidation与SkipToolChoiceValidation及采样边界。 2026-11-18 上游适配：兼容转发接入metadata与一次401恢复，继续使用本地采样策略校验。 2026-11-20 上游适配：账号测试接入新模型 temperature 过滤，保留本地采样参数清洗和自定义测试提示词。 | `backend/internal/service/gateway_anthropic_sampling_filter.go`、`backend/internal/service/custom_feature_settings.go`、`frontend/src/views/admin/CustomFeaturesView.vue` | 生效中 |
 | `CUST-PROTO-009` | Anthropic 透传签名绑定保留 | Anthropic API Key 透传的 Messages 和 count_tokens 原样保留 `thinking.block_binding` 及其扩展字段，不因缺少、无关或账号覆写的 beta 头删除，也不自动补充绑定 beta。前缀不匹配校验由渠道执行，上游400沿用既有错误返回路径；普通非透传及其他字段的兼容清理保持原行为。 2026-11-12 上游适配：Claude 5.2规则合入后仍保留透传thinking.block_binding及扩展字段，不恢复无关清洗。 2026-11-18 上游适配：请求体与beta优化继续保留Anthropic透传签名及X-Session-ID，相关开关不变。 2026-11-27 上游适配：上游请求构造与工具恢复变化继续保留签名绑定透传和采样参数边界。 | `backend/internal/service/gateway_anthropic_passthrough.go`、`backend/internal/service/gateway_count_tokens.go`、`backend/internal/service/gateway_request.go`、`backend/internal/service/gateway_anthropic_passthrough_binding_test.go` | 待发布 |
+| `CUST-PROTO-010` | Chat 与 Responses 参数及概率兼容 | Chat 显式正数输出上限原样转换，不受最低预算抬高；0、负数及概率参数错误返回400。支持顶层 summary 与 reasoning.summary，保留 detailed/concise/auto，未指定时仍用auto；冲突的摘要模式拒绝，reasoning_effort优先于嵌套effort。logprobs=true转换为Responses include，top_logprobs范围0—20；保留上游概率到流式、非流式及空终态聚合的Chat响应，不填造上游缺失的数据。既有模型能力过滤、原生Chat和特殊Responses形状分支不变。 | `backend/internal/pkg/apicompat/chatcompletions_to_responses.go`、`backend/internal/pkg/apicompat/responses_to_chatcompletions.go`、`backend/internal/service/openai_gateway_chat_completions.go` | 生效中 |
 
 ### 账号与运维测试
 

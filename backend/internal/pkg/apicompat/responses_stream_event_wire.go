@@ -33,6 +33,9 @@ func (e ResponsesStreamEvent) MarshalJSON() ([]byte, error) {
 		} else {
 			m["delta"] = e.Delta
 		}
+		if e.Logprobs != nil {
+			m["logprobs"] = e.Logprobs
+		}
 		return json.Marshal(m)
 
 	case "response.output_text.annotation.added":
@@ -147,8 +150,12 @@ func (e ResponsesStreamEvent) putItemID(m map[string]any) {
 func outputTextPartWire(part *ResponsesContentPart) map[string]any {
 	text := ""
 	annotations := []any{}
+	logprobs := []json.RawMessage{}
 	if part != nil {
 		text = part.Text
+		if part.Logprobs != nil {
+			logprobs = part.Logprobs
+		}
 		if len(part.Annotations) > 0 {
 			annotations = make([]any, len(part.Annotations))
 			for i, ann := range part.Annotations {
@@ -160,7 +167,7 @@ func outputTextPartWire(part *ResponsesContentPart) map[string]any {
 		"type":        "output_text",
 		"text":        text,
 		"annotations": annotations,
-		"logprobs":    []any{},
+		"logprobs":    logprobs,
 	}
 }
 
