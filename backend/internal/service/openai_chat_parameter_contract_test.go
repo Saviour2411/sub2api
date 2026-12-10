@@ -57,7 +57,7 @@ func TestForwardAsChatCompletions_ParameterRoundTrip(t *testing.T) {
 				}
 				var wire strings.Builder
 				for _, event := range events {
-					wire.WriteString("data: " + event + "\n\n")
+					_, _ = wire.WriteString("data: " + event + "\n\n")
 				}
 				upstream := &httpUpstreamRecorder{resp: &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(wire.String()))}}
 				recorder := httptest.NewRecorder()
