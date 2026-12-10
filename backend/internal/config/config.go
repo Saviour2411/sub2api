@@ -1064,8 +1064,7 @@ const (
 
 // GatewayConfig API网关相关配置
 type GatewayConfig struct {
-	// MinOutputTokens is the minimum max_output_tokens used when
-	// converting Chat Completions or Anthropic requests to Responses.
+	// MinOutputTokens 保留兼容转换的最低输出预算；Chat 请求显式指定的上限不抬高。
 	MinOutputTokens int `mapstructure:"min_output_tokens"`
 	// 等待上游响应头的超时时间（秒），0表示无超时
 	// 注意：这不影响流式数据传输，只控制等待响应头的时间

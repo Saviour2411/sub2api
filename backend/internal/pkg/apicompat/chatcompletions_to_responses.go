@@ -21,11 +21,33 @@ func ChatCompletionsToResponses(req *ChatCompletionsRequest) (*ResponsesRequest,
 	return ChatCompletionsToResponsesWithMinOutputTokens(req, DefaultMinMaxOutputTokens)
 }
 
-// ChatCompletionsToResponsesWithMinOutputTokens converts a Chat Completions
-// request using the supplied max_output_tokens floor.
-func ChatCompletionsToResponsesWithMinOutputTokens(req *ChatCompletionsRequest, minOutputTokens int) (*ResponsesRequest, error) {
-	if err := openai.ValidateGPT61ReasoningEffort(req.Model, req.ReasoningEffort); err != nil {
+// ChatCompletionsToResponsesWithMinOutputTokens 保留旧调用签名；Chat 显式指定的
+// 输出上限不再被最低预算提高，供应商不支持的小预算由上游正常拒绝。
+func ChatCompletionsToResponsesWithMinOutputTokens(req *ChatCompletionsRequest, _ int) (*ResponsesRequest, error) {
+	reasoning, err := chatResponsesReasoning(req)
+	if err != nil {
 		return nil, err
+	}
+	effort := ""
+	if reasoning != nil {
+		effort = reasoning.Effort
+	}
+	if err := openai.ValidateGPT61ReasoningEffort(req.Model, effort); err != nil {
+		return nil, err
+	}
+	if req.MaxTokens != nil && *req.MaxTokens <= 0 {
+		return nil, fmt.Errorf("max_tokens must be greater than 0")
+	}
+	if req.MaxCompletionTokens != nil && *req.MaxCompletionTokens <= 0 {
+		return nil, fmt.Errorf("max_completion_tokens must be greater than 0")
+	}
+	if req.TopLogprobs != nil {
+		if *req.TopLogprobs < 0 || *req.TopLogprobs > 20 {
+			return nil, fmt.Errorf("top_logprobs must be between 0 and 20")
+		}
+		if req.Logprobs == nil || !*req.Logprobs {
+			return nil, fmt.Errorf("top_logprobs requires logprobs=true")
+		}
 	}
 	input, err := convertChatMessagesToResponsesInput(req.Messages)
 	if err != nil {
@@ -46,11 +68,16 @@ func ChatCompletionsToResponsesWithMinOutputTokens(req *ChatCompletionsRequest, 
 		ServiceTier:        req.ServiceTier,
 		PromptCacheOptions: req.PromptCacheOptions,
 		ParallelToolCalls:  req.ParallelToolCalls,
+		Reasoning:          reasoning,
+	}
+	if req.Logprobs != nil && *req.Logprobs {
+		out.Include = append(out.Include, "message.output_text.logprobs")
+		out.TopLogprobs = req.TopLogprobs
 	}
 
 	// Reasoning models (gpt-5.x) do not accept sampling parameters.
 	// See isReasoningModel in anthropic_to_responses.go.
-	if !isReasoningModel(req.Model) || (openai.IsGPT6SolOrLunaModelSpelling(req.Model) && req.ReasoningEffort == "none") {
+	if !isReasoningModel(req.Model) || (openai.IsGPT6SolOrLunaModelSpelling(req.Model) && effort == "none") {
 		out.Temperature = req.Temperature
 		out.TopP = req.TopP
 	}
@@ -68,18 +95,7 @@ func ChatCompletionsToResponsesWithMinOutputTokens(req *ChatCompletionsRequest, 
 	}
 	if maxTokens > 0 {
 		v := maxTokens
-		if v < minOutputTokens {
-			v = minOutputTokens
-		}
 		out.MaxOutputTokens = &v
-	}
-
-	// reasoning_effort → reasoning.effort + reasoning.summary="auto"
-	if req.ReasoningEffort != "" {
-		out.Reasoning = &ResponsesReasoning{
-			Effort:  req.ReasoningEffort,
-			Summary: "auto",
-		}
 	}
 
 	if format := chatResponseFormatToResponsesTextFormat(req.ResponseFormat); len(format) > 0 {
@@ -111,6 +127,35 @@ func ChatCompletionsToResponsesWithMinOutputTokens(req *ChatCompletionsRequest, 
 	}
 
 	return out, nil
+}
+
+func chatResponsesReasoning(req *ChatCompletionsRequest) (*ResponsesReasoning, error) {
+	r := ResponsesReasoning{}
+	if req.Reasoning != nil {
+		r = *req.Reasoning
+	}
+	// Chat 的原生强度字段优先；reasoning 对象可补充摘要或缺失的强度。
+	if req.ReasoningEffort != "" {
+		r.Effort = req.ReasoningEffort
+	}
+	if req.Summary != "" {
+		if r.Summary != "" && r.Summary != req.Summary {
+			return nil, fmt.Errorf("summary conflicts with reasoning.summary")
+		}
+		r.Summary = req.Summary
+	}
+	switch r.Summary {
+	case "", "auto", "concise", "detailed":
+	default:
+		return nil, fmt.Errorf("reasoning.summary must be auto, concise or detailed")
+	}
+	if r.Effort == "" && r.Summary == "" {
+		return nil, nil
+	}
+	if r.Summary == "" {
+		r.Summary = "auto"
+	}
+	return &r, nil
 }
 
 // convertChatMessagesToResponsesInput converts the Chat Completions messages
