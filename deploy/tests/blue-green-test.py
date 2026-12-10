@@ -7,7 +7,6 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
-import os
 import tempfile
 import time
 import unittest
@@ -146,6 +145,40 @@ class BlueGreenTests(unittest.TestCase):
     def release(self, number):
         sha = f"{number:040x}"
         return {"sha":sha,"image":"app@sha256:"+f"{number:064x}","ci_sha":sha,"ci":"success","security":"success","compatible_from":self.deployment.state["slots"][self.deployment.state["active"]]["sha"],"migration_class":"none"}
+
+    def test_nginx_workers_ignore_other_pid_namespaces(self):
+        proc = self.directory / "proc"
+        (proc / "self/ns").mkdir(parents=True)
+        (proc / "self/ns/pid").symlink_to("pid:[1]")
+        for pid, namespace, command, tick in (
+            (101, "pid:[1]", b"nginx: worker process", "123"),
+            (102, "pid:[2]", b"nginx: worker process", "456"),
+            (103, "pid:[1]", b"nginx: master process", "789"),
+            (104, "pid:[1]", b"nginx: worker process is shutting down", "124"),
+        ):
+            entry = proc / str(pid)
+            (entry / "ns").mkdir(parents=True)
+            (entry / "ns/pid").symlink_to(namespace)
+            (entry / "cmdline").write_bytes(command)
+            (entry / "stat").write_text(f"{pid} (nginx) " + " ".join(["0"] * 19 + [tick]))
+        # 进程在扫描时退出，不应妨碍其他候选身份核对。
+        (proc / "105").mkdir()
+        with patch.object(bg, "Path", side_effect=lambda path: proc if path == "/proc" else Path(path)):
+            self.assertEqual({"101": "123", "104": "124"}, bg.Deployment.nginx_workers(self.deployment))
+            with patch.object(self.deployment, "nginx_workers", side_effect=lambda: bg.Deployment.nginx_workers(self.deployment)):
+                self.deployment.state["old_workers"] = {"102": "456"}
+                self.assertFalse(self.deployment.old_workers_present())
+                self.deployment.state["old_workers"] = {"101": "123"}
+                self.assertTrue(self.deployment.old_workers_present())
+                self.deployment.state["old_workers"] = {"101": "old-tick"}
+                self.assertFalse(self.deployment.old_workers_present())
+
+    def test_nginx_workers_require_own_pid_namespace(self):
+        proc = self.directory / "missing-proc"
+        proc.mkdir()
+        with patch.object(bg, "Path", return_value=proc):
+            with self.assertRaises(FileNotFoundError):
+                bg.Deployment.nginx_workers(self.deployment)
 
     def test_missing_migration_state_refuses_adoption(self):
         self.deployment.state_path.unlink()
