@@ -33,12 +33,13 @@ type ModelQualityCall struct {
 }
 
 type ModelQualityQuestion struct {
-	ID           string           `json:"id"`
-	Name         string           `json:"name"`
-	Prompt       string           `json:"prompt"`
-	SystemPrompt string           `json:"system_prompt,omitempty"`
-	OutputType   string           `json:"output_type"`
-	Rule         ModelQualityRule `json:"rule"`
+	ID            string            `json:"id"`
+	Name          string            `json:"name"`
+	Prompt        string            `json:"prompt"`
+	SystemPrompt  string            `json:"system_prompt,omitempty"`
+	OutputType    string            `json:"output_type"`
+	Rule          ModelQualityRule  `json:"rule"`
+	JudgeOverride *ModelQualityCall `json:"judge_override,omitempty"`
 }
 
 type ModelQualityRule struct {
@@ -64,11 +65,26 @@ type ModelQualityV2Config struct {
 	SchemaVersion          int                         `json:"schema_version"`
 	Enabled                bool                        `json:"enabled"`
 	Version                int                         `json:"version"`
+	DefaultJudge           *ModelQualityCall           `json:"default_judge,omitempty"`
 	Questions              []ModelQualityQuestion      `json:"questions"`
 	Groups                 []ModelQualityV2GroupConfig `json:"groups"`
 	Endpoint               string                      `json:"endpoint,omitempty"`
 	PauseReason            string                      `json:"pause_reason,omitempty"`
 	InitializationRequired bool                        `json:"initialization_required"`
+}
+
+// JudgeFor 在创建任务前解析判题请求。旧版 rule.judge 只用于已创建任务的快照。
+func (c *ModelQualityV2Config) JudgeFor(q ModelQualityQuestion, target *ModelQualityCall) *ModelQualityCall {
+	if q.Rule.Kind != "model" {
+		return nil
+	}
+	if q.JudgeOverride != nil {
+		return q.JudgeOverride
+	}
+	if c.DefaultJudge != nil {
+		return c.DefaultJudge
+	}
+	return target
 }
 
 type ModelQualityPhase struct {
