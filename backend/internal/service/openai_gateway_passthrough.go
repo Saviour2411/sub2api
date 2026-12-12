@@ -1768,6 +1768,29 @@ var openAIStreamErrorStatusPaths = []string{
 	"status",
 }
 
+// 优先使用明确的 HTTP 状态，兼容中转只在错误码里返回 upstream_http_502 的情况。
+// 只识别完整字段，避免把报错文案里的数字或截断的错误码当作服务故障。
+func openAIStreamStructuredStatus(payload []byte) int {
+	for _, path := range openAIStreamErrorStatusPaths {
+		value := strings.TrimSpace(gjson.GetBytes(payload, path).String())
+		if len(value) == 3 {
+			if status, err := strconv.Atoi(value); err == nil && status >= 400 && status < 600 {
+				return status
+			}
+		}
+	}
+	for _, path := range []string{"response.error.code", "error.code", "code", "response.error.upstream_code", "error.upstream_code", "upstream_code"} {
+		code := strings.ToLower(strings.TrimSpace(gjson.GetBytes(payload, path).String()))
+		code = strings.TrimPrefix(code, "upstream_http_")
+		if len(code) == 3 && code[0] == '5' {
+			if status, err := strconv.Atoi(code); err == nil {
+				return status
+			}
+		}
+	}
+	return 0
+}
+
 func openAIStreamFailedEventSemanticStatus(payload []byte, message string) int {
 	if isOpenAIContextWindowError(message, payload) {
 		return http.StatusBadRequest
@@ -1782,11 +1805,10 @@ func openAIStreamFailedEventSemanticStatus(payload []byte, message string) int {
 		errType = strings.ToLower(strings.TrimSpace(gjson.GetBytes(payload, "error.type").String()))
 	}
 	combined := strings.TrimSpace(errType + " " + code + " " + strings.ToLower(strings.TrimSpace(message)))
-	for _, path := range openAIStreamErrorStatusPaths {
-		if status := int(gjson.GetBytes(payload, path).Int()); status == http.StatusUnauthorized ||
-			status == http.StatusForbidden || status == http.StatusTooManyRequests || status == 529 {
-			return status
-		}
+	status := openAIStreamStructuredStatus(payload)
+	switch status {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests, 529:
+		return status
 	}
 	switch {
 	case strings.Contains(errType, "invalid_request"):
@@ -1796,10 +1818,10 @@ func openAIStreamFailedEventSemanticStatus(payload []byte, message string) int {
 		strings.Contains(combined, "moderation_blocked") ||
 		strings.Contains(combined, "policy_violation"):
 		return http.StatusBadRequest
+	case status >= 500:
+		return status
 	case strings.Contains(combined, "rate_limit"):
 		return http.StatusTooManyRequests
-	case strings.Contains(errType, "invalid_request"):
-		return http.StatusBadRequest
 	case strings.Contains(combined, "authentication") || strings.Contains(combined, "unauthorized") || strings.Contains(combined, "invalid_api_key"):
 		return http.StatusUnauthorized
 	case strings.Contains(combined, "permission") || strings.Contains(combined, "forbidden") || strings.Contains(combined, "access denied"):
@@ -1818,13 +1840,9 @@ func openAIStreamFailureStatus(payload []byte, message string) int {
 		return http.StatusBadGateway
 	}
 	semanticStatus := openAIStreamFailedEventSemanticStatus(payload, message)
-	switch semanticStatus {
-	case http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests, 529:
+	if semanticStatus == http.StatusUnauthorized || semanticStatus == http.StatusForbidden ||
+		semanticStatus == http.StatusTooManyRequests || semanticStatus >= 500 {
 		return semanticStatus
-	case http.StatusServiceUnavailable:
-		if isOpenAIUpstreamCapacityShedEvent(payload) {
-			return semanticStatus
-		}
 	}
 	return http.StatusBadGateway
 }
@@ -2061,6 +2079,10 @@ func openAIStreamErrorEventShouldFailover(payload []byte, message string) bool {
 	case http.StatusUnauthorized, http.StatusTooManyRequests, 529:
 		return true
 	}
+	// 未识别的事件也会映射到 502，只有明确的 5xx 才能让普通 error 帧触发换号。
+	if semanticStatus >= 500 && openAIStreamStructuredStatus(payload) >= 500 {
+		return true
+	}
 	if semanticStatus == http.StatusBadGateway && IsOpenAIUpstreamStreamErrorCode(openAIStreamFailedEventErrorCode(payload)) {
 		return true
 	}
@@ -2084,7 +2106,8 @@ func (s *OpenAIGatewayService) handleOpenAIStreamTerminalAccountSideEffects(
 	canonicalModel ...string,
 ) (int, bool) {
 	statusCode := openAIStreamFailureStatus(payload, message)
-	if statusCode == http.StatusServiceUnavailable && (account == nil || account.Platform != PlatformOpenAI) {
+	// 普通 503 只参与故障切换，沿用原来仅对容量降载执行账号侧处理的规则。
+	if statusCode == http.StatusServiceUnavailable && (account == nil || account.Platform != PlatformOpenAI || !isOpenAIUpstreamCapacityShedEvent(payload)) {
 		return statusCode, false
 	}
 	switch statusCode {

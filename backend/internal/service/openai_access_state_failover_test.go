@@ -276,14 +276,53 @@ func TestOpenAIStreamCredentialFailureHonorsErrorStatusAlias(t *testing.T) {
 	require.False(t, openAIStreamCredentialAuthFailure([]byte(`{"type":"response.failed","response":{"error":{"code":"server_error","status":500,"message":"transient upstream failure"}}}`)))
 }
 
-// 上游把 status 报成 5xx 时仍然是通用上游故障：既不改账号状态，也不冒充认证/限流。
-func TestOpenAIStreamErrorStatusAliasKeepsGeneric5xxUnclassified(t *testing.T) {
+func TestOpenAIStreamErrorStatusAliasPreservesServerFailure(t *testing.T) {
 	payload := []byte(`{"type":"response.failed","response":{"error":{"code":"server_error","status":500,"type":"server_error","message":"rv_shape_invalid: temporary response validation failure after partial output; retry your request if your client can recover partial output."},"id":"resp_0","object":"response","status":"failed"},"sequence_number":80}`)
 	message := extractOpenAISSEErrorMessage(payload)
 
-	require.Equal(t, http.StatusBadGateway, openAIStreamFailureStatus(payload, message))
+	require.Equal(t, http.StatusInternalServerError, openAIStreamFailureStatus(payload, message))
 	require.False(t, openAIStreamCredentialAuthFailure(payload))
 	require.True(t, openAIStreamFailedEventShouldFailover(payload, message))
+}
+
+func TestOpenAIStreamStructured5xxFailover(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		body   string
+		status int
+	}{
+		{"上游拒绝文案", `{"type":"response.failed","response":{"status":"failed","error":{"type":"upstream_error","code":"upstream_http_502","status":502,"status_code":502,"message":"Upstream access forbidden, please contact administrator"}}}`, 502},
+		{"字符串状态", `{"type":"error","error":{"status":"503","message":"permission denied"}}`, 503},
+		{"顶层状态", `{"type":"error","status_code":500,"message":"authentication failed"}`, 500},
+		{"仅错误码", `{"type":"response.failed","response":{"error":{"code":"upstream_http_502","message":"forbidden"}}}`, 502},
+		{"仅上游错误码", `{"type":"error","error":{"code":"upstream_error","upstream_code":"UPSTREAM_HTTP_503","message":"access denied"}}`, 503},
+		{"顶层数字错误码", `{"type":"error","code":504,"message":"forbidden"}`, 504},
+		{"状态优先于错误码", `{"type":"error","error":{"status_code":599,"code":"upstream_http_502","message":"forbidden"}}`, 599},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			payload := []byte(tt.body)
+			message := extractOpenAISSEErrorMessage(payload)
+			require.Equal(t, tt.status, openAIStreamFailedEventSemanticStatus(payload, message))
+			require.Equal(t, tt.status, openAIStreamFailureStatus(payload, message))
+			require.True(t, openAIStreamFailedEventShouldFailover(payload, message))
+			require.True(t, openAIStreamErrorEventShouldFailover(payload, message))
+		})
+	}
+}
+
+func TestOpenAIStreamStructured5xxBoundaries(t *testing.T) {
+	for _, body := range []string{
+		`{"type":"error","error":{"status":403,"code":"upstream_http_502","message":"forbidden"}}`,
+		`{"type":"error","error":{"code":"upstream_http_502_extra","message":"forbidden"}}`,
+		`{"type":"error","error":{"status":600,"message":"forbidden upstream_http_502"}}`,
+		`{"type":"error","error":{"status":503,"code":"context_length_exceeded","message":"input exceeds the context window"}}`,
+		`{"type":"error","error":{"status":500,"code":"content_policy_violation","message":"blocked"}}`,
+	} {
+		payload := []byte(body)
+		message := extractOpenAISSEErrorMessage(payload)
+		require.False(t, openAIStreamFailedEventShouldFailover(payload, message), body)
+		require.False(t, openAIStreamErrorEventShouldFailover(payload, message), body)
+	}
 }
 
 func TestOpenAIStreamBareErrorUsesSemanticFailover(t *testing.T) {
