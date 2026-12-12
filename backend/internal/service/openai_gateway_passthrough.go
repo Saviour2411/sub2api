@@ -258,6 +258,15 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 	if policyModel == "" {
 		policyModel = reqModel
 	}
+	if cappedBody, changed, ceilingErr := enforceOpenAIGPT63PersistentCeilingFromContext(ctx, account, policyModel, body); ceilingErr != nil {
+		if IsReasoningEffortPolicyDenied(ceilingErr) {
+			writeOpenAIReasoningEffortPolicyDeniedResponse(c, ceilingErr)
+		}
+		return nil, ceilingErr
+	} else if changed {
+		body = cappedBody
+		reasoningEffort = extractOpenAIReasoningEffortFromBody(body, policyModel, reqModel)
+	}
 	updatedBody, policyErr := s.applyOpenAIFastPolicyToBody(ctx, account, policyModel, body)
 	if policyErr != nil {
 		var blocked *OpenAIFastBlockedError
@@ -486,7 +495,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			firstTokenAttempt.setAcceptedCallback(releasePassthroughRequestBody)
 			firstTokenAttempt.wrapResponse(resp, c, firstTokenProtocolSSE)
 			result, handleErr := s.handleStreamingResponsePassthroughOnAccepted(
-				ctx, resp, c, account, startTime, reqModel, upstreamPassthroughModel, releasePassthroughRequestBody,
+				ctx, resp, c, account, startTime, reqModel, upstreamPassthroughModel, releasePassthroughRequestBody, actualModel,
 			)
 			attemptErr := finishOpenAIUpstreamAttemptError(firstTokenAttempt, handleErr)
 			if isOpenAIRequestSentPluginError(attemptErr) {
@@ -521,7 +530,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			clientDisconnect = result.clientDisconnect
 		} else {
 			firstTokenAttempt.wrapResponse(resp, c, firstTokenProtocolOpenAICompact)
-			result, handleErr := s.handleNonStreamingResponsePassthrough(ctx, resp, c, account, reqModel, upstreamPassthroughModel)
+			result, handleErr := s.handleNonStreamingResponsePassthrough(ctx, resp, c, account, reqModel, upstreamPassthroughModel, actualModel)
 			attemptErr := finishOpenAIUpstreamAttemptError(firstTokenAttempt, handleErr)
 			if isOpenAIRequestSentPluginError(attemptErr) {
 				_ = resp.Body.Close()
@@ -2326,7 +2335,10 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughOnAccepted(
 	originalModel string,
 	mappedModel string,
 	onAccepted func(),
+	forwardedModel ...string,
 ) (*openaiStreamingResultPassthrough, error) {
+	// 终态冷却按本轮真实出站型号归因，客户端型号回写仍只看原有映射。
+	terminalModel := firstNonEmpty(firstNonEmpty(forwardedModel...), mappedModel)
 	notifyAccepted := sync.OnceFunc(func() {
 		if onAccepted != nil {
 			onAccepted()
@@ -2497,7 +2509,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughOnAccepted(
 			})
 		}
 		if bareErrorAccountSideEffectsPending {
-			s.handleOpenAIStreamTerminalAccountSideEffects(c, account, bareErrorPayload, failedMessage, resp.Header, mappedModel)
+			s.handleOpenAIStreamTerminalAccountSideEffects(c, account, bareErrorPayload, failedMessage, resp.Header, terminalModel)
 			bareErrorAccountSideEffectsPending = false
 			if !afterOutputFailureRecorded {
 				// The bare error is the only failure signal when the upstream ends
@@ -2667,7 +2679,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughOnAccepted(
 						// account health; EOF synthesis applies the pending effect.
 						bareErrorAccountSideEffectsPending = true
 					} else {
-						s.handleOpenAIStreamTerminalAccountSideEffects(c, account, dataBytes, failedMessage, resp.Header, mappedModel)
+						s.handleOpenAIStreamTerminalAccountSideEffects(c, account, dataBytes, failedMessage, resp.Header, terminalModel)
 						bareErrorAccountSideEffectsPending = false
 						if !afterOutputFailureRecorded {
 							// The stream cannot be replayed after semantic output. Preserve the
@@ -2688,7 +2700,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthroughOnAccepted(
 					}
 					if shouldFailover {
 						return resultWithUsage(),
-							s.newOpenAIStreamFailoverErrorWithModel(c, account, true, upstreamRequestID, dataBytes, failedMessage, mappedModel, resp.Header)
+							s.newOpenAIStreamFailoverErrorWithModel(c, account, true, upstreamRequestID, dataBytes, failedMessage, terminalModel, resp.Header)
 					}
 					if !cyberHit && !sawBareError {
 						if status, errType, errMsg, matched := applyOpenAIStreamFailedErrorPassthroughRule(c, account.Platform, dataBytes, failedMessage); matched {
@@ -2874,6 +2886,7 @@ func (s *OpenAIGatewayService) handleNonStreamingResponsePassthrough(
 	account *Account,
 	originalModel string,
 	mappedModel string,
+	forwardedModel ...string,
 ) (*openaiNonStreamingResultPassthrough, error) {
 	body, err := ReadUpstreamResponseBody(resp.Body, s.cfg, c, openAITooLargeError)
 	if err != nil {
@@ -2902,13 +2915,13 @@ func (s *OpenAIGatewayService) handleNonStreamingResponsePassthrough(
 		// JSON path when the body carries usage so the request is not recorded
 		// with zero usage through the SSE bridge (#9267).
 		if bodyLooksLikeSSE {
-			return s.handlePassthroughSSEToJSON(resp, c, account, body, originalModel, mappedModel)
+			return s.handlePassthroughSSEToJSON(resp, c, account, body, originalModel, mappedModel, forwardedModel...)
 		}
 		if _, usageOK := extractOpenAIUsageFromJSONBytes(body); !usageOK {
-			return s.handlePassthroughSSEToJSON(resp, c, account, body, originalModel, mappedModel)
+			return s.handlePassthroughSSEToJSON(resp, c, account, body, originalModel, mappedModel, forwardedModel...)
 		}
 	} else if account != nil && account.Type == AccountTypeOAuth && bodyLooksLikeSSE {
-		return s.handlePassthroughSSEToJSON(resp, c, account, body, originalModel, mappedModel)
+		return s.handlePassthroughSSEToJSON(resp, c, account, body, originalModel, mappedModel, forwardedModel...)
 	}
 
 	usage := &OpenAIUsage{}
@@ -2966,7 +2979,8 @@ func (s *OpenAIGatewayService) handleNonStreamingResponsePassthrough(
 // response for the passthrough path. It mirrors handleSSEToJSON while
 // preserving passthrough payloads, except compact-only model remapping may
 // rewrite model fields back to the original requested model.
-func (s *OpenAIGatewayService) handlePassthroughSSEToJSON(resp *http.Response, c *gin.Context, account *Account, body []byte, originalModel string, mappedModel string) (*openaiNonStreamingResultPassthrough, error) {
+func (s *OpenAIGatewayService) handlePassthroughSSEToJSON(resp *http.Response, c *gin.Context, account *Account, body []byte, originalModel string, mappedModel string, forwardedModel ...string) (*openaiNonStreamingResultPassthrough, error) {
+	terminalModel := firstNonEmpty(firstNonEmpty(forwardedModel...), mappedModel)
 	bodyText := string(body)
 	terminalType, terminalPayload, terminalOK := extractOpenAISSETerminalEvent(bodyText)
 	if terminalOK && (terminalType == "response.failed" || terminalType == "error") {
@@ -2977,7 +2991,7 @@ func (s *OpenAIGatewayService) handlePassthroughSSEToJSON(resp *http.Response, c
 		if compactErr := newOpenAICompactFallbackSignal(c, terminalPayload, msg); compactErr != nil {
 			return nil, compactErr
 		}
-		if failoverErr := s.nonStreamingTerminalFailureFailover(c, resp, account, true, terminalType, terminalPayload, msg, mappedModel); failoverErr != nil {
+		if failoverErr := s.nonStreamingTerminalFailureFailover(c, resp, account, true, terminalType, terminalPayload, msg, terminalModel); failoverErr != nil {
 			return nil, failoverErr
 		}
 		return nil, NewUpstreamOutcomeError(

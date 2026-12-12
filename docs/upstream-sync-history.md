@@ -15838,3 +15838,242 @@ Windows格式失败来自`git archive`继承`core.autocrlf`：同一Git blob为L
 - 原始243迁移已执行，账本330增至331，其余旧摘要保持。两个临时监控provider CHECK保护在新旧并存时有效，23:03:35旧绿退役完成后自动解除，迁移结构与账本复核通过。
 - 旧绿在一小时排空后依正式工作流策略强退，退出137、非OOM，清理1236条归属；用量完整性未知。生产最终stable、pending为空，数据挂载、配置与资源参数保持，双入口健康，真实用量继续入库；不能将短期探针与日志模式检查当作强退无损或逐笔对账。
 - 自动版本提交`bc579f4178b7d8237e255ec82277533a733cf140`已快进到本地主线，标签不移动；本轮上线记录和两份历史独立归档main，不再打tag或部署。完整验收、附件摘要、旧槽风险及最终主线核验方式见`docs/operations/2026-12-09-v0.1.275-release.md`。
+
+## 2026-12-12 上游 0.2.29 本地同步
+
+- 验收时间 `2026-12-12T20:00:40+08:00`（北京时间）。状态为本地完整集成，保留两项历史检查差异，尚未发布。用户批准先提交原有 4 个路径，再按集中审批方案执行本地同步。无 stash、推送、PR、部署及生产数据操作。
+- 目标分支 `main`。同步前的工作树整理提交为 `70651f2a4ab0b6a872af65500da489b71885317f`（dreameel 独立视频分流与二开记录）、`b4a7f417bf348e925df66ae43e274093253d5d00`（Gemini 接口文档及忽略例外）。
+- `LOCAL_PRE_SYNC_SHA=b4a7f417bf348e925df66ae43e274093253d5d00`。备份分支 `backup/pre-upstream-sync-20261212-185925-b4a7f417b`，同步分支 `sync/upstream-20261212-b0d971761`。
+- 上游 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) 的 `main`。固定 `UPSTREAM_OLD_SHA=fa5fcab5f0e3f347aaed94ae038a2f7896b4932b`（不含），`UPSTREAM_NEW_SHA=b0d97176144fddc6e860a011bb43e10397650165`（含）。`ACTUAL_MERGE_BASE=fa5fcab5f0e3f347aaed94ae038a2f7896b4932b`，旧基线为双方祖先。
+- `LAST_FULLY_INTEGRATED_UPSTREAM_SHA=b0d97176144fddc6e860a011bb43e10397650165`。全部 22 个上游提交经 `git merge --no-ff --no-commit b0d97176144fddc6e860a011bb43e10397650165` 集成，统一映射至本地合并提交 `0a8b868850bd1dc52ac6d2b2d58299673de62edc`。保留上游父子关系，兼容修复、相关测试与二开记录一并提交。
+- 按直接改动或合并节点携带的本地适配计数，Applied 7、Applied + Overridden 15、Already Applied 0、Skipped 0、Deferred 0、未解决 Conflict 0。合并提交相对同步前变动 88 个路径，最后单独追加本记录。
+
+### 逐提交处理
+
+| 上游 SHA | 结果 | 内容与原因 |
+| --- | --- | --- |
+| `98e6ae4a33dda63e8fd0f98ccb7b8495342e59ed` | Applied + Overridden | 自动用卡窗口和管理表单。同步保留首次恢复快照 |
+| `87d122ded648e96a74bcdb1c5ab92fabd29cc1b5` | Applied | 删除赞助条目和无引用图片 |
+| `2ce3a26f2e54120245803d53fef77d702015a3ee` | Applied | 合入同期主线的赞助更新 |
+| `150f8af16fbe5a857675fe93bb81196944473044` | Applied + Overridden | 窗口验证与状态机。按重读记录统一选卡及恢复代次 |
+| `741c287a78c0d70dbfeaed0c7d2ee7a84f962495` | Applied + Overridden | 合入额度窗口功能，保留本地幂等恢复 |
+| `3406fe721e5407d86ac94ebe28b4dfe70e8a0b6d` | Applied + Overridden | 真实出站型号冷却。单独传给终态处理，保留首 Token 和客户端显示 |
+| `06b3593160b0b7659c19fea636b19c3a8725318c` | Applied + Overridden | 合入别名冷却，保留透传双流控制 |
+| `a47c0f6450dce2ede5b28295024aebc5d05a9b98` | Applied + Overridden | Go 1.27.5 与 x/net 0.64.0。按依赖图更新校验和并保留本地 lint 要求 |
+| `b87e267281b2be14ae63535719a7eae2e24a28b1` | Applied + Overridden | 合入工具链升级，保留本地 CI、发布与安全检查 |
+| `afa162bea9f594862f8f4aad680c946de6b306ee` | Applied + Overridden | 中转 default 回显开关。复制账号测试对接本地带计划复制接口 |
+| `1d7159208438c375799e86315c06655341a94733` | Applied | 限定为自定义 HTTP(S) 中转地址 |
+| `386c4d917214305d3d7d747e16b0be2095bbc9ce` | Applied | 按生效地址校验、变更时避免继承旧选择 |
+| `cb0813959bfbe43702f7eaf4067589bafa0b2f4e` | Applied + Overridden | 合入计费选项，保留真实凭据与 Free Fast |
+| `41e965a28938774dd66cbffefcb8d481a5843921` | Applied + Overridden | 6.3 清单、价卡与能力。独立计费归一化增加日期快照，保留原有长上下文逻辑 |
+| `b8ef759a031cc1f01c1d95ea827f2aa5057f1a2b` | Applied + Overridden | 持久推理限制。保留透传双流标志和 WS 逐帧映射 |
+| `9484b4a444354e0d27f72d079e652f46d1df412a` | Applied + Overridden | 已提交响应与组合分组。保留逐轮摘要和失败隔离 |
+| `bbd68808cb6dd01c399559ce2dd833ecdf6add51` | Applied | Chat 与回退路径采样清理、保留日期快照 |
+| `41b008d5e8fb0038dda43071bde2ccf27cf01d90` | Applied | 原生、透传和 WS 请求校验 |
+| `0d7224fe24db02590a8261accaba8962247f2690` | Applied | 公开接口分组策略和输入能力 |
+| `e397d7608a592c90e1e7a7be28c2c3a30d5d87cc` | Applied + Overridden | 保留新模型 max。别名测试显式配置请求价并核对费用 |
+| `1fbcfbedb2318a3aa16905e007e6820ac9cf5868` | Applied + Overridden | 合入 Astra，保留本地网关、收费和测试契约 |
+| `b0d97176144fddc6e860a011bb43e10397650165` | Applied + Overridden | 仅更新上游来源元数据，二开版本保留 0.1.276 |
+
+### 冲突及保留的行为
+
+1. `DEV_GUIDE.md` 保留本地 lint 约束，更新 Go 版本。`backend/go.sum` 逐块合并 7 组校验和，依赖、工作流及 3 个 Dockerfile 对齐 1.27.5。保留 `backend/cmd/server/VERSION` 为 0.1.276，仅将嵌入的上游来源更新到 0.2.29。
+2. `openai_gateway_handler.go`、`openai_ws_v2_passthrough_adapter.go` 使用所选账号和有效会话模型执行组合分组及持久推理策略，保留连接失败隔离、逐轮请求摘要、显示型号与用量归属。
+3. `openai_gateway_passthrough.go` 在流式与非流式分支单独传递真实型号用于终态冷却，保留首 Token、请求体释放、换号、客户端显示和 SSE 转换。
+4. `billing_service.go` 及计费别名函数补齐 6.3 快照与缓存定价，保留 Grok、GPT-5.6 长上下文和渠道价格策略。中转选项默认关闭，不批量改变账号。继续按请求模型结算，保留组合计费、Free Fast 及严格缺价。测试使用显式别名价、双流参数和本地带测试计划的复制接口。
+5. 额度自动重置用同一份消费前记录选卡和恢复快照，防止将新一代限流当成旧尝试。补充查询期间写入同周期快照的回归断言。保留 Chat 输出上限、摘要和适用模型概率字段。二开清单见 `docs/custom-development-history.md`。
+
+### 验收结论
+
+- 分支创建后、合并前从干净基线建立隔离副本。同步后在相同的 WSL Linux 环境验证，按项目声明从 Go 1.27.4 升到 1.27.5，Node 24.15.0、pnpm 9.15.9、golangci-lint 2.14.0。前后单测均有 64 个包、集成测试均有 58 个包报告通过，包含缓存命中。未逐条统计跳过用例。额外以 1.27.5 检查基线核心包，两个域名解析失败的测试在提供隔离解析后通过。
+- 两侧 Go 静态检查、标准及嵌入构建、前端和画布构建、数据库与 Redis 定向测试、隔离启动的 /health 和 /readyz 均通过。前端关键集 1100 → 1113 项，画布 34 → 34 项。同步后账号、白名单与密钥示例定向 871 项通过，和关键集有重叠。五组蓝绿本地脚本均通过，其中主测试 75 项。
+- **历史差异**。前后 `go mod tidy -diff` 均退出 1，按行内容比较提示可清理项 45 → 5，无新增。模块校验均通过。两侧广泛竞态测试均因 `TestOpenAIWSHTTPBridgeSharedItemsCountedOnceForLargeFrame` 在 30 秒内未读到响应而失败，无 DATA RACE 报告。该测试为 Grok 大帧桥接场景，普通模式单独复测通过。本次 6.3、组合分组、额度、计费和冷却定向竞态测试通过。广泛竞态检查仍未通过，保留超时风险。
+- **过程异常与修复**。首次基线因日志目录变量与配置重名、缺少示例配置、网络隔离无域名解析及 Unix socket 路径过长而失败。移除冲突变量，补齐受控示例，使用私有挂载短路径和隔离静态域名解析后重跑。初次数据库连接字符串、测试加密配置及健康探针代理问题也已修正。并行冗余基线任务仍产生了旧环境下的失败，以下如实保留。
+- 前端首次限制线程范围不兼容，修正工作线程上下限。同步后高并发下创建、编辑、管理页等不同异步断言间歇失败，降并发复跑全部通过，未删断言；高并发测试稳定性仍待观察。新复制接口测试替身、缺价测试数据及测试文件换行格式已修正，重新完成编译、单测、集成及 lint，最终没有新增未解决的失败。
+- `git diff --check`、索引检查、冲突标记及疑似凭据检查未见新增异常。唯一删除为上游移除的赞助图片。对照合并提交，隔离副本中 80 个变动的后端、前端及 CI 路径归一换行后内容一致。
+- 未验证真实上游、付款、真实用卡、线上流量、浏览器人工交互、完整蓝绿 HTTP/SSE/WS 多轮切流、镜像发布与远端 CI。未逐项端到端验证 73 个二开功能。独立视频入口依赖 New API 仓库的外部配置文件，本次未修改该仓库。
+
+### 命令与退出码
+
+下表记录每次项目验证调用，按执行阶段列出。命令中的工作路径替换为 `$WORK`。命令行按实参拼接，包含隔离包装，非直接复制脚本。短路径包装只在私有挂载命名空间内处理临时路径。local.sh 启用回环与测试域名静态解析，bgshort.sh 在短路径执行 `python3 deploy/tests/blue-green-test.py`。smoke.sh 在无外网的临时容器网络中使用 PostgreSQL 18、Redis 8.4，执行 `go test -tags=unit -count=1 -timeout 6m ./internal/repository -run 'TestInflightRedis|TestModelQuality|TestCustomAdmin|TestScopedAdmin|TestBulkUpdateOpenAITier'`，以 `timeout 90s` 启动嵌入二进制并用 curl 检查两个本地探针。临时认证信息不入库。
+
+#### 合并前（40 次）
+
+```text
+退出码  检查项  目录  命令
+0  version  pre/backend  go version
+0  download  pre/backend  go mod download
+0  frontend-install  pre  pnpm --dir frontend install --frozen-lockfile --prefer-offline --ignore-scripts --fetch-retries=2
+0  verify  pre/backend  go mod verify
+0  vet  pre/backend  go vet -tags=unit ./...
+1  tidy  pre/backend  go mod tidy -diff
+1  race  pre/backend  unshare -n bash -c 'ip link set lo up; go test -race -tags=unit -count=1 -run "AutoReset|OpenAIQuota|FirstToken|OpenAIResponsesWebSocket|OpenAIWS|CapacityShed|ServiceTier|Inflight|OpenAIStreamTransport|GPT63|TestKimi|TestOpsErrorLoggerMiddleware_Kimi|TestAnthropicStreamSafeRetry|TestGatewayService_AnthropicAPIKeyPassthrough_StreamingIdleTimeout|TestDecompressResponseBodyStreamClose|TestDecompressedBodyClose|TestOpsErrorLoggerMiddleware_StreamTransportCodesAreUpstream|TestOpenAIFailoverExhaustedPreservesStreamTransportCode|TestMonitorStream_|TestPeer|TestAffinity|TestPublicPeer|TestLongSSE|TestHijacked|TestDetachedProducer|TestControl|TestDrain|TestNewInstance|TestLegacyWaits|TestRenewal|TestUsageRecordWorkerPool_StopRace|TestStoppedKeyed|TestUpstreamVersion|TestChannelMonitorRunnerRejected|TestCleanupQueue|TestConcurrencySlowWait|TestConcurrencyRenewal|TestSlotAcquire|TestSlotBackend" ./internal/pkg/lifecycle ./internal/pkg/cleanupqueue ./internal/service ./internal/handler ./internal/repository'
+2  unit  pre/backend  unshare -n bash -c 'ip link set lo up; make test-unit'
+0  bg-local-test  pre  env PYTHONDONTWRITEBYTECODE=1 python3 deploy/tests/blue-green-local-test.py
+0  bg-evidence-test  pre  env PYTHONDONTWRITEBYTECODE=1 python3 deploy/tests/blue-green-evidence-test.py
+0  bg-preflight-test  pre  env PYTHONDONTWRITEBYTECODE=1 python3 deploy/tests/blue-green-preflight-test.py
+1  bg-test  pre  env PYTHONDONTWRITEBYTECODE=1 python3 deploy/tests/blue-green-test.py
+0  canvas-install  pre  pnpm --dir canvas install --frozen-lockfile --prefer-offline --ignore-scripts --fetch-retries=2
+0  prepare-build  pre/backend  env CGO_ENABLED=0 go build -mod=readonly -trimpath -o $WORK/logs/pre/server-prepared ./cmd/server
+0  bg-force-integration  pre  env PYTHONDONTWRITEBYTECODE=1 python3 deploy/tests/blue-green-force-integration.py
+1  bg-retest  pre  unshare -m bash $WORK/short.sh python3 deploy/tests/blue-green-test.py
+0  frontend-test  pre  unshare -n bash -c 'ip link set lo up; make test-frontend'
+2  unit-clean  pre/backend  unshare -m bash $WORK/short.sh unshare -n bash -c 'ip link set lo up; make test-unit'
+0  config  pre/backend  go test -tags=unit ./internal/config
+0  bg-short  pre/backend  unshare -m bash $WORK/bgshort.sh
+1  compare  pre/backend  unshare -n bash -c 'ip link set lo up; go test -tags=unit -count=1 ./internal/pkg/apicompat ./internal/pkg/openai ./internal/pkg/buildmeta ./internal/handler ./internal/handler/admin ./internal/repository ./internal/service ./internal/server/routes'
+1  race-clean  pre/backend  unshare -n bash -c 'ip link set lo up; go test -race -tags=unit -count=1 -run "AutoReset|OpenAIQuota|FirstToken|OpenAIResponsesWebSocket|OpenAIWS|CapacityShed|ServiceTier|Inflight|OpenAIStreamTransport|GPT63|TestKimi|TestOpsErrorLoggerMiddleware_Kimi|TestAnthropicStreamSafeRetry|TestGatewayService_AnthropicAPIKeyPassthrough_StreamingIdleTimeout|TestDecompressResponseBodyStreamClose|TestDecompressedBodyClose|TestOpsErrorLoggerMiddleware_StreamTransportCodesAreUpstream|TestOpenAIFailoverExhaustedPreservesStreamTransportCode|TestMonitorStream_|TestPeer|TestAffinity|TestPublicPeer|TestLongSSE|TestHijacked|TestDetachedProducer|TestControl|TestDrain|TestNewInstance|TestLegacyWaits|TestRenewal|TestUsageRecordWorkerPool_StopRace|TestStoppedKeyed|TestUpstreamVersion|TestChannelMonitorRunnerRejected|TestCleanupQueue|TestConcurrencySlowWait|TestConcurrencyRenewal|TestSlotAcquire|TestSlotBackend" ./internal/pkg/lifecycle ./internal/pkg/cleanupqueue ./internal/service ./internal/handler ./internal/repository'
+1  frontend-target  pre  unshare -n bash -c 'ip link set lo up; pnpm --dir frontend exec vitest run --maxWorkers=4 src/components/account/__tests__ src/composables/__tests__/useModelWhitelist.spec.ts src/components/keys/__tests__/UseKeyModal.spec.ts'
+0  frontend-build  pre  unshare -n bash -c 'ip link set lo up; make build-frontend'
+0  frontend-target-clean  pre  unshare -n bash -c 'ip link set lo up; pnpm --dir frontend exec vitest run --minWorkers=1 --maxWorkers=4 src/components/account/__tests__ src/composables/__tests__/useModelWhitelist.spec.ts src/components/keys/__tests__/UseKeyModal.spec.ts'
+0  lint-clean  pre/backend  golangci-lint run --timeout=12m ./...
+0  integration-clean  pre/backend  unshare -m bash $WORK/short.sh make test-integration
+1  core  pre/backend  unshare -n bash -c 'ip link set lo up; go test -tags=unit -count=1 ./internal/pkg/apicompat ./internal/pkg/openai ./internal/pkg/buildmeta ./internal/handler ./internal/handler/admin ./internal/repository ./internal/service ./internal/server/routes'
+0  fullunit  pre/backend  unshare -mn bash $WORK/local.sh make test-unit
+0  embed-test-clean  pre/backend  go test -tags=unit,embed ./internal/handler -run TestBuildVersion -count=1
+0  embedded  pre/backend  env CGO_ENABLED=0 go build -mod=readonly -tags=embed -trimpath -o $WORK/logs/pre/server-embed ./cmd/server
+0  compare-dns  pre/backend  unshare -mn bash $WORK/local.sh go test -tags=unit -count=1 ./internal/service -run TestChannelMonitorBodyOverrideEmptyMergeCreate|TestValidateCreateParams_CheckModeMatrix
+0  build  pre/backend  env CGO_ENABLED=0 go build -mod=readonly -trimpath -o $WORK/logs/pre/server ./cmd/server
+5  health  pre/backend  bash $WORK/smoke.sh
+2  integration  pre/backend  make test-integration
+6  health-clean  $WORK  bash $WORK/smoke.sh
+0  health-direct  $WORK  bash $WORK/smoke.sh
+0  lint  pre/backend  golangci-lint run --timeout=10m ./...
+0  embedtest  pre/backend  go test -tags=unit,embed ./internal/handler -run TestBuildVersion -count=1
+0  embed  pre/backend  env CGO_ENABLED=0 go build -mod=readonly -tags=embed -trimpath -o $WORK/logs/pre/server-embed ./cmd/server
+```
+
+#### 合并后（36 次）
+
+```text
+退出码  检查项  目录  命令
+0  version  post/backend  go version
+0  download  post/backend  go mod download
+0  verify  post/backend  go mod verify
+0  bg-local-test  post  env PYTHONDONTWRITEBYTECODE=1 python3 deploy/tests/blue-green-local-test.py
+0  frontend-install  post  pnpm --dir frontend install --frozen-lockfile --prefer-offline --ignore-scripts --fetch-retries=2
+0  bg-evidence-test  post  env PYTHONDONTWRITEBYTECODE=1 python3 deploy/tests/blue-green-evidence-test.py
+0  bg-preflight-test  post  env PYTHONDONTWRITEBYTECODE=1 python3 deploy/tests/blue-green-preflight-test.py
+0  bg-force-integration  post  env PYTHONDONTWRITEBYTECODE=1 python3 deploy/tests/blue-green-force-integration.py
+0  bg-short  post  unshare -m bash $WORK/bgshort.sh
+0  canvas-install  post  pnpm --dir canvas install --frozen-lockfile --prefer-offline --ignore-scripts --fetch-retries=2
+2  frontend-test  post  unshare -n bash -c 'ip link set lo up; make test-frontend'
+0  build  post/backend  env CGO_ENABLED=0 go build -mod=readonly -trimpath -o $WORK/logs/post/server ./cmd/server
+1  tidy  post/backend  go mod tidy -diff
+1  target  post/backend  unshare -mn bash $WORK/local.sh go test -tags=unit -count=1 -run GPT63|GPT56Max|AutoReset|OpenAIQuotaAuto|OpenAICapacityShedModelRule|ServiceTier|BulkUpdateOpenAITier|ClientResponseModel|FreeOpenAIFast|ChatCompletionsParameter|OpenAIChatParameter|TestOpenAIWSReasoningEffort|TestEnsureForwardErrorResponse ./internal/service ./internal/handler ./internal/handler/admin ./internal/pkg/apicompat ./internal/pkg/openai ./internal/repository
+1  race-clean  post/backend  unshare -n bash -c 'ip link set lo up; go test -race -tags=unit -count=1 -run "AutoReset|OpenAIQuota|FirstToken|OpenAIResponsesWebSocket|OpenAIWS|CapacityShed|ServiceTier|Inflight|OpenAIStreamTransport|GPT63|TestKimi|TestOpsErrorLoggerMiddleware_Kimi|TestAnthropicStreamSafeRetry|TestGatewayService_AnthropicAPIKeyPassthrough_StreamingIdleTimeout|TestDecompressResponseBodyStreamClose|TestDecompressedBodyClose|TestOpsErrorLoggerMiddleware_StreamTransportCodesAreUpstream|TestOpenAIFailoverExhaustedPreservesStreamTransportCode|TestMonitorStream_|TestPeer|TestAffinity|TestPublicPeer|TestLongSSE|TestHijacked|TestDetachedProducer|TestControl|TestDrain|TestNewInstance|TestLegacyWaits|TestRenewal|TestUsageRecordWorkerPool_StopRace|TestStoppedKeyed|TestUpstreamVersion|TestChannelMonitorRunnerRejected|TestCleanupQueue|TestConcurrencySlowWait|TestConcurrencyRenewal|TestSlotAcquire|TestSlotBackend" ./internal/pkg/lifecycle ./internal/pkg/cleanupqueue ./internal/service ./internal/handler ./internal/repository'
+1  frontend-target  post  unshare -n bash -c 'ip link set lo up; pnpm --dir frontend exec vitest run --minWorkers=1 --maxWorkers=4 src/components/account/__tests__ src/composables/__tests__/useModelWhitelist.spec.ts src/components/keys/__tests__/UseKeyModal.spec.ts'
+0  frontend-build  post  unshare -n bash -c 'ip link set lo up; make build-frontend'
+0  target-fixed  post/backend  unshare -mn bash $WORK/local.sh go test -tags=unit -count=1 -run GPT63|GPT56Max|AutoReset|OpenAIQuotaAuto|OpenAICapacityShedModelRule|ServiceTier|BulkUpdateOpenAITier|ClientResponseModel|FreeOpenAIFast|ChatCompletionsParameter|OpenAIChatParameter|TestOpenAIWSReasoningEffort|TestEnsureForwardErrorResponse ./internal/service ./internal/handler ./internal/handler/admin ./internal/pkg/apicompat ./internal/pkg/openai ./internal/repository
+2  frontend-test-serial  post  unshare -n bash -c 'ip link set lo up; VITEST_MAX_THREADS=2 VITEST_MIN_THREADS=1 VITEST_MAX_FORKS=2 VITEST_MIN_FORKS=1 make test-frontend'
+2  integration-clean  post/backend  unshare -m bash $WORK/short.sh make test-integration
+2  fullunit  post/backend  unshare -mn bash $WORK/local.sh make test-unit
+0  vet  post/backend  go vet -tags=unit ./...
+1  lint-clean  post/backend  golangci-lint run --timeout=12m ./...
+0  embed-test-clean  post/backend  go test -tags=unit,embed ./internal/handler -run TestBuildVersion -count=1
+0  embedded  post/backend  env CGO_ENABLED=0 go build -mod=readonly -tags=embed -trimpath -o $WORK/logs/post/server-embed ./cmd/server
+0  frontend-target-serial  post  unshare -n bash -c 'ip link set lo up; pnpm --dir frontend exec vitest run --minWorkers=1 --maxWorkers=1 src/components/account/__tests__ src/composables/__tests__/useModelWhitelist.spec.ts src/components/keys/__tests__/UseKeyModal.spec.ts'
+0  frontend-final  post  unshare -mn bash $WORK/local.sh bash -c 'VITEST_MAX_THREADS=1 VITEST_MIN_THREADS=1 VITEST_MAX_FORKS=1 VITEST_MIN_FORKS=1 make test-frontend'
+0  health-direct  post/backend  bash $WORK/smoke.sh
+0  risk-race  post/backend  unshare -mn bash $WORK/local.sh go test -race -tags=unit -count=1 -run TestGPT63|TestOpenAIQuotaAutoResetService|TestOpenAICapacityShedModelRule|TestOpenAIWSReasoningEffortPolicy|TestOpenAIGatewayServiceRecordUsage_APIKeyCodexRelayOptIn|TestEnsureForwardErrorResponseSkipsCommittedPolicyDeniedResponse ./internal/handler ./internal/service
+0  lint-final  post/backend  golangci-lint run --timeout=12m ./...
+0  ws-nonrace  post/backend  unshare -mn bash $WORK/local.sh go test -tags=unit -count=1 -run TestOpenAIWSHTTPBridgeSharedItemsCountedOnceForLargeFrame ./internal/service
+0  alias-test  post/backend  unshare -mn bash $WORK/local.sh go test -tags=unit -count=1 -run TestForwardPreservesMaxInPayloadAndUsage ./internal/service
+0  integration-final  post/backend  unshare -m bash $WORK/short.sh make test-integration
+0  unit-final  post/backend  unshare -mn bash $WORK/local.sh make test-unit
+0  vet-final  post/backend  go vet -tags=unit ./...
+0  lint-confirm  post/backend  golangci-lint run --timeout=12m ./...
+```
+
+### 合并提交路径
+
+```text
+.github/workflows/backend-ci.yml
+.github/workflows/release.yml
+.github/workflows/security-scan.yml
+DEV_GUIDE.md
+Dockerfile
+README.md
+README_CN.md
+README_JA.md
+assets/partners/logos/modelflare.png
+backend/Dockerfile
+backend/go.mod
+backend/go.sum
+backend/internal/handler/admin/account_codex_import.go
+backend/internal/handler/admin/account_handler.go
+backend/internal/handler/admin/account_handler_service_tier_billing_test.go
+backend/internal/handler/admin/openai_oauth_handler.go
+backend/internal/handler/composite_platform.go
+backend/internal/handler/openai_gateway_handler.go
+backend/internal/handler/openai_gpt63_policy_test.go
+backend/internal/pkg/apicompat/anthropic_to_responses.go
+backend/internal/pkg/buildmeta/upstream-sync.json
+backend/internal/pkg/openai/codex_gpt63_astra.json
+backend/internal/pkg/openai/constants.go
+backend/internal/pkg/openai/constants_test.go
+backend/internal/pkg/openai/instructions_test.go
+backend/internal/repository/account_repo.go
+backend/internal/repository/account_repo_upstream_billing_probe_update_test.go
+backend/internal/repository/scheduler_cache.go
+backend/internal/repository/scheduler_cache_unit_test.go
+backend/internal/service/account.go
+backend/internal/service/account_service_tier_billing_test.go
+backend/internal/service/admin_account.go
+backend/internal/service/billing_service.go
+backend/internal/service/crs_sync_service.go
+backend/internal/service/crs_sync_service_tier_billing_test.go
+backend/internal/service/model_rate_limit.go
+backend/internal/service/openai_bulk_account_settings.go
+backend/internal/service/openai_capacity_shed_model_rule_test.go
+backend/internal/service/openai_codex_model_metadata.go
+backend/internal/service/openai_codex_models_service.go
+backend/internal/service/openai_codex_transform.go
+backend/internal/service/openai_compact_fallback.go
+backend/internal/service/openai_compat_model.go
+backend/internal/service/openai_compat_model_test.go
+backend/internal/service/openai_compat_prompt_cache_key.go
+backend/internal/service/openai_gateway_chat_completions.go
+backend/internal/service/openai_gateway_chat_completions_raw.go
+backend/internal/service/openai_gateway_forward.go
+backend/internal/service/openai_gateway_messages_chat_fallback.go
+backend/internal/service/openai_gateway_passthrough.go
+backend/internal/service/openai_gateway_record_usage_test.go
+backend/internal/service/openai_gateway_request_body.go
+backend/internal/service/openai_gateway_responses_chat_fallback.go
+backend/internal/service/openai_gateway_scheduling.go
+backend/internal/service/openai_gateway_usage.go
+backend/internal/service/openai_gpt56_max_test.go
+backend/internal/service/openai_gpt63_test.go
+backend/internal/service/openai_model_alias.go
+backend/internal/service/openai_quota_auto_reset.go
+backend/internal/service/openai_quota_auto_reset_config.go
+backend/internal/service/openai_quota_auto_reset_test.go
+backend/internal/service/openai_reasoning_effort_candidates_test.go
+backend/internal/service/openai_reasoning_effort_policy.go
+backend/internal/service/openai_ws_forwarder_ingress.go
+backend/internal/service/openai_ws_v2_passthrough_adapter.go
+backend/internal/service/openai_ws_v2_passthrough_adapter_effort_test.go
+backend/internal/service/pricing_service.go
+backend/internal/service/service_tier_billing.go
+backend/internal/service/service_tier_billing_test.go
+backend/internal/service/upstream_models.go
+backend/resources/model-pricing/model_prices_and_context_window.json
+deploy/Dockerfile
+docs/custom-development-history.md
+frontend/src/components/account/BulkEditAccountModal.vue
+frontend/src/components/account/CreateAccountModal.vue
+frontend/src/components/account/EditAccountModal.vue
+frontend/src/components/account/__tests__/BulkEditAccountModal.spec.ts
+frontend/src/components/account/__tests__/CreateAccountModal.spec.ts
+frontend/src/components/account/__tests__/EditAccountModal.spec.ts
+frontend/src/components/account/__tests__/openaiServiceTierBilling.spec.ts
+frontend/src/components/account/openaiServiceTierBilling.ts
+frontend/src/components/keys/UseKeyModal.vue
+frontend/src/components/keys/__tests__/UseKeyModal.spec.ts
+frontend/src/composables/__tests__/useModelWhitelist.spec.ts
+frontend/src/composables/useModelWhitelist.ts
+frontend/src/i18n/locales/en/admin/accounts.ts
+frontend/src/i18n/locales/zh/admin/accounts.ts
+frontend/src/types/index.ts
+```
