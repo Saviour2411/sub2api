@@ -61,6 +61,9 @@ func (s *ModelQualityService) ConfigV2(ctx context.Context) (*ModelQualityV2Conf
 	}
 	for i := range c.Questions {
 		c.Questions[i].Rule.Judge = nil
+		if c.Questions[i].Rule.Kind != "model" {
+			c.Questions[i].JudgeOverride = nil
+		}
 	}
 	c.SchemaVersion = ModelQualitySchemaVersion
 	raw, err := s.settings.settingRepo.GetValue(ctx, SettingKeyAPIBaseURL)
@@ -160,6 +163,11 @@ func validateQualityV2(c *ModelQualityV2Config) error {
 	if c.SchemaVersion != ModelQualitySchemaVersion || c.Version < 1 || len(c.Questions) > 50 || len(c.Groups) > 50 {
 		return qualityInvalid("配置版本或数量无效")
 	}
+	if c.DefaultJudge != nil {
+		if err := validateQualityCall(c.DefaultJudge, c.Enabled); err != nil {
+			return qualityInvalid("默认判题模型：" + infraerrors.Message(err))
+		}
+	}
 	questions := map[string]bool{}
 	for i := range c.Questions {
 		q := &c.Questions[i]
@@ -176,8 +184,15 @@ func validateQualityV2(c *ModelQualityV2Config) error {
 				return qualityInvalid("预期答案必须是完整十进制数字")
 			}
 		}
-		// 判题调用在创建任务时从待测模型冻结；忽略旧客户端提交的独立配置。
+		// 旧版配置可能残留已停用的 judge，不自动恢复历史密钥的调用。
 		q.Rule.Judge = nil
+		if q.Rule.Kind != "model" {
+			q.JudgeOverride = nil
+		} else if q.JudgeOverride != nil {
+			if err := validateQualityCall(q.JudgeOverride, c.Enabled); err != nil {
+				return qualityInvalid("题目「" + q.Name + "」判题模型：" + infraerrors.Message(err))
+			}
+		}
 	}
 	groups, targets := map[int64]bool{}, map[string]bool{}
 	used := map[string]bool{}
@@ -246,6 +261,14 @@ func (s *ModelQualityService) validQualityCall(ctx context.Context, call ModelQu
 
 func qualityCalls(c *ModelQualityV2Config) []*ModelQualityCall {
 	calls := []*ModelQualityCall{}
+	if c.DefaultJudge != nil {
+		calls = append(calls, c.DefaultJudge)
+	}
+	for _, q := range c.Questions {
+		if q.JudgeOverride != nil {
+			calls = append(calls, q.JudgeOverride)
+		}
+	}
 	for i := range c.Groups {
 		for j := range c.Groups[i].Targets {
 			calls = append(calls, &c.Groups[i].Targets[j].ModelQualityCall)
@@ -270,11 +293,12 @@ func (s *ModelQualityService) SaveConfigV2(ctx context.Context, adminID int64, c
 	if saved.Version != c.Version {
 		return ErrModelQualityConflict
 	}
+	priorCalls := qualityCalls(saved)
 	for _, call := range qualityCalls(c) {
 		call.OwnerID = adminID
 		if !c.Enabled {
 			unchanged := false
-			for _, prior := range qualityCalls(saved) {
+			for _, prior := range priorCalls {
 				if call.GroupID == prior.GroupID && call.KeyID != nil && prior.KeyID != nil && *call.KeyID == *prior.KeyID {
 					call.OwnerID = prior.OwnerID
 					unchanged = true
@@ -287,6 +311,14 @@ func (s *ModelQualityService) SaveConfigV2(ctx context.Context, adminID int64, c
 		}
 		if call.KeyID != nil {
 			if _, err := s.validQualityCall(ctx, *call); err != nil {
+				if call == c.DefaultJudge {
+					return qualityInvalid("默认判题模型的分组或密钥不可用，请选择本人在该分组下的有效密钥")
+				}
+				for _, q := range c.Questions {
+					if call == q.JudgeOverride {
+						return qualityInvalid("题目「" + q.Name + "」的判题分组或密钥不可用，请选择本人在该分组下的有效密钥")
+					}
+				}
 				return err
 			}
 		}
@@ -340,11 +372,26 @@ func (s *ModelQualityService) qualityV2Readiness(ctx context.Context, c *ModelQu
 	if len(g.Targets) == 0 {
 		return group.Name, "待配置模型"
 	}
+	// 只检查本组实际选用的判题请求，避免失效的密钥影响其他题目或分组。
+	questions := make(map[string]ModelQualityQuestion, len(c.Questions))
+	for _, q := range c.Questions {
+		questions[q.ID] = q
+	}
+	checked := make(map[*ModelQualityCall]bool)
 	for _, target := range g.Targets {
 		if _, err := s.validQualityCall(ctx, target.ModelQualityCall); err != nil {
 			return group.Name, err.Error()
 		}
-
+		for _, id := range target.QuestionIDs {
+			judge := c.JudgeFor(questions[id], nil)
+			if judge == nil || checked[judge] {
+				continue
+			}
+			if _, err := s.validQualityCall(ctx, *judge); err != nil {
+				return group.Name, "判题分组或密钥不可用"
+			}
+			checked[judge] = true
+		}
 	}
 	return group.Name, ""
 }

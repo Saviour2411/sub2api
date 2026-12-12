@@ -33,7 +33,43 @@
         >
           题库 · {{ config.questions.length }}
         </button>
+        <button
+          type="button"
+          :class="{ active: tab === 'judge' }"
+          :aria-pressed="tab === 'judge'"
+          @click="tab = 'judge'"
+        >
+          默认判题模型
+        </button>
       </nav>
+      <section v-show="tab === 'judge'" class="quality-judge" aria-label="默认判题模型">
+        <div class="quality-judge-heading">
+          <div>
+            <h3>所有分组共用判题模型</h3>
+            <p class="quality-muted">
+              {{ config.default_judge
+                ? '所有使用模型判题的题目默认按下方配置判题，单独设置的题目除外。'
+                : '当前默认由各待测模型自行判题。开启后可统一指定判题分组、模型和密钥。' }}
+            </p>
+          </div>
+          <Toggle
+            :model-value="!!config.default_judge"
+            aria-label="所有分组共用判题模型"
+            @update:model-value="setDefaultJudge"
+          />
+        </div>
+        <QualityCallFields
+          v-if="config.default_judge"
+          :key="'default:' + config.version"
+          v-model:call="config.default_judge"
+          :groups="groups"
+          field-id="judge:default"
+          @valid="setValid"
+        />
+        <p class="quality-muted">
+          生成请求仍使用各待测模型的密钥。判题请求使用所选判题密钥的额度。数字和字符串比较在本地完成。
+        </p>
+      </section>
       <div v-show="tab === 'questions'" class="quality-config-workspace">
         <aside class="quality-config-index">
           <div class="quality-index-heading">
@@ -58,7 +94,7 @@
               @click="selectedQuestion = q.id"
             >
               <strong>{{ q.name || '未命名题目' }}</strong><span
-                >{{ q.output_type.toUpperCase() }} · {{ ruleName(q.rule.kind) }}</span
+                >{{ q.output_type.toUpperCase() }} · {{ ruleName(q) }}</span
               >
             </button>
           </nav>
@@ -107,14 +143,47 @@
             <label v-if="q.rule.kind !== 'model'" class="quality-field"
               >预期答案<input v-model="q.rule.expected" class="input" maxlength="65536"
             /></label>
-            <label v-else class="quality-field"
-              >判题提示词 · 使用待测模型<textarea
-                v-model="q.rule.judge_prompt"
-                class="input"
-                rows="4"
-                maxlength="65536"
-              />
-            </label>
+            <template v-else>
+              <label class="quality-field"
+                >判题提示词<textarea
+                  v-model="q.rule.judge_prompt"
+                  class="input"
+                  rows="4"
+                  maxlength="65536"
+                />
+              </label>
+              <section class="quality-judge quality-question-judge" aria-label="本题判题模型">
+                <div class="quality-judge-heading">
+                  <div>
+                    <h3>本题单独设置判题模型</h3>
+                    <p v-if="q.judge_override" class="quality-muted">
+                      所有分组使用本题时均按下方配置判题，消耗所选密钥的额度。
+                    </p>
+                    <p v-else class="quality-muted">
+                      {{ config.default_judge
+                        ? '使用默认判题模型 · ' + judgeName(config.default_judge)
+                        : '由各待测模型自行判题' }}
+                      <button type="button" class="quality-inline-button" @click="tab = 'judge'">
+                        设置默认判题模型
+                      </button>
+                    </p>
+                  </div>
+                  <Toggle
+                    :model-value="!!q.judge_override"
+                    aria-label="本题单独设置判题模型"
+                    @update:model-value="setQuestionJudge(q, $event)"
+                  />
+                </div>
+                <QualityCallFields
+                  v-if="q.judge_override"
+                  :key="'question:' + config.version + ':' + q.id"
+                  v-model:call="q.judge_override"
+                  :groups="groups"
+                  :field-id="'judge:question:' + q.id"
+                  @valid="setValid"
+                />
+              </section>
+            </template>
             <details class="quality-question-system">
               <summary>系统提示词</summary>
               <textarea
@@ -277,7 +346,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, toRaw } from 'vue'
 import Toggle from '@/components/common/Toggle.vue'
 import Icon from '@/components/icons/Icon.vue'
 import QualityCallFields from './QualityCallFields.vue'
@@ -287,6 +356,7 @@ import {
   newQualityCall,
   qualityLabels,
   qualityTime,
+  type QualityCall,
   type QualityConfig,
   type QualityGroup,
   type QualityGroupConfig,
@@ -308,8 +378,11 @@ const loading = ref(true),
   tab = ref('groups'),
   selectedQuestion = ref(''),
   selectedGroup = ref(0)
-const ruleName = (kind: string) =>
-  ({ number: '数字相等', string: '字符串相等', model: '同模型判题' })[kind]
+function ruleName(q: QualityQuestion) {
+  if (q.rule.kind !== 'model') return q.rule.kind === 'number' ? '数字相等' : '字符串相等'
+  if (q.judge_override) return '单独判题'
+  return config.value?.default_judge ? '默认判题' : '待测模型判题'
+}
 const invalid = ref(new Set<string>()),
   running = ref<number[]>([])
 const dirty = computed(() => JSON.stringify(config.value) !== baseline.value)
@@ -319,6 +392,8 @@ const availableGroups = computed(() =>
 let timer: ReturnType<typeof setInterval> | undefined,
   disposed = false
 const groupName = (id: number) => groups.value.find((g) => g.id === id)?.name || '分组 ' + id
+const judgeName = (call: QualityCall) =>
+  [call.group_id && groupName(call.group_id), call.model || '待配置模型', call.protocol].filter(Boolean).join(' · ')
 function groupStatus(id: number) {
   const state = states.value[id]
   return !config.value?.enabled
@@ -349,12 +424,27 @@ function removeQuestion(id: string) {
   config.value.questions = config.value.questions.filter((q) => q.id !== id)
   for (const g of config.value.groups)
     for (const t of g.targets) t.question_ids = t.question_ids.filter((q) => q !== id)
-  invalid.value.delete(id)
+  invalid.value.delete('judge:question:' + id)
   if (selectedQuestion.value === id) selectedQuestion.value = config.value.questions[0]?.id || ''
+}
+function setDefaultJudge(enabled: boolean) {
+  if (!config.value) return
+  if (enabled) config.value.default_judge = newQualityCall()
+  else delete config.value.default_judge
+  invalid.value.delete('judge:default')
+}
+function setQuestionJudge(q: QualityQuestion, enabled: boolean) {
+  if (enabled) {
+    const defaults = config.value?.default_judge
+    q.judge_override = defaults ? structuredClone(toRaw(defaults)) : newQualityCall()
+  } else {
+    delete q.judge_override
+  }
+  invalid.value.delete('judge:question:' + q.id)
 }
 function prepareJudge(q: QualityQuestion) {
   delete q.rule.judge
-  invalid.value.delete(q.id)
+  if (q.rule.kind !== 'model') setQuestionJudge(q, false)
 }
 function addGroup() {
   if (!addGroupID.value || !config.value) return
@@ -473,6 +563,35 @@ onBeforeUnmount(() => {
 .quality-settings-tabs {
   margin: 0 0 16px;
   border-bottom: 1px solid var(--q-line);
+}
+.quality-judge {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.quality-question-judge {
+  margin: 16px 0 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--q-line);
+}
+.quality-judge-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.quality-judge-heading h3 {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.quality-judge .quality-muted {
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.quality-judge .quality-inline-button {
+  margin-left: 6px;
 }
 .quality-config-workspace {
   display: grid;

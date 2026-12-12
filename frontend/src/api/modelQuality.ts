@@ -21,6 +21,7 @@ export interface QualityQuestion {
   name: string
   prompt: string
   system_prompt?: string
+  judge_override?: QualityCall
   output_type: 'text' | 'svg' | 'html'
   rule: {
     kind: 'number' | 'string' | 'model'
@@ -42,6 +43,7 @@ export interface QualityConfig {
   schema_version: number
   enabled: boolean
   version: number
+  default_judge?: QualityCall
   questions: QualityQuestion[]
   groups: QualityGroupConfig[]
   endpoint?: string

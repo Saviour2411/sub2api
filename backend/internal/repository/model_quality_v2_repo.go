@@ -137,10 +137,8 @@ func (r *modelQualityRepository) StartQualityV2Round(ctx context.Context, c *ser
 			if !ok {
 				return service.ErrModelQualityInvalid
 			}
-			if q.Rule.Kind == "model" {
-				judge := target.ModelQualityCall
-				q.Rule.Judge = &judge
-			}
+			q.Rule.Judge = c.JudgeFor(q, &target.ModelQualityCall)
+			q.JudgeOverride = nil
 			taskID := uuid.NewString()
 			spec, e := json.Marshal(service.ModelQualitySpecification{Target: target, Question: q, Endpoint: c.Endpoint})
 			if e != nil {
