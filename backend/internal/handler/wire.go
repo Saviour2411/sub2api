@@ -194,6 +194,7 @@ func ProvideCustomFeatureHandler(settingService *service.SettingService, success
 
 // ProvideHandlers creates the Handlers struct
 func ProvideHandlers(
+	reseller *ResellerHandler,
 	authHandler *AuthHandler,
 	userHandler *UserHandler,
 	mcpOAuthHandler *MCPOAuthHandler,
@@ -225,6 +226,7 @@ func ProvideHandlers(
 	_ *service.OpenAIQuotaAutoResetService,
 ) *Handlers {
 	return &Handlers{
+		Reseller:         reseller,
 		Auth:             authHandler,
 		User:             userHandler,
 		MCPOAuth:         mcpOAuthHandler,
@@ -257,6 +259,7 @@ func ProvideHandlers(
 // ProviderSet is the Wire provider set for all handlers
 var ProviderSet = wire.NewSet(
 	// Top-level handlers
+	NewResellerHandler,
 	NewAuthHandler,
 	NewUserHandler,
 	NewMCPOAuthHandler,

@@ -592,7 +592,7 @@ func chooseDailyCheckinPrize(prizes []DailyCheckinPrizeView) (DailyCheckinPrizeV
 
 func canDailyCheckinRole(role string) bool {
 	switch role {
-	case RoleUser, RoleAdmin:
+	case RoleUser, RoleAdmin, RoleReseller:
 		return true
 	default:
 		return false

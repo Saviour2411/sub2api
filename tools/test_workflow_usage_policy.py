@@ -63,8 +63,13 @@ class WorkflowUsagePolicyTests(unittest.TestCase):
                 self.assertNotEqual(workflow.get("concurrency", {}).get("cancel-in-progress"), "true")
 
     def test_model_quality_database_matches_guarded_migration_version(self):
-        job = load_workflow("backend-ci.yml")["jobs"]["test"]
-        self.assertEqual(job["services"]["model-quality-postgres"]["image"], "postgres:18-alpine")
+        jobs = load_workflow("backend-ci.yml")["jobs"]
+        job = jobs["test"]
+        postgres = "public.ecr.aws/docker/library/postgres:18-alpine"
+        self.assertEqual(job["services"]["model-quality-postgres"]["image"], postgres)
+        self.assertEqual(jobs["redis-inflight"]["services"]["postgres"]["image"], postgres)
+        self.assertEqual(jobs["redis-inflight"]["services"]["redis"]["image"],
+                         "public.ecr.aws/docker/library/redis:8.4-alpine")
         integration = next(step for step in job["steps"] if step.get("name") == "Integration tests")
         self.assertEqual(integration["run"], "make test-integration")
         self.assertIn("127.0.0.1:15467/modelquality", integration["env"]["MODEL_QUALITY_TEST_DSN"])

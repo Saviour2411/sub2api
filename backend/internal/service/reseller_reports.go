@@ -1,0 +1,189 @@
+package service
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/lib/pq"
+	"time"
+)
+
+type ResellerFilter struct {
+	UserID       int64   `form:"user_id"`
+	GroupID      int64   `form:"group_id"`
+	SettlementID int64   `form:"settlement_id"`
+	Search       string  `form:"search"`
+	Model        string  `form:"model"`
+	Start        string  `form:"start"`
+	End          string  `form:"end"`
+	Dimension    string  `form:"dimension"`
+	Page         int     `form:"page"`
+	Size         int     `form:"page_size"`
+	IDs          []int64 `form:"ids"`
+}
+
+// 一个语句快照中，原始流水只会出现在已汇总或待汇总的一侧。
+const resellerDaily = `(SELECT * FROM reseller_daily_stats WHERE ($1=0 OR reseller_id=$1)
+    UNION ALL SELECT reseller_id,binding_id,user_id,day,group_id,group_name,base_rate,cost,share,1,
+    input_tokens+output_tokens+cache_read+cache_write,images,videos,amount,quota,profit,earning
+    FROM reseller_usage_ledger WHERE NOT summarized AND ($1=0 OR reseller_id=$1))`
+const resellerSummary = `SELECT p.reseller_id,u.username,u.email,u.status,p.default_cost,p.share,p.available,p.paid,
+    (SELECT count(*) FROM reseller_bindings b WHERE b.reseller_id=p.reseller_id AND ended_at IS NULL) members,
+    round(coalesce(s.earning,0),8) cumulative,round(coalesce(s.earning,0),8)-p.paid pending,
+    coalesce(s.spend,0) spend,coalesce(today_spend,0) today_spend,coalesce(today,0) today,
+    coalesce(yesterday,0) yesterday,coalesce(month_earning,0) month_earning
+    FROM reseller_profiles p JOIN users u ON u.id=p.reseller_id LEFT JOIN (
+        SELECT reseller_id,sum(earning) earning,sum(amount) spend,
+        sum(amount) FILTER(WHERE day=bd) today_spend,sum(earning) FILTER(WHERE day=bd) today,
+        sum(earning) FILTER(WHERE day=bd-1) yesterday,
+        sum(earning) FILTER(WHERE day>=date_trunc('month',bd)) month_earning
+        FROM ` + resellerDaily + ` d CROSS JOIN (SELECT (now() AT TIME ZONE 'Asia/Shanghai')::date bd) t
+        GROUP BY reseller_id
+    ) s ON p.reseller_id=s.reseller_id
+    WHERE ($1=0 OR p.reseller_id=$1) AND ($1<>0 OR (u.role='reseller' AND u.deleted_at IS NULL))
+    AND ($2='' OR u.email ILIKE '%'||$2||'%' OR u.username ILIKE '%'||$2||'%' OR u.id::text=$2)`
+const resellerMemberQuery = `SELECT u.id user_id,u.email,u.username,u.status,u.balance,b.id binding_id,b.started_at,b.remaining::text remaining,
+    greatest(0,least(u.balance,b.remaining-u.frozen_balance)) recoverable,coalesce(s.spend,0) spend,coalesce(s.earning,0) earning
+    FROM reseller_bindings b JOIN users u ON b.user_id=u.id
+    LEFT JOIN (SELECT binding_id,sum(amount) spend,sum(earning) earning FROM ` + resellerDaily + ` d GROUP BY binding_id) s ON s.binding_id=b.id
+    WHERE b.reseller_id=$1 AND b.ended_at IS NULL AND ($3=0 OR b.user_id=$3)
+    AND ($2='' OR u.email ILIKE '%'||$2||'%' OR u.username ILIKE '%'||$2||'%' OR u.id::text=$2) ORDER BY b.id DESC`
+const resellerDateFilter = ` AND ($4=0 OR d.group_id=$4) AND ($6 IS NULL OR d.day>=$6)
+    AND ($7 IS NULL OR d.day<=$7) AND ($3=0 OR d.user_id=$3)`
+const resellerUsageQuery = `SELECT d.id,d.booked_at,d.user_id,d.group_id,d.group_name,d.model,d.base_rate,d.cost,d.share,
+    d.input_tokens,d.output_tokens,d.cache_read,d.cache_write,d.images,d.videos,d.video_seconds,d.subscription,d.quota,
+    d.amount,d.profit,d.earning,d.overdraft,d.below_cost,i.settlement_id
+    FROM reseller_usage_ledger d JOIN reseller_bindings b ON b.id=d.binding_id
+    LEFT JOIN reseller_settlement_items i ON i.usage_id=d.id
+    WHERE d.reseller_id=$1 AND ($8 OR b.ended_at IS NULL) AND ($5='' OR d.model ILIKE '%'||$5||'%')
+    AND ($9=0 OR i.settlement_id=$9)` + resellerDateFilter + ` ORDER BY d.id DESC`
+
+// 仅使用固定投影，不拼接用户输入。已解绑成员只保留按绑定编号生成的匿名标识。
+func resellerStats(dim string, statement bool) string {
+	member := `CASE WHEN $8 OR b.ended_at IS NULL THEN d.user_id END user_id,
+        CASE WHEN $8 OR b.ended_at IS NULL THEN coalesce(nullif(u.username,''),u.email) ELSE '历史用户 #'||b.id END member`
+	cols, order := "d.day,"+member+",d.group_id,d.group_name,d.base_rate,d.cost,d.share", "1 DESC,3,4,6,7,8"
+	source := resellerDaily + " d"
+	if statement {
+		source = `(SELECT l.*,1 AS requests,input_tokens+output_tokens+cache_read+cache_write AS tokens
+            FROM reseller_usage_ledger l JOIN reseller_settlement_items i ON i.usage_id=l.id
+            WHERE i.settlement_id=$9 AND l.reseller_id=$1) d`
+	} else {
+		switch dim {
+		case "day":
+			cols, order = "d.day", "1 DESC"
+		case "user":
+			cols, order = member, "earning DESC,2,1"
+		case "group":
+			cols, order = "d.group_id,d.group_name", "earning DESC,1,2"
+		}
+	}
+	group := "1,2,3,4,5,6,7,8"
+	if !statement && dim == "day" {
+		group = "1"
+	} else if !statement && (dim == "user" || dim == "group") {
+		group = "1,2"
+	}
+	return "SELECT " + cols + `,sum(d.requests) requests,sum(d.tokens) tokens,sum(d.images) images,sum(d.videos) videos,
+        sum(d.amount) spend,sum(d.quota) quota,sum(d.profit) profit,sum(d.earning) earning
+        FROM ` + source + ` JOIN reseller_bindings b ON b.id=d.binding_id
+        JOIN users u ON u.id=d.user_id WHERE d.reseller_id=$1 AND ($3=0 OR $8 OR b.ended_at IS NULL)` +
+		resellerDateFilter + " GROUP BY " + group + " ORDER BY " + order
+}
+
+func resellerReportQuery(a ResellerAccess, resource string, f ResellerFilter) string {
+	if a.Admin {
+		switch resource {
+		case "agents":
+			return resellerSummary + " ORDER BY p.reseller_id DESC"
+		case "totals":
+			return `SELECT count(*) agents,sum(members) members,sum(available) available,sum(today_spend) today_spend,
+            sum(today) today,sum(pending) pending,sum(paid) paid,sum(cumulative) cumulative FROM (` + resellerSummary + `) s`
+		case "candidates":
+			return `SELECT u.id user_id,u.email,u.username,b.id binding_id,b.reseller_id,b.remaining::text remaining,r.email owner
+            FROM users u LEFT JOIN reseller_bindings b ON b.user_id=u.id AND b.ended_at IS NULL
+            LEFT JOIN users r ON r.id=b.reseller_id WHERE u.deleted_at IS NULL AND u.role='user'
+            AND (coalesce(cardinality($10),0)=0 OR u.id=ANY($10))
+            AND ($2='' OR u.id::text=$2 OR u.email ILIKE '%'||$2||'%' OR u.username ILIKE '%'||$2||'%') ORDER BY u.id DESC`
+		case "groups":
+			return `SELECT g.id group_id,g.name group_name,g.rate_multiplier ceiling,c.cost FROM groups g
+            LEFT JOIN reseller_group_costs c ON c.reseller_id=$1 AND c.group_id=g.id
+            WHERE g.deleted_at IS NULL AND g.subscription_type='standard' ORDER BY g.id`
+		case "audit":
+			return `SELECT id,actor_id,action,payload,created_at FROM reseller_audit_logs WHERE reseller_id=$1 ORDER BY id DESC`
+		}
+	}
+	if a.ResellerID <= 0 {
+		return ""
+	}
+	switch resource {
+	case "overview":
+		return resellerSummary
+	case "members":
+		return resellerMemberQuery
+	case "rates":
+		return `SELECT group_id,group_name,rate,cost,ceiling FROM reseller_rates WHERE reseller_id=$1 AND user_id=$3 ORDER BY group_id`
+	case "usage":
+		return resellerUsageQuery
+	case "stats":
+		return resellerStats(f.Dimension, false)
+	case "items":
+		return resellerStats("", true)
+	case "funds":
+		return `SELECT l.id,l.created_at,l.kind,l.amount,l.before_amount,l.after_amount,
+        CASE WHEN $8 OR b.ended_at IS NULL THEN b.user_id END user_id,
+        CASE WHEN $8 THEN l.actor_id END actor_id,CASE WHEN $8 OR l.actor_id=$1 THEN l.note END note,
+        CASE WHEN $8 THEN l.user_before END user_before, CASE WHEN $8 THEN l.user_after END user_after FROM reseller_balance_ledger l LEFT JOIN reseller_bindings b ON b.id=l.binding_id
+        WHERE l.reseller_id=$1 ORDER BY l.id DESC`
+	case "settlements":
+		return `SELECT id,first_day,last_day,cutoff,amount,spend,requests,users_count,groups_count,confirmed_at
+        FROM reseller_settlements WHERE reseller_id=$1 AND confirmed_at IS NOT NULL ORDER BY id DESC`
+	}
+	return ""
+}
+
+func (s *ResellerService) Report(ctx context.Context, a ResellerAccess, resource string, f ResellerFilter) (json.RawMessage, error) {
+	if f.Page <= 0 {
+		f.Page = 1
+	}
+	if f.Size <= 0 {
+		f.Size = 25
+	}
+	if f.Size > 500 || f.Page > 10000000 || len(f.Search) > 150 || len(f.Model) > 200 || len(f.IDs) > 500 {
+		return nil, resellerInvalid("筛选范围过大")
+	}
+	var dates [2]any
+	for i, d := range []string{f.Start, f.End} {
+		if d != "" {
+			if _, e := time.Parse(time.DateOnly, d); e != nil {
+				return nil, resellerInvalid("日期格式无效")
+			}
+			dates[i] = d
+		}
+	}
+	if f.End != "" && f.Start > f.End {
+		return nil, resellerInvalid("起始日期不能晚于结束日期")
+	}
+	q := resellerReportQuery(a, resource, f)
+	if q == "" {
+		return nil, infraerrors.Forbidden("RESELLER_REPORT", "无权访问该报表")
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err = a.check(ctx, tx, false); err != nil {
+		return nil, err
+	}
+	var data json.RawMessage
+	err = tx.QueryRowContext(ctx, `WITH args AS (SELECT $1::bigint,$2::text,$3::bigint,$4::bigint,$5::text,$6::date,$7::date,$8::boolean,$9::bigint,$10::bigint[]),
+        result AS MATERIALIZED (`+q+`), page AS (SELECT * FROM result LIMIT $11 OFFSET $12)
+        SELECT json_build_object('items',coalesce((SELECT json_agg(page) FROM page),'[]'::json),'total',(SELECT count(*) FROM result))`,
+		a.ResellerID, f.Search, f.UserID, f.GroupID, f.Model, dates[0], dates[1], a.Admin, f.SettlementID, pq.Array(f.IDs), f.Size, (f.Page-1)*f.Size).Scan(&data)
+	if err != nil {
+		return nil, err
+	}
+	return data, tx.Commit()
+}

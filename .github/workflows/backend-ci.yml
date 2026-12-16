@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       model-quality-postgres:
-        image: postgres:18-alpine
+        image: public.ecr.aws/docker/library/postgres:18-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: quality-ci-test
@@ -53,6 +53,9 @@ jobs:
       - uses: actions/checkout@v6
       - name: Check Docker Compose simple mode environment
         run: /bin/sh deploy/tests/docker-compose-simple-mode-env-test.sh
+      - name: 预拉取集成测试镜像
+        # 使用与测试夹具和 Testcontainers v0.40.0 一致的镜像，避免多个 Go 包并发拉取。
+        run: bash tools/pull_ci_images.sh postgres:18.1-alpine3.23 redis:8.4-alpine testcontainers/ryuk:0.13.0
       - uses: actions/setup-go@v6
         with:
           go-version-file: backend/go.mod
@@ -115,6 +118,9 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Frontend typecheck and critical vitest
         run: make test-frontend
+      - name: 代理资金操作与结算确认
+        working-directory: frontend
+        run: pnpm exec vitest run src/views/reseller/ResellerActionDialog.spec.ts
       - name: Build Vue and canvas frontends
         run: make build-frontend
       - uses: actions/setup-go@v6
@@ -162,10 +168,23 @@ jobs:
 
   redis-inflight:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: reseller-ci-test
+          POSTGRES_DB: reseller
+        ports:
+          - 15468:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d reseller"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
       redis:
-        image: redis:8.4-alpine
+        image: public.ecr.aws/docker/library/redis:8.4-alpine
         ports:
           - 16391:6379
         options: >-
@@ -184,6 +203,14 @@ jobs:
         env:
           INFLIGHT_TEST_REDIS_ADDR: 127.0.0.1:16391
         run: go test -tags=unit ./internal/repository -run '^TestInflightRedis' -count=1 -v -timeout=5m
+      - name: 代理账本、并发结算和跨实例缓存
+        working-directory: backend
+        env:
+          RESELLER_TEST_DB: postgres://postgres:reseller-ci-test@127.0.0.1:15468/reseller?sslmode=disable&connect_timeout=10
+          RESELLER_TEST_REDIS: 127.0.0.1:16391
+        run: |
+          go test -race -tags=integration -count=2 -v ./internal/resellertest
+          go test -race -tags=integration -count=1 -v ./internal/service -run '^TestReseller'
 
   bluegreen-protocol:
     runs-on: ubuntu-latest
@@ -194,6 +221,8 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+      - name: 预拉取蓝绿协议测试镜像
+        run: bash tools/pull_ci_images.sh postgres:18.1-alpine3.23 redis:8.4-alpine nginx:1.28-alpine alpine:3.23
       - name: Build real application for isolated deployment test
         run: |
           mkdir -p .cache/tmp .analysis_tmp

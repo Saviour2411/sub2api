@@ -83,6 +83,7 @@ func captureBatchImageBalanceHold(ctx context.Context, repo UsageBillingReposito
 	if err != nil {
 		return err
 	}
+	cmd.ResellerUsage = &ResellerUsage{GroupID: job.GroupID, Model: job.Model, BaseRate: job.BaseGroupRate, Images: job.SuccessCount}
 	if _, err := repo.CaptureBatchImageBalance(ctx, cmd); err != nil {
 		return ErrBatchImageSettlementBillingFailed.WithCause(err)
 	}

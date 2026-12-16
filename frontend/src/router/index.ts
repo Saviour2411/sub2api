@@ -516,6 +516,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/resellers',
+    name: 'AdminResellers',
+    component: () => import('@/views/reseller/ResellerView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: '代理管理' }
+  },
+  {
+    path: '/reseller',
+    name: 'Reseller',
+    component: () => import('@/views/reseller/ResellerView.vue'),
+    meta: { requiresAuth: true, title: '代理中心' }
+  },
+  {
     path: '/admin/users',
     name: 'AdminUsers',
     component: () => import('@/views/admin/UsersView.vue'),
@@ -981,6 +993,10 @@ router.beforeEach(async (to, _from, next) => {
   }
 
   // Check admin requirement
+  if (to.name === 'Reseller' && authStore.user?.role !== 'reseller') {
+    next('/dashboard')
+    return
+  }
   if (requiresAdmin && !authStore.isAdmin) {
     // User is authenticated but not admin, redirect to user dashboard
     next('/dashboard')

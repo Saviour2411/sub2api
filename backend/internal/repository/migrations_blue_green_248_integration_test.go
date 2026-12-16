@@ -6,7 +6,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"io/fs"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -62,23 +61,12 @@ func TestBlueGreen248CompleteOldSchemaUpgrade(t *testing.T) {
 	db, _, _ := specialMigrationFixture(t)
 	_, err := db.Exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
 	require.NoError(t, err)
-	old := fstest.MapFS{}
-	names, err := fs.Glob(migrations.FS, "*.sql")
-	require.NoError(t, err)
-	for _, name := range names {
-		if name == blueGreen248Migration.Filename {
-			continue
-		}
-		raw, err := migrations.FS.ReadFile(name)
-		require.NoError(t, err)
-		old[name] = &fstest.MapFile{Data: raw}
-	}
-	require.NoError(t, applyMigrationsFS(context.Background(), db, old))
+	upgrade := historicalBlueGreenUpgrade(t, db, []blueGreenMigration{blueGreen248Migration})
 	var initialCount int
 	require.NoError(t, db.QueryRow("SELECT count(*) FROM groups").Scan(&initialCount))
 	_, err = db.Exec("INSERT INTO groups(name,platform,rate_multiplier) VALUES('legacy-openai','openai',1.25),('legacy-composite','composite',1.5)")
 	require.NoError(t, err)
-	require.NoError(t, applyMigrationsFSWithPolicy(context.Background(), db, migrations.FS,
+	require.NoError(t, applyMigrationsFSWithPolicy(context.Background(), db, upgrade,
 		&blueGreenMigrationPolicy{Version: 1, Migrations: []blueGreenMigration{blueGreen248Migration}}))
 	_, err = db.Exec("UPDATE groups SET name='old-updated' WHERE name='legacy-openai'; INSERT INTO groups(name,platform) VALUES('old-created','openai')")
 	require.NoError(t, err)

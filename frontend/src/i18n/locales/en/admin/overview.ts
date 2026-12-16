@@ -741,6 +741,7 @@ export default {
       createdAt: 'Created',
       totalRecharged: 'Total Recharged',
       roles: {
+        reseller: '代理',
         admin: 'Admin',
         user: 'User'
       },

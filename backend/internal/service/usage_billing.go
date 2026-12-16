@@ -17,6 +17,8 @@ var ErrUsageBillingRequestConflict = errors.New("usage billing request fingerpri
 
 // UsageBillingCommand describes one billable request that must be applied at most once.
 type UsageBillingCommand struct {
+	// 仅用于代理账本，不改变既有请求幂等指纹。
+	ResellerUsage      *ResellerUsage
 	RequestID          string
 	APIKeyID           int64
 	RequestFingerprint string
@@ -177,6 +179,7 @@ type UsageBillingApplyResult struct {
 
 // BatchImageBalanceHoldCommand describes an idempotent balance hold operation.
 type BatchImageBalanceHoldCommand struct {
+	ResellerUsage      *ResellerUsage
 	RequestID          string
 	APIKeyID           int64
 	RequestFingerprint string

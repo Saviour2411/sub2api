@@ -1,0 +1,219 @@
+<template>
+  <BaseDialog :show="true" :title="titles[action]" :width="action === 'configure' || action === 'bind' ? 'wide' : 'normal'" @close="close">
+    <form class="space-y-4 text-sm" @submit.prevent="submit">
+      <div class="rounded-xl bg-gray-50 px-4 py-3 dark:bg-dark-800">
+        <div class="break-all font-medium">{{ row.email || ('代理 #' + agent) }}</div>
+        <div v-if="action === 'balance'" class="mt-1 text-gray-500">
+          用户余额 {{ usd(row.balance) }} · 可回收上限 {{ usd(row.recoverable) }}
+        </div>
+        <div v-else-if="action === 'allocate'" class="mt-1 text-gray-500">当前可分配 {{ usd(row.available) }}</div>
+      </div>
+      <p v-if="loading">正在加载…</p>
+      <template v-else-if="ready">
+        <template v-if="action === 'configure'">
+          <div class="grid grid-cols-2 gap-4">
+            <label>默认成本倍率<input v-model.trim="cost" class="input mt-1" inputmode="decimal" required /></label>
+            <label>代理分成（%）<input v-model.trim="share" class="input mt-1" inputmode="decimal" required /></label>
+          </div>
+          <p class="text-gray-500">分组成本留空时沿用默认值。新配置只影响后续入账。</p>
+          <div class="grid grid-cols-[1fr_5rem_7rem] items-center gap-2">
+            <strong>余额分组</strong><strong>默认倍率</strong><strong>成本倍率</strong>
+            <template v-for="g in options" :key="g.group_id">
+              <span class="break-all">{{ g.group_name }}</span><span>{{ g.ceiling }}</span>
+              <input v-model.trim="overrides[Number(g.group_id)]" class="input" :aria-label="String(g.group_name)" :placeholder="cost" inputmode="decimal" />
+            </template>
+          </div>
+        </template>
+        <template v-else-if="action === 'bind'">
+          <div class="flex gap-2">
+            <input v-model="search" class="input" placeholder="按用户 ID、用户名或邮箱搜索" @keydown.enter.prevent="candidates(1)" />
+            <button type="button" class="btn btn-secondary shrink-0" @click="candidates(1)">搜索</button>
+          </div>
+          <label v-for="u in options" :key="u.user_id" class="flex items-center gap-3 break-all">
+            <input type="checkbox" :checked="!!selected[Number(u.user_id)]" :disabled="!!u.reseller_id" @change="toggle(u)" />
+            <span>#{{ u.user_id }} {{ u.email }} <small v-if="u.owner" class="text-gray-500">已归属 {{ u.owner }}</small></span>
+          </label>
+          <div class="flex items-center justify-between">
+            <span>已选择 {{ Object.keys(selected).length }} 位用户</span>
+            <div class="flex gap-3">
+              <button type="button" :disabled="page <= 1" @click="candidates(page - 1)">上一页</button>
+              <button type="button" :disabled="page * 10 >= total" @click="candidates(page + 1)">下一页</button>
+            </div>
+          </div>
+        </template>
+        <template v-else-if="action === 'transfer' || action === 'unbind' || action === 'assign'">
+          <p v-if="row.binding_id" class="rounded-xl bg-amber-50 p-3 text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+            当前代理 {{ row.owner || ('#' + agent) }} 剩余发放额 {{ usd(row.remaining) }} 将留给用户，之后无法回收。用户倍率保持不变。
+          </p>
+          <label v-if="action !== 'unbind'" class="block">目标代理
+            <select v-model="destination" required class="input mt-1">
+              <option :value="0" disabled>请选择已配置成本的代理</option>
+              <option v-for="u in options" :key="u.reseller_id" :value="u.reseller_id" :disabled="u.default_cost == null || u.status !== 'active'">
+                #{{ u.reseller_id }} {{ u.email }}{{ u.default_cost == null ? '（未设置成本）' : '' }}
+              </option>
+            </select>
+          </label>
+          <button v-if="action === 'assign' && row.binding_id" type="button" class="text-red-600" @click="action = 'unbind'">改为解除绑定</button>
+        </template>
+        <template v-else-if="action === 'allocate' || action === 'balance'">
+          <label class="block">操作
+            <select v-model="sign" class="input mt-1">
+              <option value="">{{ action === 'allocate' ? '增加可分配余额' : '发放到用户余额' }}</option>
+              <option value="-">{{ action === 'allocate' ? '减少可分配余额' : '收回未消费发放额' }}</option>
+            </select>
+          </label>
+          <label class="block">金额（美元）<input v-model.trim="amount" class="input mt-1" placeholder="0.00" inputmode="decimal" required /></label>
+          <label class="block">备注<input v-model.trim="note" maxlength="150" class="input mt-1" /></label>
+          <p v-if="action === 'balance'" class="text-gray-500">可分配余额与用户余额将等额反向变动。回收时还会核验在途占用。</p>
+        </template>
+        <template v-else-if="action === 'rate'">
+          <label class="block">余额分组
+            <select v-model="group" required class="input mt-1" @change="chooseRate">
+              <option v-for="g in options" :key="g.group_id" :value="g.group_id">{{ g.group_name }}</option>
+            </select>
+          </label>
+          <label v-if="current" class="block">用户倍率（{{ current.cost }} ～ {{ current.ceiling }}）
+            <input v-model.trim="rate" required inputmode="decimal" class="input mt-1" />
+          </label>
+          <p v-else>没有可调整的余额分组。</p>
+        </template>
+        <template v-else-if="action === 'preview'">
+          <label class="block">结算范围
+            <select v-model="byDay" class="input mt-1">
+              <option :value="false">结清至今</option><option :value="true">按截止日期</option>
+            </select>
+          </label>
+          <input v-if="byDay" v-model="cutoff" type="date" class="input" :max="beijingDate(-1)" required />
+          <p class="text-gray-500">北京时间自然日。预览后新入账的收益留到下一期。</p>
+        </template>
+        <template v-else-if="action === 'settle'">
+          <div class="space-y-2">
+            <p>结算单 #{{ preview.id }} {{ preview.first_day }} 至 {{ preview.last_day }}</p>
+            <p>{{ preview.users_count }} 位用户 · {{ preview.groups_count }} 个分组 · {{ preview.requests }} 笔消费</p>
+            <p>参与分成的消费 {{ usd(preview.spend) }}</p>
+            <p class="text-lg font-semibold text-primary-600">转入可分配余额 {{ usd(preview.amount) }}</p>
+          </div>
+        </template>
+      </template>
+      <p v-if="error" role="alert" class="break-words text-red-600">{{ error }}</p>
+      <div class="flex justify-end gap-2 border-t border-gray-100 pt-4 dark:border-dark-700">
+        <button type="button" class="btn btn-secondary" :disabled="saving" @click="close">取消</button>
+        <button class="btn btn-primary" :disabled="loading || !ready || saving">
+          {{ saving ? '处理中…' : action === 'preview' ? '预览结算' : '确认' + titles[action] }}
+        </button>
+      </div>
+    </form>
+  </BaseDialog>
+  <TotpStepUpDialog :controller="stepUp" />
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { beijingDate, resellerAPI, usd, type ReportRow, type Operation } from '@/api/reseller'
+import { useStepUp, isStepUpCancelled } from '@/composables/useStepUp'
+import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+
+const titles = { allocate: '调额', balance: '调整余额', rate: '调整倍率', configure: '配置成本与分成', bind: '批量绑定', unbind: '解绑', transfer: '转移', assign: '设置所属代理', preview: '收益结算', settle: '结算入账' }
+const props = defineProps<{ agent: number | null; row: ReportRow; mode: keyof typeof titles }>()
+const emit = defineEmits<{ close: []; done: [] }>()
+const action = ref(props.mode)
+const stepUp = useStepUp()
+const api = resellerAPI(props.agent)
+const options = ref<ReportRow[]>([])
+const error = ref('')
+const loading = ref(true)
+const saving = ref(false)
+const ready = ref(false)
+const search = ref('')
+const selected = ref<Record<number, ReportRow>>({})
+const page = ref(1)
+const total = ref(0)
+const amount = ref('')
+const sign = ref('')
+const note = ref('')
+const destination = ref(0)
+const cost = ref(String(props.row.default_cost ?? ''))
+const share = ref(String(props.row.share ?? 35))
+const overrides = ref<Record<number, string>>({})
+const group = ref(0)
+const rate = ref('')
+const preview = ref<ReportRow>({})
+const byDay = ref(false)
+const cutoff = ref(beijingDate(-1))
+const current = computed(() => options.value.find(g => g.group_id === group.value))
+function chooseRate() { rate.value = String(current.value?.rate ?? '') }
+function close() { if (!saving.value) emit('close') }
+function toggle(u: ReportRow) {
+  const id = Number(u.user_id)
+  if (selected.value[id]) delete selected.value[id]
+  else selected.value[id] = u
+}
+async function candidates(n: number) {
+  try {
+    const result = await api.report('candidates', { search: search.value, page: n, page_size: 10 })
+    options.value = result.items
+    page.value = n
+    total.value = result.total
+  } catch (e) { error.value = (e as Error).message }
+}
+onMounted(async () => {
+  try {
+    if (action.value === 'rate') {
+      options.value = await api.all('rates', { user_id: props.row.user_id })
+      group.value = options.value[0]?.group_id ?? 0
+      chooseRate()
+    } else if (action.value === 'configure') {
+      options.value = await api.all('groups')
+      for (const g of options.value) overrides.value[Number(g.group_id)] = String(g.cost ?? '')
+    } else if (action.value === 'bind') await candidates(1)
+    else if (['transfer', 'assign'].includes(action.value)) {
+      options.value = (await resellerAPI(0).all('agents')).filter(u => u.reseller_id !== (props.row.reseller_id || props.agent))
+    }
+    ready.value = true
+  } catch (e) { error.value = (e as Error).message }
+  finally { loading.value = false }
+})
+
+let lastBody = ''
+let operationKey = ''
+async function submit() {
+  if (saving.value || !ready.value) return
+  const row = props.row
+  const op: Operation = action.value === 'assign' ? (row.binding_id ? 'transfer' : 'bind') : action.value
+  let target = props.agent
+  let body: object = {}
+  error.value = ''
+  if (op === 'allocate' || op === 'balance') {
+    if (!/^\d+(\.\d{1,8})?$/.test(amount.value) || Number(amount.value) <= 0) { error.value = '请填写正数，最多 8 位小数'; return }
+    body = { user_id: row.user_id, binding_id: row.binding_id, amount: sign.value + amount.value, note: note.value }
+  } else if (op === 'rate') {
+    body = { user_id: row.user_id, binding_id: row.binding_id, group_id: group.value, rate: rate.value }
+  } else if (op === 'configure') {
+    body = { default_cost: cost.value, share: share.value, costs: Object.fromEntries(Object.entries(overrides.value).filter(([,v]) => v !== '')) }
+  } else if (op === 'preview') body = { cutoff: byDay.value ? cutoff.value : '' }
+  else if (op === 'settle') body = { settlement_id: preview.value.id }
+  else {
+    if (action.value === 'assign' || op === 'transfer') {
+      if (!destination.value) { error.value = '请选择目标代理'; return }
+      target = destination.value
+    } else if (op === 'unbind') target = row.reseller_id || target
+    const users = action.value === 'bind' ? Object.values(selected.value) : [row]
+    if (!users.length) { error.value = '请选择用户'; return }
+    body = { targets: users.map(u => ({ user_id: u.user_id, binding_id: u.binding_id ?? 0, remaining: String(u.remaining ?? '0') })) }
+  }
+  saving.value = true
+  try {
+    const fingerprint = JSON.stringify([target, op, body])
+    if (lastBody !== fingerprint) {
+      operationKey = Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('')
+      lastBody = fingerprint
+    }
+    const run = () => resellerAPI(target).change(op, body, operationKey)
+    const result = await (target == null ? run() : stepUp.run(run))
+    if (op === 'preview') { preview.value = result; action.value = 'settle' }
+    else emit('done')
+  } catch (e) { if (!isStepUpCancelled(e)) error.value = (e as Error).message }
+  finally { saving.value = false }
+}
+</script>

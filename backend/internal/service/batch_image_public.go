@@ -98,6 +98,7 @@ type BatchImagePublicService struct {
 
 type BatchImagePricingSnapshot struct {
 	BaseUnitPrice           float64
+	BaseGroupRate           float64
 	GroupRateMultiplier     float64
 	AccountRateMultiplier   float64
 	BatchDiscountMultiplier float64
@@ -278,6 +279,7 @@ func (s *BatchImagePublicService) Submit(ctx context.Context, owner BatchImageOw
 		EstimatedCost:           pricingSnapshot.EstimatedCost,
 		HoldAmount:              &holdAmount,
 		BaseUnitPrice:           pricingSnapshot.BaseUnitPrice,
+		BaseGroupRate:           pricingSnapshot.BaseGroupRate,
 		GroupRateMultiplier:     pricingSnapshot.GroupRateMultiplier,
 		AccountRateMultiplier:   pricingSnapshot.AccountRateMultiplier,
 		BatchDiscountMultiplier: pricingSnapshot.BatchDiscountMultiplier,
@@ -1035,6 +1037,7 @@ func (s *BatchImagePublicService) ensureGroupAllowsBatchImage(ctx context.Contex
 
 func (s *BatchImagePublicService) resolvePricingSnapshot(ctx context.Context, owner BatchImageOwner, req BatchImageSubmitRequest, provider string, account *Account) (*BatchImagePricingSnapshot, error) {
 	unit := -1.0
+	baseRate := 1.0
 	groupMultiplier := 1.0
 	discountMultiplier := defaultBatchImageDiscountMultiplier
 	holdMultiplier := defaultBatchImageHoldMultiplier
@@ -1063,6 +1066,7 @@ func (s *BatchImagePublicService) resolvePricingSnapshot(ctx context.Context, ow
 				effectiveGroupMultiplier = *userRate
 			}
 		}
+		baseRate = effectiveGroupMultiplier
 		groupMultiplier = effectiveGroupMultiplier
 		if group.ImageRateIndependent {
 			groupMultiplier = group.ImageRateMultiplier
@@ -1113,6 +1117,7 @@ func (s *BatchImagePublicService) resolvePricingSnapshot(ctx context.Context, ow
 	holdUnitPrice := standardUnitPrice * holdMultiplier
 	return &BatchImagePricingSnapshot{
 		BaseUnitPrice:           unit,
+		BaseGroupRate:           baseRate,
 		GroupRateMultiplier:     groupMultiplier,
 		AccountRateMultiplier:   accountMultiplier,
 		BatchDiscountMultiplier: discountMultiplier,
