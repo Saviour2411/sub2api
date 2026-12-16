@@ -53,6 +53,12 @@ jobs:
       - uses: actions/checkout@v6
       - name: Check Docker Compose simple mode environment
         run: /bin/sh deploy/tests/docker-compose-simple-mode-env-test.sh
+      - name: 预拉取集成测试镜像
+        # 使用与测试夹具和 Testcontainers v0.40.0 一致的镜像，避免多个 Go 包并发拉取。
+        run: |
+          for image in postgres:18.1-alpine3.23 redis:8.4-alpine testcontainers/ryuk:0.13.0; do
+            docker pull "$image" || { sleep 20; docker pull "$image"; }
+          done
       - uses: actions/setup-go@v6
         with:
           go-version-file: backend/go.mod
