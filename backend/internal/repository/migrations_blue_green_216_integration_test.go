@@ -5,7 +5,6 @@ package repository
 import (
 	"context"
 	"database/sql"
-	"io/fs"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -89,21 +88,10 @@ func TestBlueGreen216CompleteOldSchemaUpgrade(t *testing.T) {
 	db, conn := migration216Fixture(t)
 	_, err := db.Exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
 	require.NoError(t, err)
-	old := fstest.MapFS{}
-	names, err := fs.Glob(migrations.FS, "*.sql")
-	require.NoError(t, err)
-	for _, name := range names {
-		if _, isNew := migration216FS(t)[name]; isNew {
-			continue
-		}
-		raw, err := migrations.FS.ReadFile(name)
-		require.NoError(t, err)
-		old[name] = &fstest.MapFile{Data: raw}
-	}
-	require.NoError(t, applyMigrationsFS(context.Background(), db, old))
+	upgrade := historicalBlueGreenUpgrade(t, db, blueGreen216Migrations)
 	_, err = db.Exec("INSERT INTO groups(name,description,rate_multiplier) VALUES('old-upgrade','before',1.25)")
 	require.NoError(t, err)
-	require.NoError(t, applyMigrationsFSWithPolicy(context.Background(), db, migrations.FS,
+	require.NoError(t, applyMigrationsFSWithPolicy(context.Background(), db, upgrade,
 		&blueGreenMigrationPolicy{Version: 1, Migrations: blueGreen216Migrations}))
 	_, err = db.Exec("UPDATE groups SET description='after' WHERE name='old-upgrade'; INSERT INTO groups(name,rate_multiplier) VALUES('old-after',1.5)")
 	require.NoError(t, err)

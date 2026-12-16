@@ -149,7 +149,10 @@ BEGIN
     END IF;
     RETURN NULL;
 END $$;
-CREATE CONSTRAINT TRIGGER reseller_group_rate AFTER INSERT OR UPDATE OF rate_multiplier,is_exclusive,subscription_type,status,deleted_at ON groups
+-- 新建分组尚无专属授权，立即校验公开组，避免留下阻塞同事务后续表结构修复的延迟事件。
+CREATE TRIGGER reseller_new_group_rate AFTER INSERT ON groups
+FOR EACH ROW EXECUTE FUNCTION reseller_check_rate_change();
+CREATE CONSTRAINT TRIGGER reseller_group_rate AFTER UPDATE OF rate_multiplier,is_exclusive,subscription_type,status,deleted_at ON groups
 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reseller_check_rate_change();
 CREATE CONSTRAINT TRIGGER reseller_user_access AFTER UPDATE OF restrict_public_groups ON users
 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reseller_check_rate_change();

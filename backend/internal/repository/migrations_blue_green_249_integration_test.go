@@ -6,7 +6,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"io/fs"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -90,19 +89,8 @@ func TestBlueGreen249CompleteOldSchemaUpgrade(t *testing.T) {
 	db, _ := migration249Fixture(t)
 	_, err := db.Exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
 	require.NoError(t, err)
-	old := fstest.MapFS{}
-	names, err := fs.Glob(migrations.FS, "*.sql")
-	require.NoError(t, err)
-	for _, name := range names {
-		if name == blueGreen249Migration.Filename {
-			continue
-		}
-		raw, err := migrations.FS.ReadFile(name)
-		require.NoError(t, err)
-		old[name] = &fstest.MapFile{Data: raw}
-	}
-	require.NoError(t, applyMigrationsFS(context.Background(), db, old))
-	require.NoError(t, applyMigrationsFSWithPolicy(context.Background(), db, migrations.FS,
+	upgrade := historicalBlueGreenUpgrade(t, db, []blueGreenMigration{blueGreen249Migration})
+	require.NoError(t, applyMigrationsFSWithPolicy(context.Background(), db, upgrade,
 		&blueGreenMigrationPolicy{Version: 1, Migrations: []blueGreenMigration{blueGreen249Migration}}))
 	var userID int64
 	require.NoError(t, db.QueryRow("INSERT INTO users(email,password_hash,balance) VALUES('legacy-delete@example.invalid','test-hash',19.5) RETURNING id").Scan(&userID))

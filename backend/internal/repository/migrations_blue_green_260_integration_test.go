@@ -6,7 +6,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"io/fs"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -85,22 +84,11 @@ func TestBlueGreen260CompleteOldSchemaUpgrade(t *testing.T) {
 	db, _ := migration260Fixture(t)
 	_, err := db.Exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
 	require.NoError(t, err)
-	old := fstest.MapFS{}
-	names, err := fs.Glob(migrations.FS, "*.sql")
-	require.NoError(t, err)
-	for _, name := range names {
-		if _, added := migration260FS(t)[name]; added {
-			continue
-		}
-		raw, err := migrations.FS.ReadFile(name)
-		require.NoError(t, err)
-		old[name] = &fstest.MapFile{Data: raw}
-	}
-	require.NoError(t, applyMigrationsFS(context.Background(), db, old))
+	upgrade := historicalBlueGreenUpgrade(t, db, blueGreen260Migrations)
 	_, err = db.Exec(`INSERT INTO groups(name,platform,allow_image_generation,rate_multiplier)
         VALUES('legacy-gemini','gemini',false,1.25),('legacy-composite','composite',false,1.5)`)
 	require.NoError(t, err)
-	require.NoError(t, applyMigrationsFSWithPolicy(context.Background(), db, migrations.FS,
+	require.NoError(t, applyMigrationsFSWithPolicy(context.Background(), db, upgrade,
 		&blueGreenMigrationPolicy{Version: 1, Migrations: blueGreen260Migrations}))
 	var userID int64
 	require.NoError(t, db.QueryRow(`INSERT INTO users(email,password_hash) VALUES('legacy-delete@example.invalid','test-hash') RETURNING id`).Scan(&userID))
