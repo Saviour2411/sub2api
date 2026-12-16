@@ -171,6 +171,22 @@ func TestResellerLifecycle(t *testing.T) {
 		}
 	}
 	check("23.50000000/66.00000000/16.00000000")
+	// 带有同一计价快照的冻结和解冻不能被当作消费，冻结期间不能回收已占用金额。
+	reserved := tag + "-reserved"
+	temp := &service.BatchImageBalanceHoldCommand{UserID: uid, APIKeyID: uid, BatchID: reserved, RequestID: service.BatchImageHoldRequestID(reserved), HoldAmount: 10, ResellerUsage: cmd.ResellerUsage}
+	_, err = bills.ReserveBatchImageBalance(ctx, temp)
+	require.NoError(t, err)
+	money.Amount = "-7"
+	_, err = s.Change(ctx, b, "balance", tag+"-frozen", money)
+	require.Error(t, err)
+	temp.RequestID = service.BatchImageReleaseRequestID(reserved)
+	temp.RequestFingerprint = ""
+	_, err = bills.ReleaseBatchImageBalance(ctx, temp)
+	require.NoError(t, err)
+	var unbilled int
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM reseller_usage_ledger WHERE api_key_id=$1 AND request_id IN ($2,$3)", uid, service.BatchImageHoldRequestID(reserved), temp.RequestID).Scan(&unbilled))
+	require.Zero(t, unbilled)
+	check("23.50000000/66.00000000/16.00000000")
 	hold := &service.BatchImageBalanceHoldCommand{UserID: uid, APIKeyID: uid, BatchID: tag, RequestID: service.BatchImageHoldRequestID(tag), HoldAmount: 5}
 	_, err = bills.ReserveBatchImageBalance(ctx, hold)
 	require.NoError(t, err)
@@ -229,4 +245,62 @@ func TestResellerLifecycle(t *testing.T) {
 	exec("UPDATE users SET role='user' WHERE id=$1", agent)
 	_, err = s.Report(ctx, b, "overview", service.ResellerFilter{})
 	require.Error(t, err)
+
+	t.Run("转绑后并发扣费与分组日报对账", func(t *testing.T) {
+		change(next, "settle", service.ResellerChange{SettlementID: preview.ID})
+		// 用户自行补款不恢复原绑定的回收额度，也不重复分成。
+		exec("UPDATE users SET balance=balance+50 WHERE id=$1", member)
+		check("16.66666667/13.00000000/0.00000000")
+		var standard, subGroup, subscription int64
+		require.NoError(t, db.QueryRow("INSERT INTO groups(name,rate_multiplier,is_exclusive) VALUES($1,2,true) RETURNING id", tag+"-standard").Scan(&standard))
+		exec("INSERT INTO user_allowed_groups(user_id,group_id) VALUES($1,$2)", member, standard)
+		require.NoError(t, db.QueryRow("INSERT INTO groups(name,subscription_type,is_exclusive) VALUES($1,'subscription',true) RETURNING id", tag+"-sub").Scan(&subGroup))
+		require.NoError(t, db.QueryRow("INSERT INTO user_subscriptions(user_id,group_id,starts_at,expires_at) VALUES($1,$2,now(),now()+interval '1 day') RETURNING id", member, subGroup).Scan(&subscription))
+		sub := &service.UsageBillingCommand{UserID: member, APIKeyID: member, RequestID: tag + "-sub",
+			SubscriptionID: &subscription, BillingType: service.BillingTypeSubscription, SubscriptionCost: 9, InputTokens: 37,
+			ResellerUsage: &service.ResellerUsage{GroupID: &subGroup, BaseRate: 2}}
+		_, e := bills.Apply(ctx, sub)
+		require.NoError(t, e)
+
+		// 两组各 64 笔，分别使用覆盖成本 1 和默认成本 0.1。限制连接数以模拟应用连接池。
+		db.SetMaxOpenConns(20)
+		const count = 128
+		var group sync.WaitGroup
+		var applied atomic.Int32
+		for i := 0; i < count; i++ {
+			group.Add(1)
+			go func(i int) {
+				defer group.Done()
+				charge := &service.UsageBillingCommand{UserID: member, APIKeyID: member, RequestID: fmt.Sprintf("%s-load-%d", tag, i),
+					BalanceCost: 0.03, ResellerUsage: &service.ResellerUsage{GroupID: &gid, BaseRate: 1.5}}
+				if i%2 == 1 {
+					charge.BalanceCost = 0.04
+					charge.ResellerUsage = &service.ResellerUsage{GroupID: &standard, BaseRate: 2}
+				}
+				r, err := bills.Apply(ctx, charge)
+				if err != nil {
+					t.Errorf("第 %d 笔扣费失败 %v", i, err)
+				} else if r.Applied {
+					applied.Add(1)
+				}
+			}(i)
+		}
+		group.Wait()
+		require.Equal(t, int32(count), applied.Load())
+		check("16.66666667/8.52000000/0.00000000")
+		require.NoError(t, json.Unmarshal(change(next, "preview", service.ResellerChange{}), &preview))
+		require.Equal(t, "1.536", preview.Amount)
+		_, e = s.Rollup(ctx)
+		require.NoError(t, e)
+		var matches bool
+		require.NoError(t, db.QueryRow(`SELECT
+			sum(requests) = 130 AND sum(amount) = 104.48 AND sum(tokens) = 37 AND sum(quota) = 9
+			AND sum(earning) FILTER (WHERE group_id=$2) = 1.216
+			AND sum(earning) FILTER (WHERE group_id=$3) = 0
+			AND round(sum(earning),8) = 18.20266667
+			FROM reseller_daily_stats WHERE binding_id=$1`, binding, standard, subGroup).Scan(&matches))
+		require.True(t, matches)
+		change(next, "settle", service.ResellerChange{SettlementID: preview.ID})
+		check("18.20266667/8.52000000/0.00000000")
+	})
 }

@@ -163,7 +163,7 @@ jobs:
           export TMPDIR="$(pwd)/../.cache/tmp"
           go test -race -tags=unit ./internal/pkg/lifecycle ./internal/pkg/cleanupqueue ./internal/service ./internal/repository ./internal/handler -run 'TestPeer|TestAffinity|TestPublicPeer|TestLongSSE|TestHijacked|TestDetachedProducer|TestControl|TestDrain|TestNewInstance|TestLegacyWaits|TestRenewal|TestUsageRecordWorkerPool_StopRace|TestStoppedKeyed|TestOpenAIResponsesWebSocket_Ingress|TestUpstreamVersion|TestChannelMonitorRunnerRejected|TestInflight|TestCleanupQueue|TestConcurrencySlowWait|TestConcurrencyRenewal|TestSlotAcquire|TestBalanceInflight|TestSlotBackend'
 
-  reseller:
+  redis-inflight:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -180,34 +180,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-      redis:
-        image: redis:8.4-alpine
-        ports:
-          - 16392:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 5
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
-      - name: 代理账本、并发结算和跨实例缓存
-        working-directory: backend
-        env:
-          RESELLER_TEST_DB: postgres://postgres:reseller-ci-test@127.0.0.1:15468/reseller?sslmode=disable&connect_timeout=10
-          RESELLER_TEST_REDIS: 127.0.0.1:16392
-        run: |
-          go test -race -tags=integration -count=2 -v ./internal/resellertest
-          go test -race -tags=integration -count=1 -v ./internal/service -run '^TestReseller'
-
-  redis-inflight:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    services:
       redis:
         image: redis:8.4-alpine
         ports:
@@ -228,6 +200,14 @@ jobs:
         env:
           INFLIGHT_TEST_REDIS_ADDR: 127.0.0.1:16391
         run: go test -tags=unit ./internal/repository -run '^TestInflightRedis' -count=1 -v -timeout=5m
+      - name: 代理账本、并发结算和跨实例缓存
+        working-directory: backend
+        env:
+          RESELLER_TEST_DB: postgres://postgres:reseller-ci-test@127.0.0.1:15468/reseller?sslmode=disable&connect_timeout=10
+          RESELLER_TEST_REDIS: 127.0.0.1:16391
+        run: |
+          go test -race -tags=integration -count=2 -v ./internal/resellertest
+          go test -race -tags=integration -count=1 -v ./internal/service -run '^TestReseller'
 
   bluegreen-protocol:
     runs-on: ubuntu-latest

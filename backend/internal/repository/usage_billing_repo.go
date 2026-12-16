@@ -178,7 +178,23 @@ func (r *usageBillingRepository) ReserveBatchImageBalance(ctx context.Context, c
 }
 
 func (r *usageBillingRepository) CaptureBatchImageBalance(ctx context.Context, cmd *service.BatchImageBalanceHoldCommand) (*service.BatchImageBalanceHoldResult, error) {
-	return r.applyBatchImageBalanceHold(ctx, cmd, captureUsageBillingBatchImageBalance)
+	return r.applyBatchImageBalanceHold(ctx, cmd, captureAndBookBatchImageBalance)
+}
+
+// 仅实扣写入代理账本。即使冻结或解冻命令复用了计价快照，也不能增加请求数或收益。
+func captureAndBookBatchImageBalance(ctx context.Context, tx *sql.Tx, cmd *service.BatchImageBalanceHoldCommand) (*service.BatchImageBalanceHoldResult, error) {
+	result, err := captureUsageBillingBatchImageBalance(ctx, tx, cmd)
+	if err != nil || cmd.ResellerUsage == nil {
+		return result, err
+	}
+	charge := &service.UsageBillingCommand{
+		UserID: cmd.UserID, APIKeyID: cmd.APIKeyID, RequestID: cmd.RequestID,
+		ResellerUsage: cmd.ResellerUsage, BalanceCost: service.QuantizeUsageBillingAmount(cmd.ActualAmount),
+	}
+	if err := bookResellerUsage(ctx, tx, charge, &service.UsageBillingApplyResult{}); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func (r *usageBillingRepository) ReleaseBatchImageBalance(ctx context.Context, cmd *service.BatchImageBalanceHoldCommand) (*service.BatchImageBalanceHoldResult, error) {
@@ -228,12 +244,6 @@ func (r *usageBillingRepository) applyBatchImageBalanceHold(
 	}
 	result.Applied = true
 
-	if cmd.ResellerUsage != nil {
-		cost := service.QuantizeUsageBillingAmount(cmd.ActualAmount)
-		if err := bookResellerUsage(ctx, tx, &service.UsageBillingCommand{UserID: cmd.UserID, APIKeyID: cmd.APIKeyID, RequestID: cmd.RequestID, ResellerUsage: cmd.ResellerUsage, BalanceCost: cost}, &service.UsageBillingApplyResult{}); err != nil {
-			return nil, err
-		}
-	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
