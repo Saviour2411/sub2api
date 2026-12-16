@@ -115,6 +115,9 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Frontend typecheck and critical vitest
         run: make test-frontend
+      - name: 代理资金操作与结算确认
+        working-directory: frontend
+        run: pnpm exec vitest run src/views/reseller/ResellerActionDialog.spec.ts
       - name: Build Vue and canvas frontends
         run: make build-frontend
       - uses: actions/setup-go@v6
@@ -159,6 +162,47 @@ jobs:
           mkdir -p ../.cache/tmp
           export TMPDIR="$(pwd)/../.cache/tmp"
           go test -race -tags=unit ./internal/pkg/lifecycle ./internal/pkg/cleanupqueue ./internal/service ./internal/repository ./internal/handler -run 'TestPeer|TestAffinity|TestPublicPeer|TestLongSSE|TestHijacked|TestDetachedProducer|TestControl|TestDrain|TestNewInstance|TestLegacyWaits|TestRenewal|TestUsageRecordWorkerPool_StopRace|TestStoppedKeyed|TestOpenAIResponsesWebSocket_Ingress|TestUpstreamVersion|TestChannelMonitorRunnerRejected|TestInflight|TestCleanupQueue|TestConcurrencySlowWait|TestConcurrencyRenewal|TestSlotAcquire|TestBalanceInflight|TestSlotBackend'
+
+  reseller:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: reseller-ci-test
+          POSTGRES_DB: reseller
+        ports:
+          - 15468:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d reseller"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:8.4-alpine
+        ports:
+          - 16392:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: 代理账本、并发结算和跨实例缓存
+        working-directory: backend
+        env:
+          RESELLER_TEST_DB: postgres://postgres:reseller-ci-test@127.0.0.1:15468/reseller?sslmode=disable&connect_timeout=10
+          RESELLER_TEST_REDIS: 127.0.0.1:16392
+        run: |
+          go test -race -tags=integration -count=2 -v ./internal/resellertest
+          go test -race -tags=integration -count=1 -v ./internal/service -run '^TestReseller'
 
   redis-inflight:
     runs-on: ubuntu-latest
