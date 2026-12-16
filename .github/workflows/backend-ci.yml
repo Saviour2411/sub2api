@@ -222,7 +222,7 @@ jobs:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
       - name: 预拉取蓝绿协议测试镜像
-        run: bash tools/pull_ci_images.sh postgres:18.1-alpine3.23 redis:8.4-alpine nginx:1.28-alpine
+        run: bash tools/pull_ci_images.sh postgres:18.1-alpine3.23 redis:8.4-alpine nginx:1.28-alpine alpine:3.23
       - name: Build real application for isolated deployment test
         run: |
           mkdir -p .cache/tmp .analysis_tmp
