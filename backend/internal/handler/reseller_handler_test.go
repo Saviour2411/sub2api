@@ -1,0 +1,51 @@
+package handler
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+)
+
+func TestResellerEndpointBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		role, path, method string
+		admin              bool
+	}{
+		{"user", "/usage", "GET", false},
+		{"admin", "/usage", "GET", false},
+		{"reseller", "/1/members", "GET", true},
+		{"reseller", "/audit", "GET", false},
+		{"reseller", "/candidates", "GET", false},
+		{"reseller", "/settle", "POST", false},
+		{"reseller", "/allocate", "POST", false},
+		{"reseller", "/bind", "POST", false},
+	} {
+		t.Run(tc.role+tc.path, func(t *testing.T) {
+			h := NewResellerHandler(service.NewResellerService(nil, nil))
+			router := gin.New()
+			router.Use(func(c *gin.Context) {
+				c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 2})
+				c.Set(string(middleware.ContextKeyUserRole), tc.role)
+			})
+			if tc.admin {
+				router.Any("/:reseller/:resource", h.Admin)
+			} else {
+				router.Any("/:resource", h.Self)
+			}
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			if tc.method == "POST" {
+				req = httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader("{}"))
+				req.Header.Set("Idempotency-Key", "test-operation")
+			}
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			require.Equal(t, http.StatusForbidden, w.Code)
+		})
+	}
+}

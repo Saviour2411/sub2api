@@ -120,6 +120,7 @@ func provideCleanup(
 	scheduledTestRunner *service.ScheduledTestRunnerService,
 	backupSvc *service.BackupService,
 	paymentOrderExpiry *service.PaymentOrderExpiryService,
+	resellerService *service.ResellerService,
 	temporaryCreditWorker *service.TemporaryCreditWorker,
 	channelMonitorRunner *service.ChannelMonitorRunner,
 	upstreamSyncRunner *service.UpstreamSyncRunner,
@@ -154,6 +155,10 @@ func provideCleanup(
 				if balanceNotify != nil {
 					balanceNotify.Stop()
 				}
+				return nil
+			}},
+			{"ResellerService", func() error {
+				resellerService.Stop()
 				return nil
 			}},
 			{"TemporaryCreditWorker", func() error {
@@ -480,7 +485,7 @@ func provideCleanup(
 		}
 
 		producers := map[string]bool{
-			"TemporaryCreditWorker": true, "OpenAIQuotaAutoResetService": true, "OpsScheduledReportService": true,
+			"ResellerService": true, "TemporaryCreditWorker": true, "OpenAIQuotaAutoResetService": true, "OpsScheduledReportService": true,
 			"OpsCleanupService": true, "TokenRefreshService": true, "AccountExpiryService": true,
 			"CNProviderBalanceCheckService": true, "OpenAICodexVersionSyncService": true, "ProxyExpiryService": true,
 			"SubscriptionExpiryService": true, "UsageCleanupService": true, "IdempotencyCleanupService": true,

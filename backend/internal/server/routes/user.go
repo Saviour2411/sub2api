@@ -27,6 +27,8 @@ func RegisterUserRoutes(
 	authenticated.Use(gin.HandlerFunc(auditLog))
 	{
 		// 用户接口
+		authenticated.GET("/reseller/:resource", panelRateLimiter.Heavy(), h.Reseller.Self)
+		authenticated.POST("/reseller/:resource", h.Reseller.Self)
 		user := authenticated.Group("/user")
 		{
 			user.GET("/profile", h.User.GetProfile)

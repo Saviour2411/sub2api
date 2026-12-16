@@ -945,6 +945,7 @@ var ProviderSet = wire.NewSet(
 	NewSubscriptionService,
 	NewDailyCheckinService,
 	NewUserCustomizationService,
+	ProvideResellerService,
 	ProvideTemporaryCreditWorker,
 	wire.Bind(new(DefaultSubscriptionAssigner), new(*SubscriptionService)),
 	ProvideConcurrencyService,

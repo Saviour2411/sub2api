@@ -90,6 +90,15 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 		return nil, err
 	}
 
+	var batch resellerBatch
+	for i, cmd := range cmds {
+		if applied[i] {
+			batch.append(cmd, outcomes[i].Result)
+		}
+	}
+	if err := batch.write(ctx, tx); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}

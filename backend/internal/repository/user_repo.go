@@ -347,6 +347,12 @@ func (r *userRepository) Update(ctx context.Context, userIn *service.User, field
 		return translatePersistenceError(err, service.ErrUserNotFound, service.ErrEmailExists)
 	}
 
+	if fields.GroupRates != nil {
+		rates := &userGroupRateRepository{sql: txClient}
+		if err := rates.SyncUserGroupRates(txCtx, userIn.ID, *fields.GroupRates); err != nil {
+			return err
+		}
+	}
 	if fields.AllowedGroups {
 		if err := r.syncUserAllowedGroupsWithClient(txCtx, txClient, updated.ID, userIn.AllowedGroups); err != nil {
 			return err

@@ -115,6 +115,9 @@ func (r *usageBillingRepository) Apply(ctx context.Context, cmd *service.UsageBi
 	if err := r.applyUsageBillingEffects(ctx, tx, cmd, result); err != nil {
 		return nil, err
 	}
+	if err := bookResellerUsage(ctx, tx, cmd, result); err != nil {
+		return nil, err
+	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -225,6 +228,12 @@ func (r *usageBillingRepository) applyBatchImageBalanceHold(
 	}
 	result.Applied = true
 
+	if cmd.ResellerUsage != nil {
+		cost := service.QuantizeUsageBillingAmount(cmd.ActualAmount)
+		if err := bookResellerUsage(ctx, tx, &service.UsageBillingCommand{UserID: cmd.UserID, APIKeyID: cmd.APIKeyID, RequestID: cmd.RequestID, ResellerUsage: cmd.ResellerUsage, BalanceCost: cost}, &service.UsageBillingApplyResult{}); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}

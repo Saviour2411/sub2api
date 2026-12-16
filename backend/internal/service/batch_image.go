@@ -125,6 +125,7 @@ type BatchImageJob struct {
 	HoldAmount              *float64
 	ActualCost              *float64
 	BaseUnitPrice           float64
+	BaseGroupRate           float64
 	GroupRateMultiplier     float64
 	AccountRateMultiplier   float64
 	BatchDiscountMultiplier float64
@@ -186,6 +187,7 @@ type CreateBatchImageJobParams struct {
 	HoldAmount              *float64
 	ActualCost              *float64
 	BaseUnitPrice           float64
+	BaseGroupRate           float64
 	GroupRateMultiplier     float64
 	AccountRateMultiplier   float64
 	BatchDiscountMultiplier float64

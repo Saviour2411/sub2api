@@ -41,6 +41,8 @@ func RegisterAdminRoutes(
 
 		// 用户管理
 		registerUserManagementRoutes(admin, h)
+		admin.GET("/resellers/:reseller/:resource", panelRateLimiter.Heavy(), h.Reseller.Admin)
+		admin.POST("/resellers/:reseller/:resource", gin.HandlerFunc(stepUpAuth), h.Reseller.Admin)
 
 		// 分组管理
 		registerGroupRoutes(admin, h)

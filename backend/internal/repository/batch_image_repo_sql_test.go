@@ -17,11 +17,12 @@ func TestCreateBatchImageJobWithSQLBindsAllColumns(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 
 	expectedErr := errors.New("停止于批量图片任务插入")
-	args := make([]driver.Value, 38)
+	args := make([]driver.Value, 39)
 	for i := range args {
 		args[i] = sqlmock.AnyArg()
 	}
-	mock.ExpectQuery(`INSERT INTO batch_image_jobs \(.*group_id.*session_id, output_expires_at.*\$37, \$38.*RETURNING`).
+	args[38] = 1.25
+	mock.ExpectQuery(`INSERT INTO batch_image_jobs \(.*group_id.*session_id, output_expires_at, base_group_rate.*\$37, \$38, \$39.*RETURNING`).
 		WithArgs(args...).
 		WillReturnError(expectedErr)
 
@@ -29,13 +30,14 @@ func TestCreateBatchImageJobWithSQLBindsAllColumns(t *testing.T) {
 	groupID := int64(11)
 	sessionID := "session-1"
 	_, err = repo.CreateBatchImageJob(context.Background(), service.CreateBatchImageJobParams{
-		BatchID:   "batch-1",
-		UserID:    7,
-		GroupID:   &groupID,
-		Provider:  service.BatchImageProviderGeminiAPI,
-		Model:     "gemini-2.5-flash-image",
-		SessionID: &sessionID,
-		ItemCount: 1,
+		BatchID:       "batch-1",
+		UserID:        7,
+		GroupID:       &groupID,
+		Provider:      service.BatchImageProviderGeminiAPI,
+		Model:         "gemini-2.5-flash-image",
+		SessionID:     &sessionID,
+		ItemCount:     1,
+		BaseGroupRate: 1.25,
 	})
 	require.ErrorIs(t, err, expectedErr)
 	require.NoError(t, mock.ExpectationsWereMet())

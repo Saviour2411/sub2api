@@ -28,6 +28,7 @@
                 v-model="filters.role"
                 :options="[
                   { value: '', label: t('admin.users.allRoles') },
+                  { value: 'reseller', label: t('admin.users.roles.reseller') },
                   { value: 'admin', label: t('admin.users.admin') },
                   { value: 'user', label: t('admin.users.user') }
                 ]"
@@ -333,6 +334,15 @@
             </div>
           </template>
 
+          <template #cell-reseller="{ row }">
+            <RouterLink v-if="row.role === 'user'" class="text-primary-600 hover:underline"
+              :to="{ path: '/admin/resellers', query: { user: row.id } }">
+              {{ owners[row.id]?.owner || '绑定代理' }}
+            </RouterLink>
+            <RouterLink v-else-if="row.role === 'reseller'" class="text-primary-600 hover:underline"
+              :to="{ path: '/admin/resellers', query: { id: row.id } }">代理详情</RouterLink>
+            <span v-else>—</span>
+          </template>
           <template #cell-role="{ value }">
             <span :class="['badge', value === 'admin' ? 'badge-purple' : 'badge-gray']">
               {{ t('admin.users.roles.' + value) }}
@@ -798,6 +808,7 @@ import type { BatchUserUsageStats } from '@/api/admin/dashboard'
 import type { PlatformQuotaItem } from '@/api/admin/users'
 import type { Column } from '@/components/common/types'
 import type { SelectOption } from '@/components/common/Select.vue'
+import { resellerAPI, type ReportRow } from '@/api/reseller'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
@@ -880,6 +891,7 @@ const allColumns = computed<Column[]>(() => [
   // Dynamic attribute columns
   ...attributeColumns.value,
   { key: 'role', label: t('admin.users.columns.role'), sortable: true },
+  { key: 'reseller', label: '所属代理' },
   { key: 'groups', label: t('admin.users.columns.groups'), sortable: false },
   { key: 'subscriptions', label: t('admin.users.columns.subscriptions'), sortable: false },
   { key: 'balance', label: t('admin.users.columns.balance'), sortable: true },
@@ -1025,6 +1037,7 @@ const columns = computed<Column[]>(() =>
 )
 
 const users = ref<AdminUser[]>([])
+const owners = ref<Record<number, ReportRow>>({})
 const loading = ref(false)
 const searchQuery = ref('')
 const USER_SORT_STORAGE_KEY = 'admin-users-table-sort'
@@ -1568,6 +1581,13 @@ const loadUsers = async () => {
       return
     }
     users.value = response.items
+    owners.value = {}
+    const ids = response.items.filter(u => u.role === 'user').map(u => u.id)
+    if (ids.length) {
+      void resellerAPI(0).all('candidates', { ids }).then(rows => {
+        if (!signal.aborted) owners.value = Object.fromEntries(rows.map(row => [row.user_id, row]))
+      }).catch(() => { /* 代理信息加载失败不影响用户列表 */ })
+    }
     pagination.total = response.total
     pagination.pages = response.pages
     usageStats.value = {}

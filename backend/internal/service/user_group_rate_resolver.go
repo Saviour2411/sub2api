@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
@@ -11,6 +12,7 @@ import (
 )
 
 type userGroupRateResolver struct {
+	generation   atomic.Uint64
 	repo         UserGroupRateRepository
 	cache        *gocache.Cache
 	cacheTTL     time.Duration
@@ -41,12 +43,21 @@ func newUserGroupRateResolver(repo UserGroupRateRepository, cache *gocache.Cache
 	}
 }
 
+func (r *userGroupRateResolver) invalidateRates() {
+	if r != nil {
+		r.generation.Add(1)
+	}
+}
+
 func (r *userGroupRateResolver) Resolve(ctx context.Context, userID, groupID int64, groupDefaultMultiplier float64) float64 {
 	if r == nil || userID <= 0 || groupID <= 0 {
 		return groupDefaultMultiplier
 	}
 
 	key := fmt.Sprintf("%d:%d", userID, groupID)
+	if gen := r.generation.Load(); gen != 0 {
+		key = fmt.Sprintf("%d:%s", gen, key)
+	}
 	if r.cache != nil {
 		if cached, ok := r.cache.Get(key); ok {
 			if multiplier, castOK := cached.(float64); castOK {

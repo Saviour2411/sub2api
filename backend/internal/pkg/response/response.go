@@ -2,6 +2,8 @@
 package response
 
 import (
+	"errors"
+	"github.com/lib/pq"
 	"log"
 	"math"
 	"net/http"
@@ -81,6 +83,11 @@ func ErrorWithDetails(c *gin.Context, statusCode int, message, reason string, me
 // ErrorFrom converts an ApplicationError (or any error) into the envelope-compatible error response.
 // It returns true if an error was written.
 func ErrorFrom(c *gin.Context, err error) bool {
+	var pe *pq.Error
+	if errors.As(err, &pe) && pe.Code == "P2501" {
+		ErrorWithDetails(c, 409, pe.Message, "RESELLER_CONFLICT", nil)
+		return true
+	}
 	if err == nil {
 		return false
 	}
