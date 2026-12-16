@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       model-quality-postgres:
-        image: postgres:18-alpine
+        image: public.ecr.aws/docker/library/postgres:18-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: quality-ci-test
@@ -55,10 +55,7 @@ jobs:
         run: /bin/sh deploy/tests/docker-compose-simple-mode-env-test.sh
       - name: 预拉取集成测试镜像
         # 使用与测试夹具和 Testcontainers v0.40.0 一致的镜像，避免多个 Go 包并发拉取。
-        run: |
-          for image in postgres:18.1-alpine3.23 redis:8.4-alpine testcontainers/ryuk:0.13.0; do
-            docker pull "$image" || { sleep 20; docker pull "$image"; }
-          done
+        run: bash tools/pull_ci_images.sh postgres:18.1-alpine3.23 redis:8.4-alpine testcontainers/ryuk:0.13.0
       - uses: actions/setup-go@v6
         with:
           go-version-file: backend/go.mod
@@ -174,7 +171,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:18-alpine
+        image: public.ecr.aws/docker/library/postgres:18-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: reseller-ci-test
@@ -187,7 +184,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
       redis:
-        image: redis:8.4-alpine
+        image: public.ecr.aws/docker/library/redis:8.4-alpine
         ports:
           - 16391:6379
         options: >-
@@ -224,6 +221,8 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+      - name: 预拉取蓝绿协议测试镜像
+        run: bash tools/pull_ci_images.sh postgres:18.1-alpine3.23 redis:8.4-alpine nginx:1.28-alpine
       - name: Build real application for isolated deployment test
         run: |
           mkdir -p .cache/tmp .analysis_tmp
