@@ -34,18 +34,19 @@ type ResellerTarget struct {
 	Remaining string `json:"remaining"`
 }
 type ResellerChange struct {
-	Targets      []ResellerTarget `json:"targets,omitempty"`
-	UserID       int64            `json:"user_id,omitempty"`
-	BindingID    int64            `json:"binding_id,omitempty"`
-	GroupID      int64            `json:"group_id,omitempty"`
-	Rate         string           `json:"rate,omitempty"`
-	Amount       string           `json:"amount,omitempty"`
-	Note         string           `json:"note,omitempty"`
-	DefaultCost  string           `json:"default_cost,omitempty"`
-	Share        string           `json:"share,omitempty"`
-	Costs        map[int64]string `json:"costs,omitempty"`
-	Cutoff       string           `json:"cutoff,omitempty"`
-	SettlementID int64            `json:"settlement_id,omitempty"`
+	Targets       []ResellerTarget `json:"targets,omitempty"`
+	UserID        int64            `json:"user_id,omitempty"`
+	BindingID     int64            `json:"binding_id,omitempty"`
+	GroupID       int64            `json:"group_id,omitempty"`
+	Rate          string           `json:"rate,omitempty"`
+	Amount        string           `json:"amount,omitempty"`
+	Note          string           `json:"note,omitempty"`
+	Share         string           `json:"share,omitempty"`
+	Costs         map[int64]string `json:"costs,omitempty"`
+	GlobalGroups  []int64          `json:"global_groups,omitempty"`
+	PreviousCosts map[int64]string `json:"previous_costs,omitempty"`
+	Cutoff        string           `json:"cutoff,omitempty"`
+	SettlementID  int64            `json:"settlement_id,omitempty"`
 }
 
 func resellerInvalid(msg string) error { return infraerrors.BadRequest("RESELLER_INVALID", msg) }
@@ -82,11 +83,12 @@ func (a ResellerAccess) check(ctx context.Context, tx *sql.Tx, write bool) error
 
 // 所有变更先校验角色及幂等键。请求正文与结果在业务事务一起提交，失败可安全重试。
 func (s *ResellerService) Change(ctx context.Context, a ResellerAccess, action, key string, in ResellerChange) (json.RawMessage, error) {
-	if len(strings.TrimSpace(key)) < 8 || len(key) > 128 || a.ResellerID <= 0 || len(in.Note) > 500 {
-		return nil, resellerInvalid("缺少幂等键或参数无效")
-	}
 	if !a.Admin && action != "balance" && action != "rate" {
 		return nil, infraerrors.Forbidden("RESELLER_ADMIN", "仅管理员可执行该操作")
+	}
+	global := action == "global-costs"
+	if len(strings.TrimSpace(key)) < 8 || len(key) > 128 || a.ResellerID < 0 || (a.ResellerID == 0) != global || len(in.Note) > 500 {
+		return nil, resellerInvalid("缺少幂等键或参数无效")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -96,23 +98,39 @@ func (s *ResellerService) Change(ctx context.Context, a ResellerAccess, action, 
 	if err = a.check(ctx, tx, true); err != nil {
 		return nil, err
 	}
-	var configured, enabled bool
-	err = tx.QueryRowContext(ctx, `SELECT p.default_cost IS NOT NULL,u.status='active' FROM reseller_profiles p JOIN users u ON u.id=p.reseller_id WHERE p.reseller_id=$1 AND u.role='reseller' AND u.deleted_at IS NULL FOR SHARE OF u`, a.ResellerID).Scan(&configured, &enabled)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, resellerInvalid("代理不存在或已撤销")
+	var enabled bool
+	if !global {
+		err = tx.QueryRowContext(ctx, `SELECT u.status='active' FROM reseller_profiles p JOIN users u ON u.id=p.reseller_id WHERE p.reseller_id=$1 AND u.role='reseller' AND u.deleted_at IS NULL FOR SHARE OF u`, a.ResellerID).Scan(&enabled)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, resellerInvalid("代理不存在或已撤销")
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
-	if err != nil {
-		return nil, err
+	// 先固定归属和配置，再读取成本及更新用户倍率。消费、流水和结算不竞争这把锁。
+	switch action {
+	case "global-costs", "configure", "rate", "bind", "transfer", "unbind":
+		if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(254,3)"); err != nil {
+			return nil, err
+		}
+		var pricingEnabled bool
+		if err = tx.QueryRowContext(ctx, "SELECT enabled FROM reseller_pricing_state FOR SHARE").Scan(&pricingEnabled); err != nil {
+			return nil, err
+		}
+		if !pricingEnabled {
+			return nil, resellerInvalid("代理计价规则升级中，旧实例退役后可配置成本、绑定和倍率，请稍后重试")
+		}
 	}
 	body, err := json.Marshal(in)
 	if err != nil {
 		return nil, err
 	}
 	var op int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO reseller_audit_logs(reseller_id,actor_id,action,op_key,payload) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING id`, a.ResellerID, a.ActorID, action, key, string(body)).Scan(&op)
+	err = tx.QueryRowContext(ctx, `INSERT INTO reseller_audit_logs(reseller_id,actor_id,action,op_key,payload) VALUES(NULLIF($1::bigint,0),$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING id`, a.ResellerID, a.ActorID, action, key, string(body)).Scan(&op)
 	if errors.Is(err, sql.ErrNoRows) {
 		var saved json.RawMessage
-		err = tx.QueryRowContext(ctx, `SELECT result FROM reseller_audit_logs WHERE actor_id=$1 AND op_key=$2 AND reseller_id=$3 AND action=$4 AND payload=$5::jsonb`, a.ActorID, key, a.ResellerID, action, string(body)).Scan(&saved)
+		err = tx.QueryRowContext(ctx, `SELECT result FROM reseller_audit_logs WHERE actor_id=$1 AND op_key=$2 AND reseller_id IS NOT DISTINCT FROM NULLIF($3::bigint,0) AND action=$4 AND payload=$5::jsonb`, a.ActorID, key, a.ResellerID, action, string(body)).Scan(&saved)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, infraerrors.Conflict("RESELLER_DUPLICATE", "幂等键已用于其他操作")
 		}
@@ -122,12 +140,16 @@ func (s *ResellerService) Change(ctx context.Context, a ResellerAccess, action, 
 		return nil, err
 	}
 	result := map[string]any{"operation_id": op}
+	var repriced map[int64]struct{}
 	switch action {
+	case "global-costs":
+		repriced = make(map[int64]struct{})
+		result["adjusted_rates"], err = configureGlobalCosts(ctx, tx, in, repriced)
 	case "configure":
 		err = configureReseller(ctx, tx, a.ResellerID, in)
 	case "bind", "transfer", "unbind":
-		if action != "unbind" && (!configured || !enabled) {
-			return nil, resellerInvalid("请先启用代理并配置默认成本倍率")
+		if action != "unbind" && !enabled {
+			return nil, resellerInvalid("请先启用代理")
 		}
 		err = bindReseller(ctx, tx, a.ResellerID, action, in.Targets)
 	case "allocate", "balance":
@@ -158,42 +180,62 @@ func (s *ResellerService) Change(ctx context.Context, a ResellerAccess, action, 
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
-	if action == "rate" || action == "balance" {
-		s.invalidate(in.UserID, action == "rate")
-	}
-	return raw, nil
-}
-
-func (s *ResellerService) invalidate(uid int64, rate bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	if rate {
+	switch action {
+	case "rate", "global-costs", "configure", "bind", "transfer", "unbind":
 		for _, r := range s.resolvers {
 			r.invalidateRates()
 		}
 	}
-	if s.billing != nil {
-		_ = s.billing.InvalidateUserBalance(ctx, uid)
+	if action == "rate" || action == "balance" {
+		repriced = map[int64]struct{}{in.UserID: {}}
 	}
-	if s.auth != nil {
-		s.auth.InvalidateAuthCacheByUserID(ctx, uid)
+	s.invalidateUsers(repriced)
+	return raw, nil
+}
+
+// 多组同时涨价时每位用户只清理一次，共用原有的三秒缓存处理预算。
+func (s *ResellerService) invalidateUsers(users map[int64]struct{}) {
+	if len(users) == 0 || (s.billing == nil && s.auth == nil) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	for uid := range users {
+		if ctx.Err() != nil {
+			return
+		}
+		if s.billing != nil {
+			_ = s.billing.InvalidateUserBalance(ctx, uid)
+		}
+		if s.auth != nil {
+			s.auth.InvalidateAuthCacheByUserID(ctx, uid)
+		}
 	}
 }
 
 func configureReseller(ctx context.Context, tx *sql.Tx, id int64, in ResellerChange) error {
-	cost, err := resellerNumber(in.DefaultCost, 4, "999999.9999")
-	if err != nil || cost.IsNegative() {
-		return resellerInvalid("默认成本应为非负数，最多四位小数")
-	}
 	pct, err := resellerNumber(in.Share, 2, "100")
 	if err != nil || pct.IsNegative() {
 		return resellerInvalid("分成比例应为 0～100，最多两位小数")
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE reseller_profiles SET default_cost=$1,share=$2 WHERE reseller_id=$3`, cost, pct, id); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE reseller_profiles SET share=$1 WHERE reseller_id=$2`, pct, id); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM reseller_group_costs WHERE reseller_id=$1`, id); err != nil {
 		return err
+	}
+	for _, gid := range in.GlobalGroups {
+		var group int64
+		err = tx.QueryRowContext(ctx, `INSERT INTO reseller_group_costs(reseller_id,group_id,cost,global_group_id)
+            SELECT $1,g.id,c.cost,g.id FROM groups g JOIN reseller_global_costs c ON c.group_id=g.id
+            WHERE g.id=$2 AND g.deleted_at IS NULL AND g.subscription_type='standard' AND g.rate_multiplier>=c.cost
+            FOR SHARE OF g ON CONFLICT DO NOTHING RETURNING group_id`, id, gid).Scan(&group)
+		if errors.Is(err, sql.ErrNoRows) {
+			return resellerInvalid(fmt.Sprintf("分组 #%d 重复或全局成本不可用，请刷新", gid))
+		}
+		if err != nil {
+			return err
+		}
 	}
 	for gid, raw := range in.Costs {
 		n, e := resellerNumber(raw, 4, "999999.9999")
@@ -201,9 +243,11 @@ func configureReseller(ctx context.Context, tx *sql.Tx, id int64, in ResellerCha
 			return resellerInvalid("分组成本应为非负数，最多四位小数")
 		}
 		var group int64
-		e = tx.QueryRowContext(ctx, `INSERT INTO reseller_group_costs(reseller_id,group_id,cost) SELECT $1,id,$3 FROM groups WHERE id=$2 AND deleted_at IS NULL AND subscription_type='standard' AND rate_multiplier >= $3 RETURNING group_id`, id, gid, n).Scan(&group)
+		e = tx.QueryRowContext(ctx, `INSERT INTO reseller_group_costs(reseller_id,group_id,cost)
+            SELECT $1,id,$3 FROM groups WHERE id=$2 AND deleted_at IS NULL AND subscription_type='standard'
+            AND rate_multiplier >= $3 FOR SHARE ON CONFLICT DO NOTHING RETURNING group_id`, id, gid, n).Scan(&group)
 		if errors.Is(e, sql.ErrNoRows) {
-			return resellerInvalid(fmt.Sprintf("分组 #%d 无效或成本超过默认倍率", gid))
+			return resellerInvalid(fmt.Sprintf("分组 #%d 无效、重复或成本超过分组原倍率", gid))
 		}
 		if e != nil {
 			return e

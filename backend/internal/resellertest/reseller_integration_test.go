@@ -58,7 +58,7 @@ func TestResellerLifecycle(t *testing.T) {
 		require.NoError(t, e, action)
 		return data
 	}
-	conf := service.ResellerChange{DefaultCost: "0.1", Share: "35", Costs: map[int64]string{gid: "1"}}
+	conf := service.ResellerChange{Share: "35", Costs: map[int64]string{gid: "1"}}
 	change(a, "configure", conf)
 	change(a, "bind", service.ResellerChange{Targets: []service.ResellerTarget{{UserID: member}}})
 	var binding int64
@@ -262,7 +262,12 @@ func TestResellerLifecycle(t *testing.T) {
 		_, e := bills.Apply(ctx, sub)
 		require.NoError(t, e)
 
-		// 两组各 64 笔，分别使用覆盖成本 1 和默认成本 0.1。限制连接数以模拟应用连接池。
+		// 两组各 64 笔，分别使用独立成本 1 和跟随全局成本 0.1。限制连接数以模拟应用连接池。
+		change(service.ResellerAccess{ActorID: admin, Admin: true}, "global-costs", service.ResellerChange{
+			Costs: map[int64]string{standard: "0.1"}, PreviousCosts: map[int64]string{standard: ""},
+		})
+		conf.GlobalGroups = []int64{standard}
+		change(next, "configure", conf)
 		db.SetMaxOpenConns(20)
 		const count = 128
 		var group sync.WaitGroup

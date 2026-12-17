@@ -538,7 +538,7 @@ jobs:
           # 每个 Actions run 使用独立输入目录；不覆盖运行中的执行器或生产配置。
           REMOTE="$DEPLOY_DIR/blue-green/releases/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           ssh $SSH_OPTS -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" "umask 077; mkdir -p '$REMOTE'"
-          for FILE in deploy.py pricing-guard.py platform-guard.py platform242-guard.py cache250-guard.py ultrafast252-guard.py monitor243-guard.py release.json; do
+          for FILE in deploy.py pricing-guard.py platform-guard.py platform242-guard.py cache250-guard.py ultrafast252-guard.py monitor243-guard.py reseller255-guard.py release.json; do
             SOURCE="deploy/blue-green/$FILE"
             if [ "$FILE" = release.json ]; then SOURCE=.cache/deployment/release.json; fi
             ssh $SSH_OPTS -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" "umask 077; cat > '$REMOTE/$FILE.next' && mv '$REMOTE/$FILE.next' '$REMOTE/$FILE'" < "$SOURCE"

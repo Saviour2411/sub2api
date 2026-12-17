@@ -21,6 +21,9 @@ func TestResellerEndpointBoundaries(t *testing.T) {
 		{"admin", "/usage", "GET", false},
 		{"reseller", "/1/members", "GET", true},
 		{"reseller", "/audit", "GET", false},
+		{"reseller", "/groups", "GET", false},
+		{"reseller", "/global-costs", "POST", false},
+		{"reseller", "/0/global-costs", "POST", true},
 		{"reseller", "/candidates", "GET", false},
 		{"reseller", "/settle", "POST", false},
 		{"reseller", "/allocate", "POST", false},
@@ -48,4 +51,16 @@ func TestResellerEndpointBoundaries(t *testing.T) {
 			require.Equal(t, http.StatusForbidden, w.Code)
 		})
 	}
+}
+
+func TestResellerRejectLegacyConfiguration(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 1})
+	c.Set(string(middleware.ContextKeyUserRole), service.RoleAdmin)
+	c.Params = gin.Params{{Key: "reseller", Value: "2"}, {Key: "resource", Value: "configure"}}
+	c.Request = httptest.NewRequest(http.MethodPost, "/2/configure", strings.NewReader(`{"share":"35","default_cost":"1"}`))
+	NewResellerHandler(nil).Admin(c)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	require.Contains(t, w.Body.String(), "默认成本已停用")
 }

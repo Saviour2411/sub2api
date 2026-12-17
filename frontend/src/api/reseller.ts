@@ -16,7 +16,7 @@ export interface Report { items: ReportRow[]; total: number }
 export type ReportParams = Record<string, string | number | undefined | number[]>
 export type Resource = 'agents' | 'totals' | 'overview' | 'members' | 'rates' | 'groups' | 'candidates' |
   'usage' | 'stats' | 'funds' | 'settlements' | 'items' | 'audit'
-export type Operation = 'configure' | 'bind' | 'transfer' | 'unbind' | 'allocate' | 'balance' | 'rate' | 'preview' | 'settle'
+export type Operation = 'configure' | 'global-costs' | 'bind' | 'transfer' | 'unbind' | 'allocate' | 'balance' | 'rate' | 'preview' | 'settle'
 export function resellerAPI(agent: number | null) {
   const prefix = agent === null ? '/reseller' : '/admin/resellers/' + agent
   const report = async (resource: Resource, params: ReportParams = {}) =>

@@ -65,7 +65,15 @@ func dedupeGroupRPMOverrideEntries(entries []service.GroupRPMOverrideInput) []se
 
 // GetByUserID 获取用户所有专属分组 rate_multiplier（仅返回非 NULL 的条目）
 func (r *userGroupRateRepository) GetByUserID(ctx context.Context, userID int64) (map[int64]float64, error) {
-	query := `SELECT group_id, rate_multiplier FROM user_group_rate_multipliers WHERE user_id = $1 AND rate_multiplier IS NOT NULL`
+	return r.loadUserRates(ctx, userID, `SELECT group_id, rate_multiplier FROM user_group_rate_multipliers WHERE user_id = $1 AND rate_multiplier IS NOT NULL`)
+}
+
+// 用户端展示和计费使用实际生效的倍率。管理端编辑保留原始配置，避免保存时误删暂未生效的倍率。
+func (r *userGroupRateRepository) GetEffectiveByUserID(ctx context.Context, userID int64) (map[int64]float64, error) {
+	return r.loadUserRates(ctx, userID, `SELECT group_id, rate_multiplier FROM effective_user_group_rates WHERE user_id = $1`)
+}
+
+func (r *userGroupRateRepository) loadUserRates(ctx context.Context, userID int64, query string) (map[int64]float64, error) {
 	rows, err := r.sql.QueryContext(ctx, query, userID)
 	if err != nil {
 		return nil, err
@@ -180,7 +188,7 @@ func (r *userGroupRateRepository) GetByGroupID(ctx context.Context, groupID int6
 
 // GetByUserAndGroup 获取用户在特定分组的专属 rate_multiplier（NULL 返回 nil）
 func (r *userGroupRateRepository) GetByUserAndGroup(ctx context.Context, userID, groupID int64) (*float64, error) {
-	query := `SELECT rate_multiplier FROM user_group_rate_multipliers WHERE user_id = $1 AND group_id = $2`
+	query := `SELECT rate_multiplier FROM effective_user_group_rates WHERE user_id = $1 AND group_id = $2`
 	var rate sql.NullFloat64
 	err := scanSingleRow(ctx, r.sql, query, []any{userID, groupID}, &rate)
 	if err == sql.ErrNoRows {

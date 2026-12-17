@@ -85,6 +85,9 @@ func parseBlueGreenMigrationPolicy(raw string) (*blueGreenMigrationPolicy, error
 	if err := validateBlueGreen251Policy(&policy); err != nil {
 		return nil, err
 	}
+	if entry, ok := policy.find(blueGreen255Migration.Filename); ok && (len(policy.Migrations) != 1 || entry != blueGreen255Migration) {
+		return nil, fmt.Errorf("蓝绿 255 只允许唯一的固定分组成本迁移")
+	}
 	if entry, ok := policy.find(blueGreenResellerMigration.Filename); ok && (len(policy.Migrations) != 1 || entry != blueGreenResellerMigration) {
 		return nil, fmt.Errorf("蓝绿 254 只允许唯一的固定代理迁移")
 	}
@@ -211,6 +214,9 @@ func validateBlueGreenPendingMigrations(ctx context.Context, conn *sql.Conn, fsy
 	}
 	if err := validateBlueGreen243Applied(ctx, conn, policy, applied); err != nil {
 		return err
+	}
+	if entry, ok := policy.find(blueGreen255Migration.Filename); ok && applied[entry.Filename] != "" {
+		return guardBlueGreen255(ctx, conn, entry, "", true)
 	}
 	if entry, ok := policy.find(blueGreenResellerMigration.Filename); ok && applied[entry.Filename] != "" {
 		return guardBlueGreenReseller(ctx, conn, entry, "", true)
