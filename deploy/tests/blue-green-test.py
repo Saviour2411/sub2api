@@ -1093,6 +1093,60 @@ class BlueGreenTests(unittest.TestCase):
         self.assertEqual("released",self.deployment.state["platform_guard_result"]["status"])
 
 
+    def test_reseller254_automatic_deploy_waits_for_natural_drain(self):
+        release = self.special_release()
+        release["migration_policy"]["migrations"] = [{"profile":"reseller-guarded-254-v1"}]
+        self.deployment.busy.add("blue")
+        self.deployment.force_after_window = True
+        with patch.object(self.deployment,"reseller254_guard_database",
+                          return_value={"valid":True,"migrations":True,"schema":True}) as database:
+            self.deployment.deploy(release,window=0)
+            self.assertEqual("blue",self.deployment.state["pending"])
+            self.assertFalse(self.deployment.force_after_window)
+            database.assert_called_once_with("check")
+
+    def test_reseller254_guard_blocks_switch_and_preserves_rollback(self):
+        release = self.special_release()
+        release["migration_policy"]["migrations"] = [{"profile":"reseller-guarded-254-v1"}]
+        for field in ("valid", "migrations", "schema"):
+            report = {"valid":True,"migrations":True,"schema":True,field:False}
+            with patch.object(self.deployment,"reseller254_guard_database",return_value=report):
+                with self.assertRaisesRegex(bg.Refused,"254代理保护"):
+                    self.deployment.verify_migration_guards(release)
+        self.deployment.busy.add("blue")
+        with patch.object(self.deployment,"reseller254_guard_database",return_value={"valid":True,"migrations":True,"schema":True}) as database:
+            self.deployment.deploy(release,window=0)
+            with self.assertRaisesRegex(bg.Refused,"尚未退役"):
+                self.deployment.finish_migration_guards()
+            self.deployment.rollback(window=0)
+            self.deployment.finish_migration_guards()
+            self.assertTrue(all(call.args == ("check",) for call in database.call_args_list))
+        self.assertEqual("blue",self.deployment.routed)
+
+    def test_reseller254_guard_release_retries_only_after_retirement(self):
+        release = self.special_release()
+        release["migration_policy"]["migrations"] = [{"profile":"reseller-guarded-254-v1"}]
+        events = []
+        def database(mode):
+            events.append((mode,self.deployment.state["phase"],self.deployment.state.get("pending")))
+            if mode == "check": return {"valid":True,"migrations":True,"schema":True}
+            raise bg.Refused("解除锁冲突")
+        with patch.object(self.deployment,"reseller254_guard_database",side_effect=database):
+            with self.assertRaisesRegex(bg.Refused,"解除锁冲突"):
+                self.deployment.deploy(release,window=0)
+        self.assertEqual("stable",self.deployment.state["phase"])
+        self.assertNotIn("reseller254_guard_result",self.deployment.state)
+        self.assertTrue(all(phase=="stable" and pending is None for mode,phase,pending in events if mode=="release"))
+        with patch.object(self.deployment,"reseller254_guard_database",return_value=None) as database:
+            self.deployment.deploy(release,window=0)
+            database.assert_called_once_with("release")
+        self.assertEqual("released",self.deployment.state["reseller254_guard_result"]["status"])
+        self.deployment.containers["sub2api-blue"] = {"Id":"unexpected-old"}
+        with patch.object(self.deployment,"reseller254_guard_database") as database:
+            with self.assertRaisesRegex(bg.Refused,"旧容器仍存在"):
+                self.deployment.finish_migration_guards()
+            database.assert_not_called()
+
     def test_monitor243_guard_blocks_switch_and_preserves_rollback(self):
         release = self.special_release()
         release["migration_policy"]["migrations"] = [{"profile":"monitor-provider-guarded-243-v1"}]

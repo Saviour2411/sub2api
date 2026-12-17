@@ -15,6 +15,35 @@ spec.loader.exec_module(e)
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_reseller254_only_accepts_reviewed_upgrade(self):
+        approval = copy.deepcopy(next(a for a in json.loads((ROOT/e.APPROVALS_PATH).read_text())["approvals"]
+                                      if a.get("profile") == e.RESELLER254_PROFILE))
+        base, sha = e.RESELLER254_BASE, "b"*40
+        diff = "A\t"+approval["path"]
+        values = {sha+":"+approval["path"]: (ROOT/approval["path"]).read_text(), "diff":diff}
+        for item in approval["legacy_contracts"]:
+            key = base+":"+item["path"]
+            values[key] = "原版本："+item["path"]
+            item["checksum"] = e.checksum(values[key])
+        def git(*args):
+            if args[0] == "diff": return values["diff"]
+            if args[0] == "show" and args[1] == sha+":"+e.APPROVALS_PATH:
+                return json.dumps({"version":1,"approvals":[approval]})
+            if args[0] == "show": return values[args[1]]
+            return ""
+        result = e.migration_evidence(base, sha, git)
+        self.assertEqual("expand", result["migration_class"])
+        self.assertEqual([{"filename":e.RESELLER254_FILE,"profile":e.RESELLER254_PROFILE,"checksum":approval["checksum"]}],
+                         result["migration_policy"]["migrations"])
+        with self.assertRaises(RuntimeError): e.migration_evidence("c"*40, sha, git)
+        for key in values:
+            original = values[key]
+            values[key] += "\nA\tbackend/migrations/999_extra.sql"
+            with self.subTest(key=key), self.assertRaises(RuntimeError): e.migration_evidence(base,sha,git)
+            values[key] = original
+        approval["legacy_contracts"].pop()
+        with self.assertRaises(RuntimeError): e.migration_evidence(base,sha,git)
+
     def monitor243_fixture(self):
         approval = copy.deepcopy(next(item for item in json.loads((ROOT/e.APPROVALS_PATH).read_text())["approvals"]
                                       if item.get("profile") == e.MONITOR243_PROFILE))

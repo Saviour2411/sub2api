@@ -263,6 +263,9 @@ class Deployment:
 
     def verify_migration_guards(self, release):
         self.verify_pricing_guard(release)
+        if self.reseller254_guard(release):
+            report = self.reseller254_guard_database("check")
+            require(all(report.get(key) is True for key in ("valid", "migrations", "schema")), "254代理保护、结构或账本不完整，禁止切流或回滚")
         if self.monitor243_guard(release):
             report = self.monitor243_guard_database("check")
             require(all(report.get(key) is True for key in ("valid", "migrations", "schema")), "243监控保护、结构或账本不完整，禁止切流或回滚")
@@ -305,9 +308,57 @@ class Deployment:
                           'exec psql -X -qAt -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-sub2api}" -c "$1"', "guard", sql)
         return json.loads(result.stdout) if mode == "check" else None
 
+    def reseller254_guard(self, release):
+        return any(entry.get("profile") == "reseller-guarded-254-v1"
+                   for entry in release.get("migration_policy", {}).get("migrations", []))
+
+    def reseller254_guard_database(self, mode):
+        # 重叠期新旧实例的扣费能力不同，空档案约束必须持续到旧实例完全退役。
+        check = """SELECT json_build_object(
+          'valid', EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.reseller_profiles'::regclass
+              AND conname='sub2api_bg254_hold' AND contype='c' AND convalidated AND conenforced
+              AND pg_get_expr(conbin,conrelid)='false'),
+          'migrations', EXISTS(SELECT 1 FROM public.schema_migrations WHERE filename='254_resellers.sql'
+              AND checksum='b3c10907295b0ada3442622ebde05abaf76e3ffcabd1f13e5a7b0c124b3ec4e5'),
+          'schema', NOT EXISTS(SELECT 1 FROM public.reseller_profiles)
+              AND NOT EXISTS(SELECT 1 FROM public.reseller_bindings)
+              AND NOT EXISTS(SELECT 1 FROM public.users WHERE role='reseller')
+              AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.users'::regclass
+                  AND tgname='reseller_role' AND tgenabled='O' AND tgfoid='public.reseller_role_guard()'::regprocedure)
+        )"""
+        if mode == "check":
+            sql = "BEGIN READ ONLY; SET LOCAL statement_timeout='5s'; " + check + "; COMMIT;"
+        else:
+            require(mode == "release", "未知的代理保护操作")
+            sql = """BEGIN;
+              SET LOCAL lock_timeout='1s';
+              SET LOCAL statement_timeout='5s';
+              SET LOCAL transaction_timeout='10s';
+              LOCK TABLE ONLY public.reseller_profiles IN ACCESS EXCLUSIVE MODE NOWAIT;
+              DO $guard$
+              DECLARE report json;
+              BEGIN
+                report := (""" + check + """);
+                IF report->>'migrations' IS DISTINCT FROM 'true' THEN
+                  RAISE EXCEPTION '代理迁移账本不符';
+                END IF;
+                IF EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='public.reseller_profiles'::regclass
+                    AND conname='sub2api_bg254_hold') THEN
+                  IF report->>'valid' IS DISTINCT FROM 'true' OR report->>'schema' IS DISTINCT FROM 'true' THEN
+                    RAISE EXCEPTION '代理保护或基线不符';
+                  END IF;
+                  ALTER TABLE public.reseller_profiles DROP CONSTRAINT sub2api_bg254_hold;
+                END IF;
+              END $guard$; COMMIT;"""
+        result = self.run("docker", "exec", "sub2api-postgres", "sh", "-c",
+                          'exec psql -X -qAt -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-sub2api}" -c "$1"', "guard", sql)
+        return json.loads(result.stdout) if mode == "check" else None
+
     def finish_migration_guards(self):
         self.finish_pricing_guard()
         release = self.state.get("release", {})
+        if self.reseller254_guard(release) and not self.state.get("rollback"):
+            self.finish_migration_guard(release, self.reseller254_guard_database, "reseller254_guard_result")
         if self.monitor243_guard(release) and not self.state.get("rollback"):
             self.finish_migration_guard(release, self.monitor243_guard_database, "monitor243_guard_result")
         if self.ultrafast252_guard(release) and not self.state.get("rollback"):
@@ -994,6 +1045,9 @@ return cjson.encode({mode=redis.call('HGET',key,'mode'),owner=redis.call('HGET',
             time.sleep(1)
 
     def deploy(self, release, window=3600, legacy_window=1200, legacy_quiet=900):
+        # 首次代理切流仅自然排空。超时保留保护，必要时按实例另行授权 --retire-pending。
+        if self.reseller254_guard(release):
+            self.force_after_window = False
         self.execution_release_sha = release["sha"]
         if self.config is None:
             self.initialize(release)

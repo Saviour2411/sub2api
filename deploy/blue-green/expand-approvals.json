@@ -2,6 +2,67 @@
   "version": 1,
   "approvals": [
     {
+      "compatible_from": "aabb613b9f95ebc6b921049d7052a8db1b74f346",
+      "path": "backend/migrations/254_resellers.sql",
+      "checksum": "b3c10907295b0ada3442622ebde05abaf76e3ffcabd1f13e5a7b0c124b3ec4e5",
+      "profile": "reseller-guarded-254-v1",
+      "legacy_contracts": [
+        {
+          "path": "backend/internal/repository/usage_billing_repo.go",
+          "checksum": "32f2c84ec450d94e460b4bf9d071594056d663cfb66dc94464d82e0c2cd638a2"
+        },
+        {
+          "path": "backend/internal/repository/usage_billing_batch_repo.go",
+          "checksum": "38dcc3ebcd615d21fe7da70300b0da86044e6bcab4426ff52a5616758be1e75f"
+        },
+        {
+          "path": "backend/internal/repository/batch_image_repo.go",
+          "checksum": "3a6a0a44f397c47fddc00cc8d7cc5d281010c36f3a68cd8e9c55131acac09f7a"
+        },
+        {
+          "path": "backend/internal/repository/user_repo.go",
+          "checksum": "2d7ac774cb17cf8f0d0f125abb52f18e06491e125058e99f50b852980e937e54"
+        },
+        {
+          "path": "backend/internal/repository/user_group_rate_repo.go",
+          "checksum": "c4bf25666eca684fa17fe0e7bac128a631a3f82e9a1973d82bd22ab563495060"
+        },
+        {
+          "path": "backend/internal/repository/group_repo.go",
+          "checksum": "d01c69a6d67befac37246d9efd74ce7987ec08cae2ec3d43cb8aae21e4fea22e"
+        },
+        {
+          "path": "backend/internal/service/admin_user.go",
+          "checksum": "748bd91fb5a748c1cbe3c262554fb01d7b512498b6579081d38b3d4abebea27b"
+        },
+        {
+          "path": "backend/internal/service/gateway_usage_billing.go",
+          "checksum": "795f4a86333ed812c77a9625608cdbba779f2cc010ed3552d6a1233f52ee4ad4"
+        },
+        {
+          "path": "backend/internal/service/openai_gateway_usage.go",
+          "checksum": "33c4fd1362c0dfd9ad4e56a5bd55888e1a79336548bcb7f55eadac7df0fe951f"
+        },
+        {
+          "path": "backend/internal/service/batch_image_billing_hold.go",
+          "checksum": "babf1238ce4a291f2d8860ca47a57ac6712f53dd1ab07662a1b644c97a753398"
+        },
+        {
+          "path": "backend/internal/service/batch_image_public.go",
+          "checksum": "2edaa4bdb9e433bc47c019332229891524b06a6ff2a69f1a1e96b52b7f6a23dc"
+        },
+        {
+          "path": "backend/ent/user/user.go",
+          "checksum": "a3f2231dc74d9838d92494a1720ba5185d8be88f7cf69f3c8e4ffdce38c35514"
+        },
+        {
+          "path": "backend/ent/group/group.go",
+          "checksum": "9004e1e2cc35a4ae4ca4dd754126ff7a917f876a53a0b02f0c1f1428f5774577"
+        }
+      ],
+      "review": "仅覆盖 v0.1.278 与原始 254。旧版用户、分组和批量图片均显式列名读写，新增计价列可空。旧版普通、合并和图片实扣不写分成，旧槽存活期间用空代理档案约束禁止启用代理，确保无新绑定。PostgreSQL 18 限时事务内执行固定 SQL、验证结构并记录账本。切流前与回滚前校验保护，旧槽退役并复核双入口后解除。"
+    },
+    {
       "compatible_from": "f10215afff37d9650528ad37df6b0675c4a7a402",
       "path": "backend/migrations/243_ollama_cloud_channel_monitor_provider.sql",
       "checksum": "6d5c11e66f256cda8bd9faa0ae57cf30f06f62beb9341490a54e81e93c81cf5c",
