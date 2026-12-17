@@ -1,6 +1,6 @@
-# 代理分组成本规则开发验收
+# v0.1.280 代理分组成本规则验收和蓝绿发布
 
-本记录使用北京时间，开发基线为 `7a696aff024a5815973f25ad9de34b70c8b45555`，关联 `CUST-PROD-009` 和 `CUST-OPS-007`。正式发布和实际主线 SHA 另行归档，本文件不代表生产已经启用。
+本记录使用北京时间，开发基线为 `7a696aff024a5815973f25ad9de34b70c8b45555`，关联 `CUST-PROD-009` 和 `CUST-OPS-007`。下文分别记录生产切流和新计价规则的生效状态。
 
 ## 业务约定
 
@@ -43,7 +43,26 @@ Go 1.27.5、PostgreSQL 18.1/18.4、Redis 8.4。测试资源位于本工作目录
 
 首次精确金额断言依赖文本尾零格式，已改为数据库精确数值相等，未降低金额断言。Windows 挂载目录不支持 Unix socket，发布器全套测试转移至本任务 Linux tmpfs 重跑。原失败日志保留，未修改测试来绕过环境问题。
 
-生产构建仅有既存的大包体积与 Browserslist 提示，本轮没有变更依赖或拆包策略。本次二进制完成 20 轮真实 HTTP/SSE/WS 切流与逐笔用量核对，全部通过。GitHub CI 与正式发布结果在完成后追加。
-
+生产构建仅有既存的大包体积与 Browserslist 提示，本轮没有变更依赖或拆包策略。本次二进制完成 20 轮真实 HTTP/SSE/WS 切流与逐笔用量核对，全部通过。
 
 真实协议测试的原始日志为 `guard-http-integration-2.log`，退出码为 0，SHA-256 为 `e1b0562358180ad3b2b8d8367cae2125bae10addac771c2aa983ed7b1cb6cc5b`。结构化结果保存在 `protocol-result.json`，测试期间未连接生产入口。
+
+## 正式发布
+
+- [PR #77](https://github.com/Saviour2411/sub2api/pull/77) 的提交为 `b63dda5f29eded92e11e33351e5fbe912d21ee93`，[CI](https://github.com/Saviour2411/sub2api/actions/runs/50021374458) 9 项和[安全扫描](https://github.com/Saviour2411/sub2api/actions/runs/50021374509) 2 项均通过。另一个只面向上游仓库的 CLA Assistant 工作流报告启动失败，未计入上述检查。
+- 合并提交为 `53dcd7a1ebbd558e1ab1695a831c690f34704e19`，与 PR 提交的文件树一致。[主线 CI](https://github.com/Saviour2411/sub2api/actions/runs/50024180104) 9 项和[安全扫描](https://github.com/Saviour2411/sub2api/actions/runs/50024179952) 2 项均通过。主线重新构建并完成 20 轮蓝绿协议验证。本地协议日志对应提交前工作区，记录的基线 SHA 为 `7a696aff0`，其中 121 笔上游调用与 121 条用量匹配，10907 个普通请求未记录错误。
+- `v0.1.280` 的标签对象为 `6ad15bde2f0df5789ddb7a465e1d7eff5efe7369`，指向合并提交。[自动发布](https://github.com/Saviour2411/sub2api/actions/runs/50026867023) 完成前端和五个平台的程序构建，随后回写版本。版本提交 `df0995a715adc7aa84aba8ff97a7c98c195398e4` 只改动 VERSION。
+- 生产镜像为 `saviour2411/sub2api@sha256:6c4ea582731492d8e815f2ab9ed0ed5ea7393c6315f82a14491a99deede58d36`，本机镜像 ID 为 `sha256:d8f9cb20de8bf9941344c782a554d8ebe46d591d41412a5b5b3f7726cf57a523`，revision 与标签源码一致。
+
+## 生产核验
+
+- 18:01:52 原蓝槽为 `ic8b9f5fe66c54faa87222f0c04d567df`，容器 `473520856dadd6e63f3b7b085d8c7f83643dcb9b58364c53c288b9a13b705960`，状态为 `stable`，无待退役实例。原代理结构摘要为 `c8354eb898003d46335b8ccce2bbbf15769806a4c6564a3e4ffae1f2cd0fc891`，与固定基线一致。统计到 1 位代理、14 位绑定用户、43 条独立分组成本，当时可用分组都已单独设置成本。
+- 18:11:48 切流至绿槽 `idca242d77fcc4d88b6c6c1151c5c2c11`，容器 `4e5b27fbaf2150fdf5f014fdca9cc848388eb18a62f2d29af057f4254e6baacd`，耗时约 1.30 秒。18:12:23 两个入口的就绪和健康检查均返回 200，指向同一绿槽。PostgreSQL 18.4 的数据目录仍为 `/var/lib/postgresql/data`，应用、数据库和 Redis 的生产数据绑定挂载正确。两份 Compose 相同，切流前后与 .env 及 data/config.yaml 的各自摘要一致。未改动串行扣费、5 秒用量任务超时及 3600 秒通用响应头超时。
+- 迁移账本从 332 条增至 333 条，仅追加 `255_reseller_group_pricing.sql`。SQL 摘要为 `a0e991ef146b95eb12ca41aa13a038c6d9f323494440d34b0012e20671aec82c`，实际结构摘要为 `2d4bdb456d3750ae354e85a3fb31d1d90f0008e65791d141a8922a3aad300ada`。首次切流复核时临时约束 `sub2api_bg255_hold` 仍在，`enabled=false`，为避免混用计价规则，旧请求继续依照原规则入账。
+- 18:13:21 API 和 direct 均返回新版资源 `ResellerView-CmR7YSPj.js`，摘要为 `7d78860261b82128a0e24259d5d64340d660cdbbd6964397c72d1d5323a33bc4`。均包含全局配置、跟随、独立成本和不参与选项，页面已移除默认成本。未代管理员配置生产价格，也未发起计费测试。
+
+## 一小时观察
+
+- 自动发布首轮 10 个任务均成功，观察窗口内 API 和 direct 各 3432 次健康检查均无错误。19:12:00 旧蓝槽还有 HTTP 40、SSE 19、WS 0，后台与待入账用量为零，剩余 6572 个会话租约。会话仍可续接，计数可能波动。
+- 19:12:36 复核为 `drain_pending`，绿槽接流，两个入口均正常。前两分钟实际用量记录 3116 条。两份 Compose、.env、data/config.yaml 各自摘要仍与切流前相同，数据挂载无变化。上述观察不保证所有请求都无中断。
+- 观察期结束时未强退旧蓝槽。计价保护仍生效，成本、调价和绑定操作暂不可用，余额和结算继续沿用原有流程。历史旧绿槽授权已消耗，本次没有复用该授权。
