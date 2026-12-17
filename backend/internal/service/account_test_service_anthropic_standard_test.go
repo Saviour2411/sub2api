@@ -215,7 +215,8 @@ func TestAccountTestService_ClaudeConnectionTest_OfficialVsRelayEndToEnd(t *test
 		svc := &AccountTestService{cfg: &config.Config{}, httpUpstream: upstream, settingService: newAnthropicMimicAccountTestSettingService(true)}
 		c, rec := newTestContext()
 
-		require.NoError(t, svc.testClaudeAccountConnection(c, account, "claude-sonnet-4-6"))
+		require.NoError(t, svc.testClaudeAccountConnection(c, account, "claude-sonnet-4-6", "第三方探测"))
+		require.Contains(t, string(upstream.lastBody), "第三方探测")
 		require.Contains(t, rec.Body.String(), `"success":true`)
 		require.NotNil(t, upstream.lastReq)
 		require.Equal(t, "https://cc-relay.example.com/v1/messages?beta=true", upstream.lastReq.URL.String())

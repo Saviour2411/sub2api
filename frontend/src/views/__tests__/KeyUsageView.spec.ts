@@ -182,6 +182,8 @@ describe('KeyUsageView daily detail', () => {
     { phase: 'during the animation', elapsed: 250 },
     { phase: 'after completion', elapsed: 1200 },
   ])('animates quota usage and stops scheduling frames on unmount $phase', async ({ elapsed }) => {
+    // 重装计时器前恢复真实时钟，避免复用前一组未同步的 performance。
+    vi.useRealTimers()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
     const requestFrame = vi.fn((cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), 16))
     vi.stubGlobal('requestAnimationFrame', requestFrame)

@@ -9,7 +9,7 @@ vi.mock('@/api/admin/usage', () => ({
   adminUsageAPI: { listCleanupTasks: async () => ({ items: [] }), createCleanupTask }
 }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: vi.fn() }) }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'zh' }, t: (key: string) => key }) }))
 enableAutoUnmount(afterEach)
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -94,7 +94,11 @@ it.each<[AdminUsageQueryParams, string, boolean?]>([
     ' · usage.model: test-model · admin.usage.userFilter #11 · admin.usage.group #44' + suffix
   await wrapper.get('button.btn-danger').trigger('click')
   const confirmation = wrapper.findAll('[role="dialog"]')[1]
-  expect(confirmation.get('p.break-words').text()).toBe(scope)
+  // 本地确认框的第一段为操作警告，第二段必须完整显示本次清理条件。
+  expect(confirmation.findAll('p.break-words').map(p => p.text())).toEqual([
+    'admin.usage.cleanup.confirmMessage',
+    scope
+  ])
   expect(wrapper.get('p.break-words').text()).toBe(scope)
   await confirmation.findAll('button').find(button => button.text() === 'admin.usage.cleanup.confirmSubmit')!.trigger('click')
   expect(createCleanupTask).toHaveBeenLastCalledWith({

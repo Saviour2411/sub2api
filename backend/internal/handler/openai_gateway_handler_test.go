@@ -2077,10 +2077,10 @@ func TestOpenAIWSNativeCompactionPerTurn(t *testing.T) {
 	for _, mode := range []string{service.OpenAIWSIngressModePassthrough, service.OpenAIWSIngressModeCtxPool} {
 		t.Run(mode, func(t *testing.T) {
 			got := runOpenAIResponsesWebSocketUsageLogCase(t, openAIResponsesWSUsageLogCase{
-				ingressMode:   mode,
-				firstPayload:  chat,
-				midPayload:    compact,
-				secondPayload: chat,
+				ingressMode:      mode,
+				firstPayload:     chat,
+				followupPayloads: []string{compact},
+				secondPayload:    chat,
 			})
 			require.Len(t, got.logs, 3)
 			require.False(t, got.logs[0].NativeCompactionV2)

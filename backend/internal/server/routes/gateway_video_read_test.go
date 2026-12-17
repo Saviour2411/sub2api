@@ -995,6 +995,15 @@ func TestGatewayVideoReadEndToEndLifecycleOwnershipAndMixedPool(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, wAfterDel.Code)
 }
 
+// 用显式别名价格经过真实的缺价检查，确保调度用的上游名不会替代请求模型计费。
+func videoAliasPrice(model string) service.ChannelModelPricing {
+	input, output := 0.0000025, 0.000015
+	return service.ChannelModelPricing{
+		Platform: service.PlatformOpenAI, Models: []string{model},
+		BillingMode: service.BillingModeToken, InputPrice: &input, OutputPrice: &output,
+	}
+}
+
 func TestGatewayVideoReadCompositePoolNarrowsToOpenAIOAuth(t *testing.T) {
 	anthropicAccount := service.Account{
 		ID:          201,
@@ -1021,7 +1030,15 @@ func TestGatewayVideoReadCompositePoolNarrowsToOpenAIOAuth(t *testing.T) {
 		"shared-multimodal": "gpt-5.4",
 	})
 
-	h := newVideoRouteHarness(t, true, service.PlatformComposite, []service.Account{anthropicAccount, openAIOAuthAccount})
+	chRepo := &videoRouteChannelRepo{
+		channels: []service.Channel{{
+			ID: 1, Name: "video-composite", Status: service.StatusActive, GroupIDs: []int64{7100},
+			ModelPricing: []service.ChannelModelPricing{videoAliasPrice("shared-multimodal")},
+		}},
+		platforms: map[int64]string{7100: service.PlatformComposite},
+	}
+	chSvc := service.NewChannelService(chRepo, nil, nil, nil, nil)
+	h := newVideoRouteHarness(t, true, service.PlatformComposite, []service.Account{anthropicAccount, openAIOAuthAccount}, videoRouteOptions{channelSvc: chSvc})
 
 	wUpload := httptest.NewRecorder()
 	h.router.ServeHTTP(wUpload, buildMultipartMP4Request(t, "/files", "sk-video-alice", routeTestMP4Bytes()))
@@ -1287,10 +1304,11 @@ func TestGatewayVideoReadSparkSchedulingAndChannelAliasRestoration(t *testing.T)
 
 	chRepo := &videoRouteChannelRepo{
 		channels: []service.Channel{{
-			ID:       1,
-			Name:     "video-ch",
-			Status:   service.StatusActive,
-			GroupIDs: []int64{7100},
+			ID:           1,
+			Name:         "video-ch",
+			ModelPricing: []service.ChannelModelPricing{videoAliasPrice("video-public-alias")},
+			Status:       service.StatusActive,
+			GroupIDs:     []int64{7100},
 			ModelMapping: map[string]map[string]string{
 				service.PlatformOpenAI: {"video-public-alias": "gpt-5.4"},
 			},
@@ -1656,8 +1674,10 @@ func TestGatewayVideoReadCompositeDeleteBypassDoesNotBreakCustomVoicesAndInfligh
 		req2.Header.Set("Authorization", "Bearer sk-video-alice")
 		req2.Header.Set("Content-Type", "application/json")
 		h.router.ServeHTTP(w2, req2)
-		require.Equal(t, http.StatusForbidden, w2.Code, "second concurrent video_read should be rejected by multi-turn reservation: %s", w2.Body.String())
-		require.Contains(t, w2.Body.String(), "insufficient balance")
+		require.Equal(t, http.StatusTooManyRequests, w2.Code, "second concurrent video_read should be rejected by multi-turn reservation: %s", w2.Body.String())
+		require.Equal(t, "balance_inflight_limit", gjson.GetBytes(w2.Body.Bytes(), "error.code").String())
+		require.Equal(t, "rate_limit_error", gjson.GetBytes(w2.Body.Bytes(), "error.type").String())
+		require.Contains(t, w2.Body.String(), "Balance is reserved by in-flight requests")
 
 		close(releaseTurn1)
 		w1 := <-done1
