@@ -35,24 +35,33 @@
             </p>
           </div>
         </div>
-        <!-- Row 2: notes + total recharged -->
-        <div class="mt-2.5 flex items-center justify-between border-t border-gray-200/60 pt-2.5 dark:border-dark-600/60">
-          <p class="min-w-0 flex-1 truncate text-xs text-gray-500 dark:text-dark-400" :title="user.notes || ''">
-            <template v-if="user.notes">{{ t('admin.users.notes') }}: {{ user.notes }}</template>
-            <template v-else>&nbsp;</template>
-          </p>
-          <p class="ml-4 flex-shrink-0 text-xs text-gray-500 dark:text-dark-400">
-            {{ t('admin.users.totalRecharged') }}: <span class="font-semibold text-emerald-600 dark:text-emerald-400">${{ totalRecharged.toFixed(2) }}</span>
-          </p>
-        </div>
+        <p v-if="user.notes" class="mt-2 truncate text-xs text-gray-500 dark:text-dark-400" :title="user.notes">
+          {{ t('admin.users.notes') }}: {{ user.notes }}
+        </p>
+        <dl v-if="totalRecharged !== null" class="mt-3 flex flex-wrap gap-x-5 gap-y-2 border-t border-gray-200/60 pt-3 text-xs text-gray-500 dark:border-dark-600/60 dark:text-dark-400">
+          <div class="grow">
+            <dt>{{ t('admin.users.totalRecharged') }}</dt>
+            <dd class="mt-1 font-semibold tabular-nums text-gray-900 dark:text-white">${{ totalRecharged.toFixed(2) }}</dd>
+          </div>
+          <template v-if="totalGranted !== '0' || totalRecovered !== '0'">
+            <div class="grow">
+              <dt>{{ t('admin.users.totalResellerGranted') }}</dt>
+              <dd class="mt-1 font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{{ exactMoney(totalGranted) }}</dd>
+            </div>
+            <div class="grow">
+              <dt>{{ t('admin.users.totalResellerRecovered') }}</dt>
+              <dd class="mt-1 font-semibold tabular-nums text-red-600 dark:text-red-400">{{ exactMoney(totalRecovered) }}</dd>
+            </div>
+          </template>
+        </dl>
       </div>
 
       <!-- Type filter + Action buttons -->
-      <div class="flex items-center gap-3">
+      <div class="flex flex-wrap items-center gap-3">
         <Select
           v-model="typeFilter"
           :options="typeOptions"
-          class="w-56"
+          class="w-full sm:w-56"
           @change="loadHistory(1)"
         />
         <!-- Deposit button - matches menu style -->
@@ -85,6 +94,11 @@
         </svg>
       </div>
 
+      <div v-else-if="loadFailed" role="alert" class="space-y-2 py-8 text-center text-sm text-red-600 dark:text-red-400">
+        <p>{{ t('admin.users.failedToLoadBalanceHistory') }}</p>
+        <button class="btn btn-secondary" @click="loadHistory(currentPage)">{{ t('admin.users.historyRetry') }}</button>
+      </div>
+
       <!-- Empty state -->
       <div v-else-if="history.length === 0" class="py-8 text-center">
         <p class="text-sm text-gray-500">{{ t('admin.users.noBalanceHistory') }}</p>
@@ -94,40 +108,18 @@
       <div v-else class="max-h-[28rem] space-y-3 overflow-y-auto">
         <div
           v-for="item in history"
-          :key="item.id"
+          :key="`${item.type}:${item.id}`"
           class="rounded-xl border border-gray-200 bg-white p-4 dark:border-dark-600 dark:bg-dark-800"
         >
-          <div class="flex items-start justify-between">
-            <!-- Left: type icon + description -->
-            <div class="flex items-start gap-3">
-              <div
-                :class="[
-                  'flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg',
-                  getIconBg(item)
-                ]"
-              >
-                <Icon :name="getIconName(item)" size="sm" :class="getIconColor(item)" />
-              </div>
-              <div>
-                <p class="text-sm font-medium text-gray-900 dark:text-white">
-                  {{ getItemTitle(item) }}
-                </p>
-                <!-- Notes (admin adjustment reason) -->
-                <p
-                  v-if="item.notes"
-                  class="mt-0.5 text-xs text-gray-500 dark:text-dark-400"
-                  :title="item.notes"
-                >
-                  {{ item.notes.length > 60 ? item.notes.substring(0, 55) + '...' : item.notes }}
-                </p>
-                <p class="mt-0.5 text-xs text-gray-400 dark:text-dark-500">
-                  {{ formatDateTime(item.used_at || item.created_at) }}
-                </p>
-              </div>
+          <div class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3">
+            <div :class="['flex h-9 w-9 items-center justify-center rounded-lg sm:row-span-2', getIconBg(item)]">
+              <Icon :name="getIconName(item)" size="sm" :class="getIconColor(item)" />
             </div>
-            <!-- Right: value -->
-            <div class="text-right">
-              <p :class="['text-sm font-semibold', getValueColor(item)]">
+            <p class="self-center text-sm font-medium text-gray-900 dark:text-white sm:self-start">
+              {{ getItemTitle(item) }}
+            </p>
+            <div class="max-w-[38vw] self-center break-words text-right sm:max-w-xs sm:self-start" :class="{ 'sm:row-span-2': !isResellerType(item.type) }">
+              <p :class="['text-sm font-semibold tabular-nums', getValueColor(item)]">
                 {{ formatValue(item) }}
               </p>
               <p
@@ -137,10 +129,27 @@
                 {{ t('redeem.adminAdjustment') }}
               </p>
               <p
-                v-else
+                v-else-if="!isResellerType(item.type) && item.code"
                 class="font-mono text-xs text-gray-400 dark:text-dark-500"
               >
                 {{ item.code.slice(0, 8) }}...
+              </p>
+            </div>
+            <div class="col-span-full mt-1 min-w-0 space-y-1 text-xs text-gray-600 sm:col-start-2 dark:text-dark-300"
+                 :class="isResellerType(item.type) ? 'sm:col-end-4' : 'sm:col-end-3'">
+              <template v-if="isResellerType(item.type)">
+                <p v-if="item.reseller_email || item.reseller_id" class="break-all">
+                  {{ t('admin.users.historyReseller') }} · {{ item.reseller_email || '#' + item.reseller_id }}
+                </p>
+                <p v-if="item.user_before != null && item.user_after != null" class="break-words tabular-nums">
+                  {{ t('admin.users.historyUserBalance') }} · {{ exactMoney(item.user_before) }} → {{ exactMoney(item.user_after) }}
+                </p>
+              </template>
+              <p v-if="item.notes" class="whitespace-pre-wrap break-words text-gray-500 dark:text-dark-400" :title="item.notes">
+                {{ !isResellerType(item.type) && item.notes.length > 60 ? item.notes.substring(0, 55) + '...' : item.notes }}
+              </p>
+              <p class="text-gray-400 dark:text-dark-500">
+                {{ formatDateTime(item.used_at || item.created_at) }}
               </p>
             </div>
           </div>
@@ -148,7 +157,7 @@
       </div>
 
       <!-- Pagination -->
-      <div v-if="totalPages > 1" class="flex items-center justify-center gap-2 pt-2">
+      <div v-if="!loadFailed && totalPages > 1" class="flex items-center justify-center gap-2 pt-2">
         <button
           :disabled="currentPage <= 1"
           class="btn btn-secondary px-3 py-1 text-sm"
@@ -189,7 +198,10 @@ const history = ref<BalanceHistoryItem[]>([])
 const loading = ref(false)
 const currentPage = ref(1)
 const total = ref(0)
-const totalRecharged = ref(0)
+const totalRecharged = ref<number | null>(null)
+const totalGranted = ref('0')
+const totalRecovered = ref('0')
+const loadFailed = ref(false)
 const pageSize = 15
 const typeFilter = ref('')
 let requestVersion = 0
@@ -203,6 +215,8 @@ const typeOptions = computed(() => [
   { value: '', label: t('admin.users.allTypes') },
   { value: 'balance', label: t('admin.users.typeBalance') },
   { value: 'affiliate_balance', label: t('admin.users.typeAffiliateBalance') },
+  { value: 'reseller_grant', label: t('admin.users.typeResellerGrant') },
+  { value: 'reseller_recover', label: t('admin.users.typeResellerRecover') },
   { value: 'admin_balance', label: t('admin.users.typeAdminBalance') },
   { value: 'temporary_credit', label: t('userCustomization.temporaryCredit') },
   { value: 'concurrency', label: t('admin.users.typeConcurrency') },
@@ -210,19 +224,11 @@ const typeOptions = computed(() => [
   { value: 'subscription', label: t('admin.users.typeSubscription') }
 ])
 
-// Watch modal open
-watch(() => props.show, (v) => {
-  requestVersion++
-  if (v && props.user) {
-    typeFilter.value = ''
-    loadHistory(1)
-  }
-})
-
 const loadHistory = async (page: number) => {
   if (!props.user) return
   const version = ++requestVersion
   loading.value = true
+  loadFailed.value = false
   currentPage.value = page
   try {
     const res = await adminAPI.users.getUserBalanceHistory(
@@ -235,12 +241,34 @@ const loadHistory = async (page: number) => {
     history.value = res.items || []
     total.value = res.total || 0
     totalRecharged.value = res.total_recharged || 0
+    totalGranted.value = res.total_reseller_granted ?? '0'
+    totalRecovered.value = res.total_reseller_recovered ?? '0'
   } catch (error) {
     if (version !== requestVersion) return
+    loadFailed.value = true
     console.error('Failed to load balance history:', error)
   } finally {
     if (version === requestVersion) loading.value = false
   }
+}
+
+// 切换用户时先清除上一次的金额和记录，避免请求失败或延迟时串显。
+watch([() => props.show, () => props.user?.id], ([show, id]) => {
+  requestVersion++
+  history.value = []
+  total.value = 0
+  totalRecharged.value = null
+  typeFilter.value = ''
+  if (show && id) void loadHistory(1)
+}, { immediate: true })
+
+const isResellerType = (type: string) => type === 'reseller_grant' || type === 'reseller_recover'
+
+// 保留账本小数精度，整数及一位小数补齐到分。
+function exactMoney(value: string, signed = false) {
+  const sign = value.startsWith('-') ? '-' : signed ? '+' : ''
+  const [whole, fraction = ''] = value.replace(/^-/, '').split('.')
+  return `${sign}$${whole}.${fraction.padEnd(2, '0')}`
 }
 
 // Helper: check if admin type
@@ -248,6 +276,7 @@ const isAdminType = (type: string) => type === 'admin_balance' || type === 'admi
 
 // Helper: check if balance type (includes admin_balance)
 const isBalanceType = (type: string) =>
+  isResellerType(type) ||
   type === 'balance' ||
   type === 'admin_balance' ||
   type === 'affiliate_balance' ||
@@ -306,6 +335,10 @@ const getValueColor = (item: BalanceHistoryItem) => {
 // Item title
 const getItemTitle = (item: BalanceHistoryItem) => {
   switch (item.type) {
+    case 'reseller_grant':
+      return t('admin.users.typeResellerGrant')
+    case 'reseller_recover':
+      return t('admin.users.typeResellerRecover')
     case 'temporary_credit':
       return t('userCustomization.temporaryCredit')
     case 'balance':
@@ -329,6 +362,7 @@ const getItemTitle = (item: BalanceHistoryItem) => {
 
 // Format display value
 const formatValue = (item: BalanceHistoryItem) => {
+  if (isResellerType(item.type) && item.user_delta != null) return exactMoney(item.user_delta, true)
   if (isBalanceType(item.type)) {
     const sign = item.value >= 0 ? '+' : ''
     return `${sign}$${item.value.toFixed(2)}`
