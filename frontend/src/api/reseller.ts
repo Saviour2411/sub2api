@@ -11,6 +11,7 @@ export interface ReportRow {
   member?: string
   day?: string
   remaining?: string
+  signup_code?: string | null
 }
 export interface Report { items: ReportRow[]; total: number }
 export type ReportParams = Record<string, string | number | undefined | number[]>

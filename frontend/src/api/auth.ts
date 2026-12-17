@@ -52,7 +52,7 @@ export function buildOAuthLoginStartURL(request: OAuthLoginStart): string {
 
 export async function startOAuthLogin(
   request: OAuthLoginStart,
-  proof: ActionCaptchaRequestProof
+  proof: ActionCaptchaRequestProof & Pick<RegisterRequest, 'agent' | 'aff_code'>
 ): Promise<OAuthLoginStartResponse> {
   const { data } = await apiClient.post<OAuthLoginStartResponse>(
     `/auth/oauth/${request.provider}/start`,

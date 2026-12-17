@@ -11,6 +11,8 @@ import (
 )
 
 type oauthStartCaptchaRequest struct {
+	Agent   string `json:"agent"`
+	AffCode string `json:"aff_code"`
 	// TurnstileToken 承载阿里云验证码的 captchaVerifyParam（复用既有请求字段名）
 	TurnstileToken        string `json:"turnstile_token"`
 	TencentCaptchaTicket  string `json:"tencent_captcha_ticket"`
@@ -28,7 +30,12 @@ func (h *AuthHandler) requireActionCaptchaForOAuthLoginStart(c *gin.Context) boo
 
 	var req oauthStartCaptchaRequest
 	if c.Request.Method == http.MethodPost {
-		_ = c.ShouldBindJSON(&req)
+		if err := c.ShouldBindJSON(&req); err == nil && c.ContentType() == "application/json" && normalizeOAuthIntent(c.Query("intent")) == oauthIntentLogin {
+			// 代理归属必须由注册页明确提交，不接受普通登录跳转链接中的代理参数。
+			if agent := service.NormalizeSignupAgent(req.Agent); agent != "" {
+				c.Set(oauthSignupKey, service.SignupReferral{AgentCode: agent, AffiliateCode: service.NormalizeSignupAgent(req.AffCode)})
+			}
+		}
 	}
 	if err := h.authService.VerifyActionCaptchaIfEnabled(c.Request.Context(), service.CaptchaProof{
 		TurnstileToken: req.TurnstileToken,

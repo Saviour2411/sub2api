@@ -1,10 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
+import { loadOAuthAffiliateCode, storeAffiliateReferralCode } from '@/utils/oauthAffiliate'
 import RegisterView from '@/views/auth/RegisterView.vue'
 
 const {
   getPublicSettingsMock,
   registerMock,
+  startOAuthMock,
   showErrorMock,
   pushMock,
   verifyActionMock,
@@ -12,6 +15,7 @@ const {
 } = vi.hoisted(() => ({
   getPublicSettingsMock: vi.fn(),
   registerMock: vi.fn(),
+  startOAuthMock: vi.fn(),
   showErrorMock: vi.fn(),
   pushMock: vi.fn(),
   verifyActionMock: vi.fn(),
@@ -41,9 +45,13 @@ const publicSettings = {
   google_oauth_enabled: false
 }
 
+const route = reactive({ query: {} as Record<string, string | string[]> })
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: pushMock }),
-  useRoute: () => ({ query: {} })
+  useRouter: () => ({
+    push: pushMock,
+    replace: ({ query }: typeof route) => { route.query = query }
+  }),
+  useRoute: () => route
 }))
 
 vi.mock('vue-i18n', () => ({
@@ -70,6 +78,7 @@ vi.mock('@/api/auth', async () => {
   const actual = await vi.importActual<typeof import('@/api/auth')>('@/api/auth')
   return {
     ...actual,
+    startOAuthLogin: startOAuthMock,
     getPublicSettings: (...args: unknown[]) => getPublicSettingsMock(...args)
   }
 })
@@ -86,6 +95,7 @@ function mountRegister() {
         },
         LoginAgreementPrompt: true,
         EmailOAuthButtons: true,
+        DingTalkOAuthSection: true,
         LinuxDoOAuthSection: true,
         WechatOAuthSection: true,
         OidcOAuthSection: true,
@@ -100,14 +110,88 @@ describe('RegisterView', () => {
   beforeEach(() => {
     getPublicSettingsMock.mockReset()
     registerMock.mockReset()
+    startOAuthMock.mockReset()
+    route.query = {}
+    localStorage.clear()
     showErrorMock.mockReset()
     pushMock.mockReset()
     verifyActionMock.mockReset()
     appStoreMock.cachedPublicSettings = null
-    sessionStorage.removeItem('register_data')
+    sessionStorage.clear()
     verifyActionMock.mockResolvedValue({ token: 'ticket', randstr: 'randstr' })
     getPublicSettingsMock.mockResolvedValue(publicSettings)
     registerMock.mockResolvedValue({})
+  })
+
+  async function submitRegistration(wrapper: ReturnType<typeof mountRegister>) {
+    await flushPromises()
+    await wrapper.get('#email').setValue('member@example.com')
+    await wrapper.get('#password').setValue('secret-123')
+    await wrapper.get('#confirmPassword').setValue('secret-123')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+  }
+
+  it.each([false, true])('代理链接不带入旧返利码，返利开关为 %s', async (affiliate_enabled) => {
+    storeAffiliateReferralCode('OLD123')
+    route.query = { agent: 'agent-12' }
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, turnstile_enabled: false, affiliate_enabled })
+    const wrapper = mountRegister()
+    await submitRegistration(wrapper)
+    expect(wrapper.get('[data-testid="signup-agent"]').text()).toContain('auth.signupAgentNotice')
+    expect(registerMock.mock.calls[0][0].agent).toBe('AGENT-12')
+    expect(registerMock.mock.calls[0][0].aff_code).toBeUndefined()
+  })
+
+  it('可单独取消代理归属，保留明确指定的返利码和注册表单', async () => {
+    route.query = { agent: 'AC_22', aff: 'AFF123' }
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, turnstile_enabled: false })
+    const wrapper = mountRegister()
+    await flushPromises()
+    await wrapper.get('#email').setValue('member@example.com')
+    await wrapper.get('[data-testid="signup-agent"] button').trigger('click')
+    expect(wrapper.find('[data-testid="signup-agent"]').exists()).toBe(false)
+    expect(route.query).toEqual({ aff: 'AFF123' })
+    expect((wrapper.get('#email').element as HTMLInputElement).value).toBe('member@example.com')
+    await submitRegistration(wrapper)
+    expect(registerMock.mock.calls[0][0].agent).toBeUndefined()
+    expect(registerMock.mock.calls[0][0].aff_code).toBe('AFF123')
+  })
+
+  it.each([{ agent: 'bad!' }, { agent: ['ABCD', 'EFGH'] }, { aff: 'AFF123' }])(
+    '无效、重复或仅有返利参数时不提交代理归属 %j', async (query) => {
+      route.query = query
+      getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, turnstile_enabled: false })
+      const wrapper = mountRegister()
+      await submitRegistration(wrapper)
+      expect(wrapper.find('[data-testid="signup-agent"]').exists()).toBe(false)
+      expect(registerMock.mock.calls[0][0].agent).toBeUndefined()
+    }
+  )
+
+  it('邮箱验证中转时分开保存本次代理码和返利码', async () => {
+    route.query = { agent: 'ABC123', aff: 'ABC123' }
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, turnstile_enabled: false, email_verify_enabled: true })
+    await submitRegistration(mountRegister())
+    expect(JSON.parse(sessionStorage.getItem('register_data')!)).toMatchObject({ agent: 'ABC123', aff_code: 'ABC123' })
+    expect(pushMock).toHaveBeenCalledWith('/email-verify')
+    expect(registerMock).not.toHaveBeenCalled()
+  })
+
+  it('无需验证码时第三方注册仍通过本站请求体传递代理码', async () => {
+    route.query = { agent: 'ABC123', aff: 'AFF456' }
+    getPublicSettingsMock.mockResolvedValueOnce({ ...publicSettings, turnstile_enabled: false, github_oauth_enabled: true })
+    startOAuthMock.mockResolvedValueOnce({ authorize_url: '#test-provider' })
+    const wrapper = mountRegister()
+    await flushPromises()
+    const request = { provider: 'github', params: { redirect: '/dashboard' } }
+    wrapper.getComponent({ name: 'EmailOAuthButtons' }).vm.$emit('start', {
+      ...request, params: { ...request.params, aff_code: 'OLD123' }
+    })
+    await flushPromises()
+    expect(startOAuthMock).toHaveBeenCalledWith(request, { agent: 'ABC123', aff_code: 'AFF456' })
+    expect(loadOAuthAffiliateCode()).toBe('AFF456')
+    expect(verifyActionMock).not.toHaveBeenCalled()
   })
 
   it('does not flash the promo-code field before disabled settings finish loading', async () => {

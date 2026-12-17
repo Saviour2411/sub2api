@@ -12,6 +12,10 @@
         </p>
       </div>
 
+      <p v-if="hasRegisterData && agentCode && !isPendingOAuthFlow()" class="break-all text-center text-sm text-primary-700 dark:text-primary-300">
+        {{ t('auth.signupAgent', { code: agentCode }) }}
+      </p>
+
       <!-- No Data Warning -->
       <div
         v-if="!hasRegisterData"
@@ -250,6 +254,7 @@ const initialTencentCaptchaRandstr = ref<string>('')
 const promoCode = ref<string>('')
 const invitationCode = ref<string>('')
 const affCode = ref<string>('')
+const agentCode = ref('')
 const pendingAuthToken = ref<string>('')
 const pendingAuthTokenField = ref<PendingAuthTokenField>('pending_auth_token')
 const pendingProvider = ref<string>('')
@@ -339,7 +344,8 @@ onMounted(async () => {
       initialTencentCaptchaRandstr.value = registerData.tencent_captcha_randstr || ''
       promoCode.value = registerData.promo_code || ''
       invitationCode.value = registerData.invitation_code || ''
-      affCode.value = registerData.aff_code || loadAffiliateReferralCode()
+      agentCode.value = registerData.agent || ''
+      affCode.value = registerData.aff_code || (agentCode.value ? '' : loadAffiliateReferralCode())
       pendingOAuthMetadataFromRegisterData.value = Boolean(
         registerData.pending_provider ||
           registerData.pending_auth_token ||
@@ -742,6 +748,7 @@ async function handleVerify(): Promise<void> {
         tencent_captcha_randstr: tencentCaptchaEnabled.value ? initialTencentCaptchaRandstr.value || undefined : undefined,
         promo_code: promoCode.value || undefined,
         invitation_code: invitationCode.value || undefined,
+        ...(agentCode.value ? { agent: agentCode.value } : {}),
         ...(affCode.value ? { aff_code: affCode.value } : {})
       })
     }

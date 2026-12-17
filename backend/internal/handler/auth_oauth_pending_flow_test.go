@@ -1313,12 +1313,12 @@ func TestOAuthExistingUserLoginDoesNotApplyPromoCode(t *testing.T) {
 		Save(ctx)
 	require.NoError(t, err)
 
-	_, loggedInUser, err := handler.authService.LoginOrRegisterOAuthWithTokenPairAndPromoCode(
+	_, loggedInUser, err := handler.authService.LoginOrRegisterOAuthWithReferral(
 		ctx,
 		existingUser.Email,
 		existingUser.Username,
 		"",
-		"",
+		service.SignupReferral{AgentCode: "EXISTING"},
 		"WELCOME2024",
 		"oidc",
 	)

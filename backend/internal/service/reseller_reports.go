@@ -44,6 +44,8 @@ const resellerSummary = `SELECT p.reseller_id,u.username,u.email,u.status,p.shar
     WHERE ($1=0 OR p.reseller_id=$1) AND ($1<>0 OR (u.role='reseller' AND u.deleted_at IS NULL))
     AND ($2='' OR u.email ILIKE '%'||$2||'%' OR u.username ILIKE '%'||$2||'%' OR u.id::text=$2)`
 const resellerMemberQuery = `SELECT u.id user_id,u.email,u.username,u.status,u.balance,b.id binding_id,b.started_at,b.remaining::text remaining,
+    CASE WHEN EXISTS(SELECT 1 FROM reseller_audit_logs a WHERE a.actor_id=u.id AND a.op_key='signup:'||b.id
+         AND a.reseller_id=b.reseller_id AND a.action='signup_bind') THEN 'signup' ELSE 'manual' END binding_source,
     greatest(0,least(u.balance,b.remaining-u.frozen_balance)) recoverable,coalesce(s.spend,0) spend,coalesce(s.earning,0) earning
     FROM reseller_bindings b JOIN users u ON b.user_id=u.id
     LEFT JOIN (SELECT binding_id,sum(amount) spend,sum(earning) earning FROM ` + resellerDaily + ` d GROUP BY binding_id) s ON s.binding_id=b.id
@@ -124,6 +126,9 @@ func resellerReportQuery(a ResellerAccess, resource string, f ResellerFilter) st
 	}
 	switch resource {
 	case "overview":
+		if !a.Admin {
+			return "SELECT summary.*, (SELECT aff_code FROM user_affiliates WHERE user_id=$1) AS signup_code FROM (" + resellerSummary + ") summary"
+		}
 		return resellerSummary
 	case "members":
 		return resellerMemberQuery
