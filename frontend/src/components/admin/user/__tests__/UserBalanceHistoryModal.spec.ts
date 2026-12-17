@@ -80,3 +80,68 @@ describe('UserBalanceHistoryModal request ordering', () => {
     expect(wrapper.find('svg.animate-spin').exists()).toBe(false)
   })
 })
+
+describe('代理余额流水', () => {
+  const grant = {
+    id: 2, type: 'reseller_grant', value: 50, user_delta: '50', user_before: '0', user_after: '50',
+    reseller_email: 'agent@example.invalid', notes: '首次发放', code: ''
+  }
+  const recover = {
+    id: 3, type: 'reseller_recover', value: -0.00000001, user_delta: '-0.00000001',
+    user_before: '50', user_after: '49.99999999', reseller_id: 12, notes: '回收测试', code: ''
+  }
+  const totals = { total_recharged: 5, total_reseller_granted: '50', total_reseller_recovered: '0.00000001' }
+
+  it('按用户视角展示发放、回收和精确余额，支持跨来源相同编号', async () => {
+    mocks.getUserBalanceHistory.mockResolvedValueOnce({
+      ...totals, items: [grant, recover, ...result(2).items], total: 3
+    })
+    const wrapper = await openDialog()
+    await flushPromises()
+    expect(wrapper.text()).toContain('History 2')
+    expect(wrapper.text()).toContain('agent@example.invalid')
+    expect(wrapper.text()).toContain('#12')
+    expect(wrapper.text()).toContain('首次发放')
+    expect(wrapper.text()).toContain('回收测试')
+    expect(wrapper.text()).toContain('$0.00 → $50.00')
+    expect(wrapper.text()).toContain('$50.00 → $49.99999999')
+    expect(wrapper.get('p.text-emerald-600').text()).toBe('+$50.00')
+    expect(wrapper.get('p.text-red-600').text()).toBe('-$0.00000001')
+    expect(wrapper.findAll('dd').map(el => el.text())).toEqual(['$5.00', '$50.00', '$0.00000001'])
+    expect(wrapper.text()).not.toContain('...')
+  })
+
+  it.each(['reseller_grant', 'reseller_recover'])('切换到 %s 后重置分页并保留总额', async (type) => {
+    mocks.getUserBalanceHistory.mockResolvedValueOnce({ ...totals, items: [grant, recover], total: 16 })
+      .mockResolvedValueOnce({ ...totals, items: [recover], total: 16 })
+      .mockResolvedValueOnce({ ...totals, items: [], total: 0 })
+    const wrapper = await openDialog()
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'pagination.next')!.trigger('click')
+    await flushPromises()
+    expect(mocks.getUserBalanceHistory).toHaveBeenLastCalledWith(1, 2, 15, undefined)
+    const select = wrapper.findComponent({ name: 'Select' })
+    select.vm.$emit('update:modelValue', type)
+    select.vm.$emit('change', type)
+    await flushPromises()
+    expect(mocks.getUserBalanceHistory).toHaveBeenLastCalledWith(1, 1, 15, type)
+    expect(wrapper.text()).toContain('admin.users.noBalanceHistory')
+    expect(wrapper.findAll('dd').map(el => el.text())).toEqual(['$5.00', '$50.00', '$0.00000001'])
+  })
+
+  it('直接切换用户后请求失败时清除旧数据，可重试并兼容旧响应', async () => {
+    mocks.getUserBalanceHistory.mockResolvedValueOnce({ ...totals, items: [grant], total: 1 })
+      .mockRejectedValueOnce(new Error('加载失败')).mockResolvedValueOnce(result(3))
+    const wrapper = await openDialog()
+    await flushPromises()
+    await wrapper.setProps({ user: { id: 2, email: 'other@example.invalid', balance: 0 } as AdminUser })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('agent@example.invalid')
+    expect(wrapper.text()).not.toContain('$50.00')
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(mocks.getUserBalanceHistory).toHaveBeenLastCalledWith(2, 1, 15, undefined)
+    expect(wrapper.text()).toContain('History 3')
+    expect(wrapper.text()).not.toContain('admin.users.totalResellerGranted')
+  })
+})

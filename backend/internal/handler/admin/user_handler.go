@@ -483,10 +483,16 @@ func (h *UserHandler) GetUserUsage(c *gin.Context) {
 	response.Success(c, stats)
 }
 
-// GetBalanceHistory handles getting user's balance/concurrency change history
-// GET /api/v1/admin/users/:id/balance-history
-// Query params:
-//   - type: filter by record type (balance, affiliate_balance, admin_balance, concurrency, admin_concurrency, subscription)
+type userBalanceHistoryItem struct {
+	dto.AdminRedeemCode
+	ResellerID    int64  `json:"reseller_id,omitempty"`
+	ResellerEmail string `json:"reseller_email,omitempty"`
+	UserDelta     string `json:"user_delta,omitempty"`
+	UserBefore    string `json:"user_before,omitempty"`
+	UserAfter     string `json:"user_after,omitempty"`
+}
+
+// GetBalanceHistory 合并用户充值、返利、代理发放与回收等记录。
 func (h *UserHandler) GetBalanceHistory(c *gin.Context) {
 	userID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -497,30 +503,47 @@ func (h *UserHandler) GetBalanceHistory(c *gin.Context) {
 	page, pageSize := response.ParsePagination(c)
 	codeType := c.Query("type")
 
-	codes, total, totalRecharged, err := h.adminService.GetUserBalanceHistory(c.Request.Context(), userID, page, pageSize, codeType)
+	history, err := h.adminService.GetUserBalanceHistory(c.Request.Context(), userID, page, pageSize, codeType)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 
-	// Convert to admin DTO (includes notes field for admin visibility)
-	out := make([]dto.AdminRedeemCode, 0, len(codes))
-	for i := range codes {
-		out = append(out, *dto.RedeemCodeFromServiceAdmin(&codes[i]))
+	restricted := adminaccess.RestrictedFromContext(c.Request.Context()) != nil
+	out := make([]userBalanceHistoryItem, len(history.Items))
+	for i := range history.Items {
+		item := &history.Items[i]
+		out[i].AdminRedeemCode = *dto.RedeemCodeFromServiceAdmin(&item.RedeemCode)
+		if detail := item.Reseller; detail != nil {
+			// 保留原数值字段，另传十进制文本以免前端舍入小额发放和余额快照。
+			out[i].UserDelta = detail.Delta.String()
+			if detail.UserBefore != nil && detail.UserAfter != nil {
+				out[i].UserBefore = detail.UserBefore.String()
+				out[i].UserAfter = detail.UserAfter.String()
+			}
+			if restricted {
+				// 余额流水权限不授予代理身份、联系方式和内部备注的访问权。
+				out[i].Notes = ""
+			} else {
+				out[i].ResellerID = detail.ID
+				out[i].ResellerEmail = detail.Email
+			}
+		}
 	}
 
-	// Custom response with total_recharged alongside pagination
-	pages := int((total + int64(pageSize) - 1) / int64(pageSize))
+	pages := int((history.Total + int64(pageSize) - 1) / int64(pageSize))
 	if pages < 1 {
 		pages = 1
 	}
 	response.Success(c, gin.H{
-		"items":           out,
-		"total":           total,
-		"page":            page,
-		"page_size":       pageSize,
-		"pages":           pages,
-		"total_recharged": totalRecharged,
+		"items":                    out,
+		"total":                    history.Total,
+		"page":                     page,
+		"page_size":                pageSize,
+		"pages":                    pages,
+		"total_recharged":          history.TotalRecharged,
+		"total_reseller_granted":   history.TotalResellerGranted.String(),
+		"total_reseller_recovered": history.TotalResellerRecovered.String(),
 	})
 }
 

@@ -560,7 +560,7 @@ export default {
 	  upstreamModelMismatchOnly: '仅不一致',
 	  upstreamModelMatchedOnly: '仅一致',
       ipAddress: 'IP',
-      clickToViewBalance: '点击查看充值记录',
+      clickToViewBalance: '点击查看余额变动记录',
       failedToLoadUser: '加载用户信息失败',
       userDeletedBadge: '已删除',
       tokenRanking: {

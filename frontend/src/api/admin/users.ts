@@ -285,6 +285,11 @@ export interface BalanceHistoryItem {
   code: string
   type: string
   value: number
+  reseller_id?: number
+  reseller_email?: string
+  user_delta?: string
+  user_before?: string
+  user_after?: string
   status: string
   used_by: number | null
   used_at: string | null
@@ -296,9 +301,11 @@ export interface BalanceHistoryItem {
   group?: { id: number; name: string } | null
 }
 
-// Balance history response extends pagination with total_recharged summary
+// 代理资金单独汇总。蓝绿切流时旧版接口可能没有这两个字段。
 export interface BalanceHistoryResponse extends PaginatedResponse<BalanceHistoryItem> {
   total_recharged: number
+  total_reseller_granted?: string
+  total_reseller_recovered?: string
 }
 
 /**
@@ -306,7 +313,7 @@ export interface BalanceHistoryResponse extends PaginatedResponse<BalanceHistory
  * @param id - User ID
  * @param page - Page number
  * @param pageSize - Items per page
- * @param type - Optional type filter (balance, affiliate_balance, admin_balance, concurrency, admin_concurrency, subscription)
+ * @param type 可选记录类型，代理发放和回收分别为 reseller_grant、reseller_recover
  * @returns Paginated balance history with total_recharged
  */
 export async function getUserBalanceHistory(
