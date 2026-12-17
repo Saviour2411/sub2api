@@ -3,6 +3,8 @@
 package service
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -228,7 +230,17 @@ func TestAccountTestService_ClaudeConnectionTest_OfficialVsRelayEndToEnd(t *test
 
 		var decoded map[string]any
 		require.NoError(t, json.Unmarshal(upstream.lastBody, &decoded))
-		require.True(t, NewClaudeCodeValidator().Validate(upstream.lastReq, decoded))
+		// 发送端保留原始头名大小写。按接收端的 HTTP 解析规则读回后再走完整校验。
+		var wire bytes.Buffer
+		wire.WriteString("POST " + upstream.lastReq.URL.RequestURI() + " HTTP/1.1\r\n")
+		require.NoError(t, upstream.lastReq.Header.Write(&wire))
+		wire.WriteString("\r\n")
+		received, err := http.ReadRequest(bufio.NewReader(&wire))
+		require.NoError(t, err)
+		defer func() { _ = received.Body.Close() }()
+		require.Equal(t, "cli", received.Header.Get("X-App"))
+		require.Equal(t, claude.APIKeyBetaHeader, received.Header.Get("anthropic-beta"))
+		require.True(t, NewClaudeCodeValidator().Validate(received, decoded))
 	})
 
 	t.Run("oauth account preserves claude code probe", func(t *testing.T) {
