@@ -9,9 +9,11 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
+	pkghttputil "github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/lifecycle"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
+	"github.com/shopspring/decimal"
 )
 
 func (s *GatewayService) getUserGroupRateMultiplier(ctx context.Context, userID, groupID int64, groupDefaultMultiplier float64) float64 {
@@ -533,26 +535,34 @@ func notifyBalanceLow(ctx context.Context, p *postUsageBillingParams, deps *bill
 		return
 	}
 
-	oldBalance := resolveOldBalance(p, result)
+	oldBalance, newBalance := resolveBalanceTransition(p, result)
 	slog.Debug("notifyBalanceLow: calling CheckBalanceAfterDeduction",
 		"user_id", p.User.ID,
 		"old_balance", oldBalance,
+		"new_balance", newBalance,
 		"cost", p.Cost.ActualCost,
 		"notify_enabled", p.User.BalanceNotifyEnabled,
 		"threshold", p.User.BalanceNotifyThreshold,
 		"result_has_new_balance", result != nil && result.NewBalance != nil,
 	)
-	deps.balanceNotifyService.CheckBalanceAfterDeductionWithKey(ctx, p.User, oldBalance, p.Cost.ActualCost, p.DeductionKey)
+	deps.balanceNotifyService.checkBalanceTransitionWithKey(ctx, p.User, oldBalance, newBalance, p.DeductionKey)
 }
 
-// resolveOldBalance returns the pre-deduction balance.
-// Prefers the DB transaction result (newBalance + cost) over snapshot.
-func resolveOldBalance(p *postUsageBillingParams, result *UsageBillingApplyResult) float64 {
+// resolveBalanceTransition returns the balance before and after this deduction.
+// With the DB transaction result, the new balance is the committed value and the
+// old balance adds back the same 8-decimal quantized amount the transaction
+// deducted (UsageBillingCommand.Normalize), in decimal, so old - new equals the
+// real deduction. Re-deriving either side from the unquantized float cost can
+// put a balance that actually crossed the threshold on the wrong side of it.
+func resolveBalanceTransition(p *postUsageBillingParams, result *UsageBillingApplyResult) (oldBalance, newBalance float64) {
 	if result != nil && result.NewBalance != nil {
-		return *result.NewBalance + p.Cost.ActualCost
+		newBalance = *result.NewBalance
+		deducted := decimal.NewFromFloat(QuantizeUsageBillingAmount(p.Cost.ActualCost))
+		oldBalance, _ = decimal.NewFromFloat(newBalance).Add(deducted).Round(UsageBillingMonetaryScale).Float64()
+		return oldBalance, newBalance
 	}
 	// Legacy fallback: snapshot balance from request context
-	return p.User.Balance
+	return p.User.Balance, p.User.Balance - p.Cost.ActualCost
 }
 
 // notifyAccountQuota sends account quota threshold notification after increment.
@@ -608,9 +618,15 @@ func detachedBillingContext(ctx context.Context) (context.Context, context.Cance
 	return context.WithDeadline(base, fallbackDeadline)
 }
 
-func detachStreamUpstreamContext(ctx context.Context, _ bool) (context.Context, context.CancelFunc) {
-	// 客户端响应格式不决定上游是否产生费用，非流式也必须完成用量收尾。
-	return detachUpstreamContext(ctx)
+func detachStreamUpstreamContext(ctx context.Context, stream bool) (context.Context, context.CancelFunc) {
+	upstream, release := detachUpstreamContext(ctx)
+	// 只有入口显式配置时才给非流式请求附加总等待上限，发送门禁始终检查原客户端。
+	if drain := NonStreamDisconnectDrainFromContext(ctx); !stream && drain != nil {
+		if client, ok := upstream.Value(upstreamClientContextKey{}).(context.Context); ok {
+			upstream = pkghttputil.WithUpstreamDrainTimeout(upstream, client, drain.Timeout)
+		}
+	}
+	return upstream, release
 }
 
 // 保留上游调用签名；本地仍按生命周期与既有空闲超时收集断连后的用量。

@@ -166,7 +166,7 @@ func newAnthropicMimicAccountTestAccount(id int64, passthrough bool) *Account {
 		Concurrency: 1,
 		Credentials: map[string]any{
 			"api_key":  "test-api-key",
-			"base_url": "https://api.anthropic.com",
+			"base_url": "https://cc-relay.example.com",
 		},
 		Extra: extra,
 	}

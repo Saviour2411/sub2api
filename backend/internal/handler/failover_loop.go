@@ -253,6 +253,8 @@ type FailoverState struct {
 	LastFailoverErr       *service.UpstreamFailoverError
 	ForceCacheBilling     bool // 已停用，故障切换不得触发缓存价补偿。
 	hasBoundSession       bool
+	// boundAccountID 仅记录请求开始时的粘性绑定（无绑定为 0），不参与计费。
+	boundAccountID int64
 
 	// profitVetoedAccountIDs 记录被分组利润门终检否决的账号，是 FailedAccountIDs
 	// 的子集。之所以单独维护：HandleSelectionExhausted 的 503 退避分支会清空
@@ -285,6 +287,20 @@ func NewFailoverState(maxSwitches int, hasBoundSession bool) *FailoverState {
 		hasBoundSession:        hasBoundSession,
 		profitVetoedAccountIDs: make(map[int64]struct{}),
 	}
+}
+
+// SetBoundAccountID 记录请求开始时粘性会话绑定的账号 ID。
+// 仅在 hasBoundSession 为 true 时生效；调用方传入的 ID 必须在 failover
+// 循环改写本地绑定变量之前取得。
+func (s *FailoverState) SetBoundAccountID(accountID int64) {
+	if s.hasBoundSession && accountID > 0 {
+		s.boundAccountID = accountID
+	}
+}
+
+// ForceCacheBillingFor 保留上游兼容接口。旧标志和最终服务账号均不得改变真实用量分类。
+func (*FailoverState) ForceCacheBillingFor(_ int64) bool {
+	return false
 }
 
 // RecordProfitVeto 记录一次分组利润门终检否决：把账号加入排除列表（同时登记到

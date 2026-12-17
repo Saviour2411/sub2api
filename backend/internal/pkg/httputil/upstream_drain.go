@@ -32,6 +32,12 @@ func DetachUpstreamContext(ctx context.Context, timeout ...time.Duration) contex
 	return context.WithValue(context.WithoutCancel(ctx), upstreamDrainKey{}, policy)
 }
 
+// WithUpstreamDrainTimeout 为已脱离客户端取消的请求附加断连上限。
+// 保留当前尝试自身的取消和截止时间，计时器仍由传输层在发送时创建。
+func WithUpstreamDrainTimeout(ctx, client context.Context, timeout time.Duration) context.Context {
+	return context.WithValue(ctx, upstreamDrainKey{}, upstreamDrainPolicy{client: client, timeout: timeout})
+}
+
 // NewUpstreamAttemptContext starts a total drain budget when the original client
 // context is cancelled. Incoming bytes do not extend this budget. Until then the
 // request may stream for arbitrarily long, and late usage remains readable
