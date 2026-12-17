@@ -95,7 +95,26 @@ RELEASE260_FILES = {
 QUALITY_V2_BASE = "3d5d7724c42bbfd712220b901205f7ce175fdc3d"
 QUALITY_V2_PROFILE = "model-quality-v2-guarded-253-v1"
 QUALITY_V2_FILE = "253_model_quality_v2.sql"
+RESELLER254_BASE = "aabb613b9f95ebc6b921049d7052a8db1b74f346"
+RESELLER254_PROFILE = "reseller-guarded-254-v1"
+RESELLER254_FILE = "254_resellers.sql"
+RESELLER254_LEGACY_PATHS = {
+    "backend/internal/repository/usage_billing_repo.go",
+    "backend/internal/repository/usage_billing_batch_repo.go",
+    "backend/internal/repository/batch_image_repo.go",
+    "backend/internal/repository/user_repo.go",
+    "backend/internal/repository/user_group_rate_repo.go",
+    "backend/internal/repository/group_repo.go",
+    "backend/internal/service/admin_user.go",
+    "backend/internal/service/gateway_usage_billing.go",
+    "backend/internal/service/openai_gateway_usage.go",
+    "backend/internal/service/batch_image_billing_hold.go",
+    "backend/internal/service/batch_image_public.go",
+    "backend/ent/user/user.go",
+    "backend/ent/group/group.go",
+}
 SPECIAL_MIGRATIONS = {
+    RESELLER254_FILE: (RESELLER254_PROFILE, "b3c10907295b0ada3442622ebde05abaf76e3ffcabd1f13e5a7b0c124b3ec4e5"),
     MONITOR243_FILE: (MONITOR243_PROFILE, "6d5c11e66f256cda8bd9faa0ae57cf30f06f62beb9341490a54e81e93c81cf5c"),
     QUALITY_V2_FILE: (QUALITY_V2_PROFILE, "6c21f152ee5f10f0a846f5957f749df19d8af64fe0760a831640a317604bb200"),
     ULTRAFAST252_FILE: (ULTRAFAST252_PROFILE, "458752b3523254ee60ab4a821261ab64df9216a6f208c1960e7b816f8c7cfd1d"),
@@ -293,6 +312,8 @@ def migration_evidence(base, sha, git):
             contract = {"profile": special[0]}
             if special[0] == MONITOR243_PROFILE:
                 reviewed_monitor243_schemas(base, sha, changed, git)
+            if special[0] == RESELLER254_PROFILE:
+                require(base == RESELLER254_BASE and changed.splitlines() == ["A\t"+path], "254 仅覆盖 v0.1.278 和唯一原始代理迁移")
             if special[0] == QUALITY_V2_PROFILE:
                 require(base == QUALITY_V2_BASE and changed.splitlines() == ["A\t"+path], "253专项仅覆盖固定生产基线和新版检测迁移")
             if special[0] == ULTRAFAST252_PROFILE:
@@ -347,6 +368,10 @@ def migration_evidence(base, sha, git):
             require(approval.get("column") == contract and "profile" not in approval, "新增字段与兼容审批不符")
         contracts = approval.get("legacy_contracts", [])
         require(isinstance(contracts, list) and contracts, "缺少旧版读写契约审查")
+        if special and special[0] == RESELLER254_PROFILE:
+            require(len(contracts) == len(RESELLER254_LEGACY_PATHS) and
+                    {item.get("path") for item in contracts} == RESELLER254_LEGACY_PATHS,
+                    "254 旧用户、分组和计费契约不完整")
         if special and special[0] == MONITOR243_PROFILE:
             require(approval.get("schema_changes") == MONITOR243_SCHEMAS, "243审批缺少两处固定监控Ent差异")
             require(len(contracts) == len(MONITOR243_LEGACY_PATHS) and
