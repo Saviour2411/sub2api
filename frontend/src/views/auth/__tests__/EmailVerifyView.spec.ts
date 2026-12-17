@@ -1,6 +1,7 @@
 import { defineComponent, h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { storeAffiliateReferralCode } from '@/utils/oauthAffiliate'
 import EmailVerifyView from '@/views/auth/EmailVerifyView.vue'
 
 const {
@@ -563,6 +564,7 @@ describe('EmailVerifyView', () => {
         email: 'fresh@example.com',
         password: 'secret-123',
         aff_code: 'AFF123',
+        agent: 'OLD123',
       })
     )
     apiClientPostMock.mockResolvedValue({
@@ -599,6 +601,7 @@ describe('EmailVerifyView', () => {
       }),
     )
     expect(apiClientPostMock.mock.calls[0][1].aff_code).toBeUndefined()
+    expect(apiClientPostMock.mock.calls[0][1].agent).toBeUndefined()
     expect(persistOAuthTokenContextMock).toHaveBeenCalledWith({
       access_token: 'oauth-access-token',
       refresh_token: 'oauth-refresh-token',
@@ -858,12 +861,14 @@ describe('EmailVerifyView', () => {
     expect(showSuccessMock).not.toHaveBeenCalled()
   })
 
-  it('keeps the normal email registration flow unchanged', async () => {
+  it.each(['', 'ABC123'])('邮箱验证只使用本次保存的代理码 %j', async (agent) => {
+    if (agent) storeAffiliateReferralCode('OLD123')
     sessionStorage.setItem(
       'register_data',
       JSON.stringify({
         email: 'normal@example.com',
         password: 'secret-456',
+        ...(agent ? { agent } : {}),
         promo_code: 'PROMO',
         invitation_code: 'INVITE',
       })
@@ -890,6 +895,7 @@ describe('EmailVerifyView', () => {
       email: 'normal@example.com',
       password: 'secret-456',
       verify_code: '654321',
+      ...(agent ? { agent } : {}),
       turnstile_token: undefined,
       tencent_captcha_ticket: undefined,
       tencent_captcha_randstr: undefined,

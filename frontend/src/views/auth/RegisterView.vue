@@ -11,6 +11,20 @@
         </p>
       </div>
 
+      <aside
+        v-if="agentCode"
+        data-testid="signup-agent"
+        class="rounded-xl border border-primary-200 bg-primary-50 p-4 text-sm dark:border-primary-800 dark:bg-primary-950/40"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="min-w-0 break-all font-semibold text-gray-900 dark:text-white">{{ t('auth.signupAgent', { code: agentCode }) }}</p>
+          <button type="button" class="text-primary-700 hover:underline dark:text-primary-300" :disabled="isLoading" @click="useRegularSignup">
+            {{ t('auth.regularSignup') }}
+          </button>
+        </div>
+        <p class="mt-2 leading-relaxed text-gray-600 dark:text-dark-300">{{ t('auth.signupAgentNotice') }}</p>
+      </aside>
+
       <!-- Registration Disabled Message -->
       <div
         v-if="!registrationEnabled && settingsLoaded"
@@ -331,6 +345,13 @@
           :show-divider="false"
           @start="handleOAuthStart"
         />
+        <DingTalkOAuthSection
+          v-if="dingtalkOAuthEnabled"
+          :disabled="registrationSubmitDisabled"
+          :aff-code="formData.aff_code"
+          :show-divider="false"
+          @start="handleOAuthStart"
+        />
         <WechatOAuthSection
           v-if="wechatOAuthEnabled"
           :disabled="registrationSubmitDisabled"
@@ -369,6 +390,7 @@ import { computed, ref, reactive, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { AuthLayout } from '@/components/layout'
+import DingTalkOAuthSection from '@/components/auth/DingTalkOAuthSection.vue'
 import LinuxDoOAuthSection from '@/components/auth/LinuxDoOAuthSection.vue'
 import OidcOAuthSection from '@/components/auth/OidcOAuthSection.vue'
 import WechatOAuthSection from '@/components/auth/WechatOAuthSection.vue'
@@ -395,7 +417,9 @@ import {
 import {
   clearAffiliateReferralCode,
   loadAffiliateReferralCode,
-  resolveAffiliateReferralCode
+  pickOAuthAffiliateCode,
+  resolveAffiliateReferralCode,
+  storeOAuthAffiliateCode
 } from '@/utils/oauthAffiliate'
 import { safeLocalStorage, safeSessionStorage } from '@/utils/browserStorage'
 import type { LoginAgreementDocument } from '@/types'
@@ -441,6 +465,7 @@ const aliyunCaptchaSceneId = ref<string>('')
 const aliyunCaptchaPrefix = ref<string>('')
 const aliyunCaptchaRegion = ref<string>('cn')
 const siteName = ref<string>('Sub2API')
+const dingtalkOAuthEnabled = ref(false)
 const linuxdoOAuthEnabled = ref<boolean>(false)
 const wechatOAuthEnabled = ref<boolean>(false)
 const oidcOAuthEnabled = ref<boolean>(false)
@@ -527,6 +552,7 @@ const validationToastMessage = computed(() =>
 
 const showOAuthLogin = computed(
   () =>
+    dingtalkOAuthEnabled.value ||
     linuxdoOAuthEnabled.value ||
     wechatOAuthEnabled.value ||
     oidcOAuthEnabled.value ||
@@ -552,12 +578,22 @@ watch(validationToastMessage, (value, previousValue) => {
   }
 })
 
-function syncAffiliateReferralCode(): string {
-  const code = resolveAffiliateReferralCode(route.query.aff, route.query.aff_code)
-  if (code) {
-    formData.aff_code = code
-  }
-  return code
+// 代理授权只来自本次注册链接，禁止从返利的长期缓存推导。
+const agentCode = computed(() => {
+  const value = route.query.agent
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{4,32}$/.test(value.trim()) ? value.trim().toUpperCase() : ''
+})
+
+function useRegularSignup() {
+  const query = { ...route.query }
+  delete query.agent
+  void router.replace({ query })
+}
+
+function syncAffiliateReferralCode() {
+  // 代理链接仅接受本次明确指定的返利码，避免带入浏览器中其他邀请人的旧码。
+  const resolveCode = agentCode.value ? pickOAuthAffiliateCode : resolveAffiliateReferralCode
+  formData.aff_code = resolveCode(route.query.aff, route.query.aff_code)
 }
 
 // ==================== Lifecycle ====================
@@ -583,6 +619,7 @@ onMounted(async () => {
       aliyunCaptchaPrefix.value = settings.aliyun_captcha_prefix || ''
       aliyunCaptchaRegion.value = settings.aliyun_captcha_region || 'cn'
       siteName.value = settings.site_name || 'Sub2API'
+      dingtalkOAuthEnabled.value = settings.dingtalk_oauth_enabled === true
       linuxdoOAuthEnabled.value = settings.linuxdo_oauth_enabled
       wechatOAuthEnabled.value = isWeChatWebOAuthEnabled(settings)
       oidcOAuthEnabled.value = settings.oidc_oauth_enabled
@@ -619,7 +656,7 @@ onMounted(async () => {
 })
 
 watch(
-  () => [route.query.aff, route.query.aff_code],
+  () => [agentCode.value, route.query.aff, route.query.aff_code],
   () => {
     syncAffiliateReferralCode()
   }
@@ -874,25 +911,31 @@ async function acquireActionProof(): Promise<boolean> {
 async function handleOAuthStart(request: OAuthLoginStart): Promise<void> {
   if (registrationSubmitDisabled.value) return
 
-  if (!actionCaptchaEnabled.value) {
+  const agent = agentCode.value
+  if (!actionCaptchaEnabled.value && !agent) {
     window.location.href = buildOAuthLoginStartURL(request)
     return
   }
 
   isLoading.value = true
   try {
-    const proof = await turnstileRef.value?.verifyAction()
-    if (!proof) return
-
-    const result = await startOAuthLogin(
-      request,
-      tencentCaptchaEnabled.value
-        ? {
-            tencent_captcha_ticket: proof.token,
-            tencent_captcha_randstr: proof.randstr
-          }
-        : { turnstile_token: proof.token }
-    )
+    const proof = actionCaptchaEnabled.value ? await turnstileRef.value?.verifyAction() : null
+    if (actionCaptchaEnabled.value && !proof) return
+    const captcha = !proof ? {} : tencentCaptchaEnabled.value
+      ? { tencent_captcha_ticket: proof.token, tencent_captcha_randstr: proof.randstr }
+      : { turnstile_token: proof.token }
+    const affCode = formData.aff_code.trim()
+    if (agent) {
+      // 登录按钮会自动读取旧返利码，代理注册只通过本次请求体提交用户的选择。
+      const params = { ...request.params }
+      delete params.aff_code
+      request = { ...request, params }
+      storeOAuthAffiliateCode(affCode)
+    }
+    const result = await startOAuthLogin(request, {
+      ...captcha,
+      ...(agent ? { agent, aff_code: affCode || undefined } : {})
+    })
     window.location.href = result.authorize_url
   } catch (error: unknown) {
     errorMessage.value = extractI18nErrorMessage(
@@ -1056,7 +1099,7 @@ async function handleRegister(): Promise<void> {
   isLoading.value = true
 
   try {
-    const affCode = formData.aff_code.trim() || loadAffiliateReferralCode()
+    const affCode = formData.aff_code.trim() || (agentCode.value ? '' : loadAffiliateReferralCode())
     if (affCode) {
       formData.aff_code = affCode
     }
@@ -1075,6 +1118,7 @@ async function handleRegister(): Promise<void> {
           tencent_captcha_randstr: tencentCaptchaEnabled.value ? tencentCaptchaRandstr.value : undefined,
           promo_code: formData.promo_code || undefined,
           invitation_code: formData.invitation_code || undefined,
+          ...(agentCode.value ? { agent: agentCode.value } : {}),
           ...(affCode ? { aff_code: affCode } : {})
         })
       )
@@ -1099,6 +1143,7 @@ async function handleRegister(): Promise<void> {
       tencent_captcha_randstr: tencentCaptchaEnabled.value ? tencentCaptchaRandstr.value : undefined,
       promo_code: formData.promo_code || undefined,
       invitation_code: formData.invitation_code || undefined,
+      ...(agentCode.value ? { agent: agentCode.value } : {}),
       ...(affCode ? { aff_code: affCode } : {})
     })
     clearAffiliateReferralCode()

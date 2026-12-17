@@ -531,7 +531,7 @@ func TestFinalizeOAuthEmailAccount_SnapshotsPlatformQuotaDefaults(t *testing.T) 
 		user,
 		"",
 		"oidc",
-		"",
+		SignupReferral{},
 	)
 
 	require.NoError(t, err)

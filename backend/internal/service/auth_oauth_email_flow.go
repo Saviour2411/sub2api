@@ -276,7 +276,7 @@ func (s *AuthService) FinalizeOAuthEmailAccount(
 	user *User,
 	invitationCode string,
 	signupSource string,
-	affiliateCode string,
+	referral SignupReferral,
 ) error {
 	if s == nil || user == nil || user.ID <= 0 {
 		return ErrServiceUnavailable
@@ -293,12 +293,15 @@ func (s *AuthService) FinalizeOAuthEmailAccount(
 		}
 	}
 
+	if err := bindSignupReseller(ctx, user.ID, referral.AgentCode); err != nil {
+		return ErrServiceUnavailable
+	}
 	s.updateOAuthSignupSource(ctx, user.ID, signupSource)
 	grantPlan := s.resolveSignupGrantPlan(ctx, signupSource)
 	s.assignSubscriptions(ctx, user.ID, grantPlan.Subscriptions, "auto assigned by signup defaults")
 	// snapshot user × platform quota（fail-open）
 	_ = s.snapshotPlatformQuotaDefaults(ctx, user.ID, &grantPlan)
-	s.bindOAuthAffiliate(ctx, user.ID, affiliateCode)
+	s.bindSignupAffiliate(ctx, user.ID, referral.AffiliateCode)
 	return nil
 }
 

@@ -811,6 +811,7 @@ func (s *emailBindSettingRepoStub) Delete(context.Context, string) error {
 }
 
 type emailBindCacheStub struct {
+	mu        sync.Mutex
 	data      *service.VerificationCodeData
 	err       error
 	setEmails []string
@@ -820,7 +821,14 @@ func (s *emailBindCacheStub) GetVerificationCode(context.Context, string) (*serv
 	if s.err != nil {
 		return nil, s.err
 	}
-	return s.data, nil
+	// 模拟真实缓存返回独立快照，避免并发验证读取到另一个请求正在修改的计数。
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.data == nil {
+		return nil, nil
+	}
+	snapshot := *s.data
+	return &snapshot, nil
 }
 
 func (s *emailBindCacheStub) SetVerificationCode(_ context.Context, email string, _ *service.VerificationCodeData, _ time.Duration) error {
@@ -1185,6 +1193,8 @@ func cloneEmailBindUser(user *service.User) *service.User {
 }
 
 func (s *emailBindCacheStub) IncrVerificationCodeAttempts(context.Context, string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.data == nil {
 		return 0, errors.New("verification code not found")
 	}

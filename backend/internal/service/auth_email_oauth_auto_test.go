@@ -42,7 +42,7 @@ func newEmailOAuthAutoAuthService(
 		nil, // emailQueueService
 		nil, // promoService
 		nil, // defaultSubAssigner — nil, assignSubscriptions early return
-		nil, // affiliateService — nil, bindOAuthAffiliate early return
+		nil, // 本测试不处理注册返利
 		quotaRepo,
 	)
 }
@@ -66,7 +66,7 @@ func TestEmailOAuthAuto_SnapshotsPlatformQuotaDefaults(t *testing.T) {
 		"newoauth",
 		"github",
 		"", // invitationCode
-		"", // affiliateCode
+		SignupReferral{},
 	)
 	require.NoError(t, err)
 	require.NotNil(t, user)
