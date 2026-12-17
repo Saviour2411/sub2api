@@ -53,6 +53,66 @@ describe('代理资金操作', () => {
     await flushPromises()
     expect(post.mock.calls[0][1].targets[0].remaining).toBe('3.50000000')
   })
+  it('一键跟随仅覆盖有全局成本且未配置的分组，零成本与独立价保留', async () => {
+    const items = [
+      { group_id: 1, group_name: '未配置', ceiling: 2, global_cost: null },
+      { group_id: 2, group_name: '独立', ceiling: 2, global_cost: 1, cost: 0.8 },
+      { group_id: 3, group_name: '可跟随', ceiling: 2, global_cost: 0 },
+      { group_id: 4, group_name: '已有跟随', ceiling: 2, global_cost: 1, follows_global: true, cost: 1 }
+    ]
+    get.mockResolvedValue({ data: { items, total: items.length } })
+    const wrapper = mount(Dialog, { props: { mode: 'configure', agent: 33, row }, global: { stubs } })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('默认成本')
+    expect(wrapper.get('[aria-label="未配置 成本来源"] option[value="global"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('button').trigger('click')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(post.mock.calls[0][1]).toEqual({ share: '35', costs: { 2: '0.8' }, global_groups: [3, 4] })
+  })
+  it('全局调价限制上限，区分零成本和删除，并仅提交有改动的分组', async () => {
+    const items = [
+      { group_id: 1, group_name: '甲', ceiling: 2, global_cost: 1, followers: 3 },
+      { group_id: 2, group_name: '乙', ceiling: 2, global_cost: 0 },
+      { group_id: 3, group_name: '丙', ceiling: 2, global_cost: null },
+      { group_id: 4, group_name: '丁', ceiling: 2, global_cost: 0.8 }
+    ]
+    get.mockResolvedValue({ data: { items, total: items.length } })
+    post.mockResolvedValue({ data: { adjusted_rates: 7 } })
+    const wrapper = mount(Dialog, { props: { mode: 'global-costs', agent: 0, row: {} }, global: { stubs } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('3 位代理跟随')
+    const field = wrapper.get('[aria-label="甲 成本倍率"]')
+    await field.setValue('2.1')
+    await wrapper.find('form').trigger('submit')
+    expect(wrapper.get('[role=alert]').text()).toContain('0～2')
+    expect(post).not.toHaveBeenCalled()
+    await field.setValue('1.2334')
+    await wrapper.get('[aria-label="乙 成本倍率"]').setValue('')
+    await wrapper.get('[aria-label="丙 成本倍率"]').setValue('0')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(post.mock.calls[0][0]).toBe('/admin/resellers/0/global-costs')
+    expect(post.mock.calls[0][1]).toEqual({ costs: { 1: '1.2334', 2: '', 3: '0' }, previous_costs: { 1: '1', 2: '0', 3: '' } })
+    expect(wrapper.emitted('done')?.[0][0]).toContain('上调 7 条')
+  })
+  it('没有参与分组时禁止代理提交调价', async () => {
+    const wrapper = mount(Dialog, { props: { mode: 'rate', agent: null, row }, global: { stubs } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('没有可调整的余额分组')
+    expect(wrapper.get('.btn-primary').attributes('disabled')).toBeDefined()
+    await wrapper.find('form').trigger('submit')
+    expect(post).not.toHaveBeenCalled()
+  })
+  it('没有默认成本也能绑定到启用的代理', async () => {
+    get.mockResolvedValue({ data: { items: [{ reseller_id: 9, status: 'active' }], total: 1 } })
+    const wrapper = mount(Dialog, { props: { mode: 'assign', agent: 0, row: { user_id: 4 } }, global: { stubs } })
+    await flushPromises()
+    await wrapper.get('select').setValue('9')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(post.mock.calls[0][0]).toBe('/admin/resellers/9/bind')
+  })
   it('导出仅选中的列，转义公式和双引号', () => {
     const csv = csvContent([{ member: '=cmd"1', extra: '不显示' }], { member: '用户' })
     expect(csv).not.toContain('不显示')

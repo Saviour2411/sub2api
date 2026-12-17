@@ -6,12 +6,13 @@
           <RouterLink v-if="admin && !listing" class="text-sm text-primary-600" to="/admin/resellers">← 全部代理</RouterLink>
           <h1 class="break-all text-xl font-bold">{{ listing ? '代理管理' : admin ? summary.email || '代理详情' : '代理中心' }}</h1>
           <p class="mt-1 text-xs text-gray-500">
-            {{ listing ? '在用户管理中将已注册用户设为代理' : '分成比例 ' + (summary.share ?? '—') + '% · 默认成本 ' + (summary.default_cost ?? '未设置') }}
+            {{ listing ? '在用户管理中将已注册用户设为代理' : '分成比例 ' + (summary.share ?? '—') + '%' }}
              · 北京时间 · 美元
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
           <button class="btn btn-secondary" :disabled="loading" @click="load()">刷新</button>
+          <button v-if="listing" class="btn btn-secondary" @click="open('global-costs',{})">全局分组成本</button>
           <RouterLink v-if="listing" class="btn btn-primary" to="/admin/users">用户管理</RouterLink>
           <template v-if="admin && agent && summary.reseller_id">
             <button class="btn btn-secondary" @click="open('allocate')">调整额度</button>
@@ -141,7 +142,7 @@ const labels: Record<string,string> = {
   yesterday: '昨日收益', month_earning: '本月收益', cumulative: '累计收益', paid: '已结算收益', pending: '待结算收益',
   overview: '经营概览', usage: '使用记录', stats: '收益统计', funds: '资金流水', settlements: '结算记录', audit: '操作审计',
   reseller_id: '代理 ID', email: '邮箱', username: '用户名', user_id: '用户 ID', member: '用户', status: '状态', share: '分成比例',
-  default_cost: '默认成本', day: '日期', group_id: '分组 ID', group_name: '分组', rate: '倍率', base_rate: '基础倍率', cost: '成本倍率',
+  day: '日期', group_id: '分组 ID', group_name: '分组', rate: '倍率', base_rate: '基础倍率', cost: '成本倍率',
   requests: '请求数', tokens: 'Token', images: '图片', videos: '视频', video_seconds: '视频秒数', spend: '消费', quota: '订阅抵扣',
   profit: '共同收益', earning: '代理收益', started_at: '绑定时间', balance: '账户余额', recoverable: '可回收上限',
   amount: '金额', created_at: '时间', before_amount: '变动前', after_amount: '变动后', kind: '类型', note: '备注', id: '编号', actor_id: '操作人 ID',
@@ -152,7 +153,7 @@ const labels: Record<string,string> = {
 const metrics = computed(() => listing.value
   ? ['available','agents','members','today_spend','today','pending','paid','cumulative']
   : ['available','members','today_spend','today','yesterday','month_earning','pending','cumulative','paid'])
-const adminColumns = 'reseller_id email members available today_spend today pending cumulative share default_cost status'
+const adminColumns = 'reseller_id email members available today_spend today pending cumulative share status'
 const fields: Partial<Record<Resource,string>> = {
   agents: adminColumns,
   members: 'user_id username email balance recoverable started_at spend earning',
@@ -215,9 +216,9 @@ function close() {
   dialog.value = null
   if (route.query.user) void router.replace({query:{}})
 }
-function done() {
+function done(message?: string) {
   close()
-  app.showSuccess('操作已完成')
+  app.showSuccess(message || '操作已完成')
   void load()
 }
 function filters():ReportParams {

@@ -28,7 +28,7 @@ const resellerDaily = `(SELECT * FROM reseller_daily_stats WHERE ($1=0 OR resell
     UNION ALL SELECT reseller_id,binding_id,user_id,day,group_id,group_name,base_rate,cost,share,1,
     input_tokens+output_tokens+cache_read+cache_write,images,videos,amount,quota,profit,earning
     FROM reseller_usage_ledger WHERE NOT summarized AND ($1=0 OR reseller_id=$1))`
-const resellerSummary = `SELECT p.reseller_id,u.username,u.email,u.status,p.default_cost,p.share,p.available,p.paid,
+const resellerSummary = `SELECT p.reseller_id,u.username,u.email,u.status,p.share,p.available,p.paid,
     (SELECT count(*) FROM reseller_bindings b WHERE b.reseller_id=p.reseller_id AND ended_at IS NULL) members,
     round(coalesce(s.earning,0),8) cumulative,round(coalesce(s.earning,0),8)-p.paid pending,
     coalesce(s.spend,0) spend,coalesce(today_spend,0) today_spend,coalesce(today,0) today,
@@ -107,11 +107,16 @@ func resellerReportQuery(a ResellerAccess, resource string, f ResellerFilter) st
             AND (coalesce(cardinality($10),0)=0 OR u.id=ANY($10))
             AND ($2='' OR u.id::text=$2 OR u.email ILIKE '%'||$2||'%' OR u.username ILIKE '%'||$2||'%') ORDER BY u.id DESC`
 		case "groups":
-			return `SELECT g.id group_id,g.name group_name,g.rate_multiplier ceiling,c.cost FROM groups g
+			return `SELECT g.id group_id,g.name group_name,g.rate_multiplier ceiling,c.cost,
+                c.global_group_id IS NOT NULL AS follows_global,shared.cost AS global_cost,
+                (SELECT count(*) FROM reseller_group_costs f WHERE f.group_id=g.id AND f.global_group_id IS NOT NULL) followers
+            FROM groups g
             LEFT JOIN reseller_group_costs c ON c.reseller_id=$1 AND c.group_id=g.id
+            LEFT JOIN reseller_global_costs shared ON shared.group_id=g.id
             WHERE g.deleted_at IS NULL AND g.subscription_type='standard' ORDER BY g.id`
 		case "audit":
-			return `SELECT id,actor_id,action,payload,created_at FROM reseller_audit_logs WHERE reseller_id=$1 ORDER BY id DESC`
+			return `SELECT id,actor_id,action,payload,result,created_at FROM reseller_audit_logs
+                WHERE reseller_id IS NOT DISTINCT FROM NULLIF($1,0) ORDER BY id DESC`
 		}
 	}
 	if a.ResellerID <= 0 {

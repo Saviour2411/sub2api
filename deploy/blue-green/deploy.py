@@ -263,6 +263,9 @@ class Deployment:
 
     def verify_migration_guards(self, release):
         self.verify_pricing_guard(release)
+        if self.reseller255_guard(release):
+            report = self.reseller255_guard_database("check")
+            require(all(report.get(key) is True for key in ("valid", "migrations", "schema")), "255代理计价保护、结构或账本不完整，禁止切流或回滚")
         if self.reseller254_guard(release):
             report = self.reseller254_guard_database("check")
             require(all(report.get(key) is True for key in ("valid", "migrations", "schema")), "254代理保护、结构或账本不完整，禁止切流或回滚")
@@ -301,6 +304,19 @@ class Deployment:
 
     def monitor243_guard_database(self, mode):
         spec = importlib.util.spec_from_file_location("monitor243_guard", Path(__file__).with_name("monitor243-guard.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        sql = module.release_sql() if mode == "release" else "BEGIN READ ONLY; SET LOCAL statement_timeout='5s'; " + module.check_sql() + "; COMMIT;"
+        result = self.run("docker", "exec", "sub2api-postgres", "sh", "-c",
+                          'exec psql -X -qAt -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-sub2api}" -c "$1"', "guard", sql)
+        return json.loads(result.stdout) if mode == "check" else None
+
+    def reseller255_guard(self, release):
+        return any(entry.get("profile") == "reseller-pricing-guarded-255-v1"
+                   for entry in release.get("migration_policy", {}).get("migrations", []))
+
+    def reseller255_guard_database(self, mode):
+        spec = importlib.util.spec_from_file_location("reseller255_guard", Path(__file__).with_name("reseller255-guard.py"))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         sql = module.release_sql() if mode == "release" else "BEGIN READ ONLY; SET LOCAL statement_timeout='5s'; " + module.check_sql() + "; COMMIT;"
@@ -357,6 +373,8 @@ class Deployment:
     def finish_migration_guards(self):
         self.finish_pricing_guard()
         release = self.state.get("release", {})
+        if self.reseller255_guard(release) and not self.state.get("rollback"):
+            self.finish_migration_guard(release, self.reseller255_guard_database, "reseller255_guard_result")
         if self.reseller254_guard(release) and not self.state.get("rollback"):
             self.finish_migration_guard(release, self.reseller254_guard_database, "reseller254_guard_result")
         if self.monitor243_guard(release) and not self.state.get("rollback"):
@@ -1046,7 +1064,7 @@ return cjson.encode({mode=redis.call('HGET',key,'mode'),owner=redis.call('HGET',
 
     def deploy(self, release, window=3600, legacy_window=1200, legacy_quiet=900):
         # 首次代理切流仅自然排空。超时保留保护，必要时按实例另行授权 --retire-pending。
-        if self.reseller254_guard(release):
+        if self.reseller254_guard(release) or self.reseller255_guard(release):
             self.force_after_window = False
         self.execution_release_sha = release["sha"]
         if self.config is None:

@@ -31,6 +31,8 @@ func approvedBlueGreenSpecial(entry blueGreenMigration) bool {
 	switch entry.Profile {
 	case blueGreen243Profile:
 		return entry == blueGreen243Migration
+	case blueGreen255Profile:
+		return entry == blueGreen255Migration
 	case blueGreenResellerProfile:
 		return entry == blueGreenResellerMigration
 	case blueGreenQualityV2Profile:
@@ -89,6 +91,9 @@ func approvedBlueGreenSpecial(entry blueGreenMigration) bool {
 func applyBlueGreenSpecial(ctx context.Context, conn *sql.Conn, entry blueGreenMigration, content string) error {
 	if entry.Profile == blueGreen243Profile {
 		return applyBlueGreen243(ctx, conn, entry, content)
+	}
+	if entry.Profile == blueGreen255Profile {
+		return guardBlueGreen255(ctx, conn, entry, content, false)
 	}
 	if entry.Profile == blueGreenResellerProfile {
 		return guardBlueGreenReseller(ctx, conn, entry, content, false)

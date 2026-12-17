@@ -113,7 +113,28 @@ RESELLER254_LEGACY_PATHS = {
     "backend/ent/user/user.go",
     "backend/ent/group/group.go",
 }
+RESELLER255_BASE = "db7ae3ba8b89f1f38a70f13fa0bd2ca4b51836c0"
+RESELLER255_PROFILE = "reseller-pricing-guarded-255-v1"
+RESELLER255_FILE = "255_reseller_group_pricing.sql"
+RESELLER255_LEGACY_PATHS = {
+    'backend/internal/repository/reseller_billing.go',
+    'backend/internal/repository/user_group_rate_repo.go',
+    'backend/internal/service/reseller.go',
+    'backend/internal/service/user_group_rate_resolver.go',
+    'backend/internal/repository/usage_billing_repo.go',
+    'backend/internal/repository/usage_billing_batch_repo.go',
+    'backend/internal/repository/batch_image_repo.go',
+    'backend/internal/repository/user_repo.go',
+    'backend/internal/repository/group_repo.go',
+    'backend/internal/service/admin_user.go',
+    'backend/internal/service/gateway_usage_billing.go',
+    'backend/internal/service/openai_gateway_usage.go',
+    'backend/internal/service/batch_image_billing_hold.go',
+    'backend/internal/service/batch_image_public.go',
+    'backend/internal/service/reseller_reports.go',
+}
 SPECIAL_MIGRATIONS = {
+    RESELLER255_FILE: (RESELLER255_PROFILE, "a0e991ef146b95eb12ca41aa13a038c6d9f323494440d34b0012e20671aec82c"),
     RESELLER254_FILE: (RESELLER254_PROFILE, "b3c10907295b0ada3442622ebde05abaf76e3ffcabd1f13e5a7b0c124b3ec4e5"),
     MONITOR243_FILE: (MONITOR243_PROFILE, "6d5c11e66f256cda8bd9faa0ae57cf30f06f62beb9341490a54e81e93c81cf5c"),
     QUALITY_V2_FILE: (QUALITY_V2_PROFILE, "6c21f152ee5f10f0a846f5957f749df19d8af64fe0760a831640a317604bb200"),
@@ -312,6 +333,8 @@ def migration_evidence(base, sha, git):
             contract = {"profile": special[0]}
             if special[0] == MONITOR243_PROFILE:
                 reviewed_monitor243_schemas(base, sha, changed, git)
+            if special[0] == RESELLER255_PROFILE:
+                require(base == RESELLER255_BASE and changed.splitlines() == ["A\t"+path], "255 仅覆盖 v0.1.279 和唯一原始分组成本迁移")
             if special[0] == RESELLER254_PROFILE:
                 require(base == RESELLER254_BASE and changed.splitlines() == ["A\t"+path], "254 仅覆盖 v0.1.278 和唯一原始代理迁移")
             if special[0] == QUALITY_V2_PROFILE:
@@ -368,6 +391,10 @@ def migration_evidence(base, sha, git):
             require(approval.get("column") == contract and "profile" not in approval, "新增字段与兼容审批不符")
         contracts = approval.get("legacy_contracts", [])
         require(isinstance(contracts, list) and contracts, "缺少旧版读写契约审查")
+        if special and special[0] == RESELLER255_PROFILE:
+            require(len(contracts) == len(RESELLER255_LEGACY_PATHS) and
+                    {item.get("path") for item in contracts} == RESELLER255_LEGACY_PATHS,
+                    "255 旧计价、消费和配置契约不完整")
         if special and special[0] == RESELLER254_PROFILE:
             require(len(contracts) == len(RESELLER254_LEGACY_PATHS) and
                     {item.get("path") for item in contracts} == RESELLER254_LEGACY_PATHS,

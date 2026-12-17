@@ -1,7 +1,7 @@
 <template>
-  <BaseDialog :show="true" :title="titles[action]" :width="action === 'configure' || action === 'bind' ? 'wide' : 'normal'" @close="close">
+  <BaseDialog :show="true" :title="titles[action]" :width="editingCosts || action === 'bind' ? 'wide' : 'normal'" @close="close">
     <form class="space-y-4 text-sm" @submit.prevent="submit">
-      <div class="rounded-xl bg-gray-50 px-4 py-3 dark:bg-dark-800">
+      <div v-if="action !== 'global-costs'" class="rounded-xl bg-gray-50 px-4 py-3 dark:bg-dark-800">
         <div class="break-all font-medium">{{ row.email || ('代理 #' + agent) }}</div>
         <div v-if="action === 'balance'" class="mt-1 text-gray-500">
           用户余额 {{ usd(row.balance) }} · 可回收上限 {{ usd(row.recoverable) }}
@@ -10,20 +10,7 @@
       </div>
       <p v-if="loading">正在加载…</p>
       <template v-else-if="ready">
-        <template v-if="action === 'configure'">
-          <div class="grid grid-cols-2 gap-4">
-            <label>默认成本倍率<input v-model.trim="cost" class="input mt-1" inputmode="decimal" required /></label>
-            <label>代理分成（%）<input v-model.trim="share" class="input mt-1" inputmode="decimal" required /></label>
-          </div>
-          <p class="text-gray-500">分组成本留空时沿用默认值。新配置只影响后续入账。</p>
-          <div class="grid grid-cols-[1fr_5rem_7rem] items-center gap-2">
-            <strong>余额分组</strong><strong>默认倍率</strong><strong>成本倍率</strong>
-            <template v-for="g in options" :key="g.group_id">
-              <span class="break-all">{{ g.group_name }}</span><span>{{ g.ceiling }}</span>
-              <input v-model.trim="overrides[Number(g.group_id)]" class="input" :aria-label="String(g.group_name)" :placeholder="cost" inputmode="decimal" />
-            </template>
-          </div>
-        </template>
+        <ResellerCostEditor v-if="editingCosts" ref="editor" :global="action === 'global-costs'" :rows="options" :initial-share="row.share" />
         <template v-else-if="action === 'bind'">
           <div class="flex gap-2">
             <input v-model="search" class="input" placeholder="按用户 ID、用户名或邮箱搜索" @keydown.enter.prevent="candidates(1)" />
@@ -47,9 +34,9 @@
           </p>
           <label v-if="action !== 'unbind'" class="block">目标代理
             <select v-model="destination" required class="input mt-1">
-              <option :value="0" disabled>请选择已配置成本的代理</option>
-              <option v-for="u in options" :key="u.reseller_id" :value="u.reseller_id" :disabled="u.default_cost == null || u.status !== 'active'">
-                #{{ u.reseller_id }} {{ u.email }}{{ u.default_cost == null ? '（未设置成本）' : '' }}
+              <option :value="0" disabled>请选择代理</option>
+              <option v-for="u in options" :key="u.reseller_id" :value="u.reseller_id" :disabled="u.status !== 'active'">
+                #{{ u.reseller_id }} {{ u.email }}{{ u.status !== 'active' ? '（已停用）' : '' }}
               </option>
             </select>
           </label>
@@ -67,7 +54,7 @@
           <p v-if="action === 'balance'" class="text-gray-500">可分配余额与用户余额将等额反向变动。回收时还会核验在途占用。</p>
         </template>
         <template v-else-if="action === 'rate'">
-          <label class="block">余额分组
+          <label v-if="current" class="block">余额分组
             <select v-model="group" required class="input mt-1" @change="chooseRate">
               <option v-for="g in options" :key="g.group_id" :value="g.group_id">{{ g.group_name }}</option>
             </select>
@@ -75,7 +62,7 @@
           <label v-if="current" class="block">用户倍率（{{ current.cost }} ～ {{ current.ceiling }}）
             <input v-model.trim="rate" required inputmode="decimal" class="input mt-1" />
           </label>
-          <p v-else>没有可调整的余额分组。</p>
+          <p v-else>没有可调整的余额分组。未配置成本的分组按原倍率计费，不参与分成。</p>
         </template>
         <template v-else-if="action === 'preview'">
           <label class="block">结算范围
@@ -98,8 +85,8 @@
       <p v-if="error" role="alert" class="break-words text-red-600">{{ error }}</p>
       <div class="flex justify-end gap-2 border-t border-gray-100 pt-4 dark:border-dark-700">
         <button type="button" class="btn btn-secondary" :disabled="saving" @click="close">取消</button>
-        <button class="btn btn-primary" :disabled="loading || !ready || saving">
-          {{ saving ? '处理中…' : action === 'preview' ? '预览结算' : '确认' + titles[action] }}
+        <button class="btn btn-primary" :disabled="loading || !ready || saving || (action === 'rate' && !current)">
+          {{ saving ? '处理中…' : editingCosts ? '保存配置' : action === 'preview' ? '预览结算' : '确认' + titles[action] }}
         </button>
       </div>
     </form>
@@ -113,10 +100,11 @@ import { beijingDate, resellerAPI, usd, type ReportRow, type Operation } from '@
 import { useStepUp, isStepUpCancelled } from '@/composables/useStepUp'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import ResellerCostEditor from './ResellerCostEditor.vue'
 
-const titles = { allocate: '调额', balance: '调整余额', rate: '调整倍率', configure: '配置成本与分成', bind: '批量绑定', unbind: '解绑', transfer: '转移', assign: '设置所属代理', preview: '收益结算', settle: '结算入账' }
+const titles = { allocate: '调额', balance: '调整余额', rate: '调整倍率', configure: '配置成本与分成', 'global-costs': '全局分组成本', bind: '批量绑定', unbind: '解绑', transfer: '转移', assign: '设置所属代理', preview: '收益结算', settle: '结算入账' }
 const props = defineProps<{ agent: number | null; row: ReportRow; mode: keyof typeof titles }>()
-const emit = defineEmits<{ close: []; done: [] }>()
+const emit = defineEmits<{ close: []; done: [message?: string] }>()
 const action = ref(props.mode)
 const stepUp = useStepUp()
 const api = resellerAPI(props.agent)
@@ -133,9 +121,8 @@ const amount = ref('')
 const sign = ref('')
 const note = ref('')
 const destination = ref(0)
-const cost = ref(String(props.row.default_cost ?? ''))
-const share = ref(String(props.row.share ?? 35))
-const overrides = ref<Record<number, string>>({})
+const editingCosts = computed(() => action.value === 'configure' || action.value === 'global-costs')
+const editor = ref<InstanceType<typeof ResellerCostEditor> | null>(null)
 const group = ref(0)
 const rate = ref('')
 const preview = ref<ReportRow>({})
@@ -163,9 +150,8 @@ onMounted(async () => {
       options.value = await api.all('rates', { user_id: props.row.user_id })
       group.value = options.value[0]?.group_id ?? 0
       chooseRate()
-    } else if (action.value === 'configure') {
+    } else if (editingCosts.value) {
       options.value = await api.all('groups')
-      for (const g of options.value) overrides.value[Number(g.group_id)] = String(g.cost ?? '')
     } else if (action.value === 'bind') await candidates(1)
     else if (['transfer', 'assign'].includes(action.value)) {
       options.value = (await resellerAPI(0).all('agents')).filter(u => u.reseller_id !== (props.row.reseller_id || props.agent))
@@ -188,9 +174,12 @@ async function submit() {
     if (!/^\d+(\.\d{1,8})?$/.test(amount.value) || Number(amount.value) <= 0) { error.value = '请填写正数，最多 8 位小数'; return }
     body = { user_id: row.user_id, binding_id: row.binding_id, amount: sign.value + amount.value, note: note.value }
   } else if (op === 'rate') {
+    if (!current.value) return
     body = { user_id: row.user_id, binding_id: row.binding_id, group_id: group.value, rate: rate.value }
-  } else if (op === 'configure') {
-    body = { default_cost: cost.value, share: share.value, costs: Object.fromEntries(Object.entries(overrides.value).filter(([,v]) => v !== '')) }
+  } else if (op === 'configure' || op === 'global-costs') {
+    if (!editor.value) return
+    try { body = editor.value.changes() }
+    catch (e) { error.value = (e as Error).message; return }
   } else if (op === 'preview') body = { cutoff: byDay.value ? cutoff.value : '' }
   else if (op === 'settle') body = { settlement_id: preview.value.id }
   else {
@@ -212,6 +201,7 @@ async function submit() {
     const run = () => resellerAPI(target).change(op, body, operationKey)
     const result = await (target == null ? run() : stepUp.run(run))
     if (op === 'preview') { preview.value = result; action.value = 'settle' }
+    else if (op === 'global-costs') emit('done', '已保存全局成本，自动上调 ' + result.adjusted_rates + ' 条用户倍率')
     else emit('done')
   } catch (e) { if (!isStepUpCancelled(e)) error.value = (e as Error).message }
   finally { saving.value = false }

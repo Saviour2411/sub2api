@@ -48,12 +48,20 @@ func (h *ResellerHandler) handle(c *gin.Context, admin bool) {
 		}
 		data, err = h.service.Report(ctx, access, c.Param("resource"), f)
 	} else {
-		var in service.ResellerChange
+		var in struct {
+			service.ResellerChange
+			LegacyCost json.RawMessage `json:"default_cost"`
+		}
 		if c.ShouldBindJSON(&in) != nil {
 			response.BadRequest(c, "变更参数无效")
 			return
 		}
-		data, err = h.service.Change(ctx, access, c.Param("resource"), c.GetHeader("Idempotency-Key"), in)
+		// 旧页面无法表达跟随关系，直接保存会把全局成本误转成独立价。
+		if admin && c.Param("resource") == "configure" && in.LegacyCost != nil {
+			response.BadRequest(c, "默认成本已停用，请刷新页面后按分组配置")
+			return
+		}
+		data, err = h.service.Change(ctx, access, c.Param("resource"), c.GetHeader("Idempotency-Key"), in.ResellerChange)
 	}
 	if response.ErrorFrom(c, err) {
 		return

@@ -47,21 +47,26 @@ func (b *resellerBatch) write(ctx context.Context, tx *sql.Tx) error {
         VALUES `+strings.Join(b.rows, ",")+`
     ), source AS MATERIALIZED (
         SELECT b.id,b.reseller_id,coalesce(g.name,'未分组') AS group_name,
-          coalesce(c.cost,p.default_cost) AS cost,p.share,e.*,statement_timestamp() AS ts
+          CASE WHEN s.enabled THEN coalesce(c.cost,g.rate_multiplier,e.rate) ELSE coalesce(c.cost,p.default_cost) END AS cost,
+          (NOT s.enabled OR c.cost IS NOT NULL) AS enabled,
+          CASE WHEN s.enabled AND c.cost IS NULL THEN 0 ELSE p.share END AS share,
+          e.*,statement_timestamp() AS ts
         FROM reseller_bindings b JOIN reseller_profiles p ON p.reseller_id=b.reseller_id
         CROSS JOIN entries e
-        LEFT JOIN reseller_group_costs c ON c.reseller_id=p.reseller_id AND c.group_id=e.gid
+        CROSS JOIN reseller_pricing_state s
         LEFT JOIN groups g ON g.id=e.gid
+        LEFT JOIN reseller_group_costs c ON c.reseller_id=p.reseller_id AND c.group_id=g.id
+          AND (NOT s.enabled OR (g.subscription_type='standard' AND NOT e.sub))
         WHERE b.user_id=$1 AND b.ended_at IS NULL
     ), priced AS (
-        SELECT *,CASE WHEN rate>cost AND rate>0 THEN
+        SELECT *,CASE WHEN enabled AND rate>cost AND rate>0 THEN
             spend::numeric(40,24)*(rate-cost)/rate ELSE 0 END AS profit FROM source
     )
     INSERT INTO reseller_usage_ledger(reseller_id,binding_id,user_id,api_key_id,request_id,group_id,group_name,model,
         input_tokens,output_tokens,cache_read,cache_write,images,videos,video_seconds,subscription,quota,amount,
         base_rate,cost,share,profit,earning,overdraft,below_cost,booked_at,day)
     SELECT reseller_id,id,$1,key_id,rid,coalesce(gid,0),group_name,model,inputs,outputs,reads,writes,images,videos,seconds,
-        sub,quota,spend,rate,cost,share,profit,profit*share/100,overdraft,rate<cost OR rate<=0,ts,
+        sub,quota,spend,rate,cost,share,profit,profit*share/100,overdraft,enabled AND (rate<cost OR rate<=0),ts,
         (ts AT TIME ZONE 'Asia/Shanghai')::date FROM priced`, b.args...)
 	return err
 }

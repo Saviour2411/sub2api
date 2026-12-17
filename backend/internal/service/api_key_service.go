@@ -1317,7 +1317,13 @@ func (s *APIKeyService) GetUserGroupRates(ctx context.Context, userID int64) (ma
 	if s.userGroupRateRepo == nil {
 		return nil, nil
 	}
-	rates, err := s.userGroupRateRepo.GetByUserID(ctx, userID)
+	read := s.userGroupRateRepo.GetByUserID
+	if effective, ok := s.userGroupRateRepo.(interface {
+		GetEffectiveByUserID(context.Context, int64) (map[int64]float64, error)
+	}); ok {
+		read = effective.GetEffectiveByUserID
+	}
+	rates, err := read(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("get user group rates: %w", err)
 	}

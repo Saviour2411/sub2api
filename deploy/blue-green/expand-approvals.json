@@ -2,6 +2,75 @@
   "version": 1,
   "approvals": [
     {
+      "compatible_from": "db7ae3ba8b89f1f38a70f13fa0bd2ca4b51836c0",
+      "path": "backend/migrations/255_reseller_group_pricing.sql",
+      "checksum": "a0e991ef146b95eb12ca41aa13a038c6d9f323494440d34b0012e20671aec82c",
+      "profile": "reseller-pricing-guarded-255-v1",
+      "legacy_contracts": [
+        {
+          "path": "backend/internal/repository/reseller_billing.go",
+          "checksum": "81bdf5cb0f8747f0f095a4e9388742bb23fa0bc0dd046676b52bbbe0c4316c18"
+        },
+        {
+          "path": "backend/internal/repository/user_group_rate_repo.go",
+          "checksum": "c4bf25666eca684fa17fe0e7bac128a631a3f82e9a1973d82bd22ab563495060"
+        },
+        {
+          "path": "backend/internal/service/reseller.go",
+          "checksum": "b2f9093649a7a70a443c1a049528cd11ddd07f96f592136a0f75d8800541ebca"
+        },
+        {
+          "path": "backend/internal/service/user_group_rate_resolver.go",
+          "checksum": "78765885bac44fb267fae0e33f346de7a62de1bb496184b20486ac640d3c9c61"
+        },
+        {
+          "path": "backend/internal/repository/usage_billing_repo.go",
+          "checksum": "5573e28d6b5e9f7829792578e122bbebd10b292f8687e79e19cbf3832b699486"
+        },
+        {
+          "path": "backend/internal/repository/usage_billing_batch_repo.go",
+          "checksum": "82f6117143b1b93a3c1d4427fe89361c14e102c1812799b5663bbc49eb043620"
+        },
+        {
+          "path": "backend/internal/repository/batch_image_repo.go",
+          "checksum": "297cc342755746cd0dd8c77d6cae0b39259ffd9e2f500ccaac997e8b1369469c"
+        },
+        {
+          "path": "backend/internal/repository/user_repo.go",
+          "checksum": "bdd6f252963bb5af418fa9bb95c07d1fc77ed6cf0fc62ff3350376b9c8bf882d"
+        },
+        {
+          "path": "backend/internal/repository/group_repo.go",
+          "checksum": "d01c69a6d67befac37246d9efd74ce7987ec08cae2ec3d43cb8aae21e4fea22e"
+        },
+        {
+          "path": "backend/internal/service/admin_user.go",
+          "checksum": "346fe726e7df030dd9fbe1cf8a72d9cc6701abbc4c18153b747c71659b4ba203"
+        },
+        {
+          "path": "backend/internal/service/gateway_usage_billing.go",
+          "checksum": "8c75755a9f5c02b283fa577269a6ca62d4efd7dd53fbfb7e70a526cb7cde4c50"
+        },
+        {
+          "path": "backend/internal/service/openai_gateway_usage.go",
+          "checksum": "fd94b0184eb9f7af5e73e5f5c23c3ace769fec907984ecadcc664f641d306ec9"
+        },
+        {
+          "path": "backend/internal/service/batch_image_billing_hold.go",
+          "checksum": "f872c6c9b95a4b1223ac20cf8c1a29f1b071a6325a99b4151b53307216a40bee"
+        },
+        {
+          "path": "backend/internal/service/batch_image_public.go",
+          "checksum": "b5299dfb17c4a150efb4e848806739c28d23c5335593245504e1380307bcde27"
+        },
+        {
+          "path": "backend/internal/service/reseller_reports.go",
+          "checksum": "ab7b59d944b623ae5a3ae1ca65fabcd14938533d3dd30ee10fe4718fd10fd3bc"
+        }
+      ],
+      "review": "仅覆盖 v0.1.279 与原始 255。既有数据、独立成本、倍率和 RPM 不改写。迁移及旧计价保护同事务提交，重叠期间新实例使用旧默认成本及原倍率，成本、绑定和调价新接口暂不可用。旧版请求继续按旧规则入账。发布器确认旧实例和旧代理 worker 完全退役、活动双入口健康后统一启用新规则并广播缓存失效。此前允许回滚，启用后不恢复旧镜像。固定 PostgreSQL 18、配置表 16MiB、NOWAIT 和 1/5/10 秒预算，完整结构摘要防漂移。"
+    },
+    {
       "compatible_from": "aabb613b9f95ebc6b921049d7052a8db1b74f346",
       "path": "backend/migrations/254_resellers.sql",
       "checksum": "b3c10907295b0ada3442622ebde05abaf76e3ffcabd1f13e5a7b0c124b3ec4e5",
