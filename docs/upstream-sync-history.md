@@ -16077,3 +16077,479 @@ frontend/src/i18n/locales/en/admin/accounts.ts
 frontend/src/i18n/locales/zh/admin/accounts.ts
 frontend/src/types/index.ts
 ```
+
+## 2026-12-18 上游 0.2.30 本地同步
+
+- 北京时间 `2026-12-18T06:10:11+08:00`。状态为本地完整集成。用户批准集中方案，范围限本地。未推送、创建 PR、打标签、部署、访问生产服务器或操作生产数据库。
+- 目标分支 `main`。初次审批基线 `735b1ea457b9ad555deb97a76b1ed3fe292b9f3c` 的备份为 `backup/pre-upstream-sync-20261218-0254-735b1ea45`。审批后主线新增 v0.1.281 上线记录，仅涉及二开历史及运维文档。用户明确批准采用此更新后的基线，已有记录完整保留，验收通过且主线未再次变化时才允许本地快进。
+- `LOCAL_PRE_SYNC_SHA=deb014e06d14f292bff1828eb9720bcdc8b50bf1`，备份分支 `backup/pre-upstream-sync-20261218-050532-deb014e06`，同步分支 `sync/upstream-20261218-bbdd6de93`。
+- 上游为 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) 的默认分支 `main`。从 0.2.29 的 `UPSTREAM_OLD_SHA=b0d97176144fddc6e860a011bb43e10397650165`（不含）到 0.2.30 的 `UPSTREAM_NEW_SHA=bbdd6de93857a7c3c1a678488f9a963ba4406896`（含）。
+- `ACTUAL_MERGE_BASE=b0d97176144fddc6e860a011bb43e10397650165`。旧同步点是双方祖先，实际合并范围与固定范围一致。使用 `git merge --no-ff --no-commit bbdd6de93857a7c3c1a678488f9a963ba4406896`，保留完整上游提交关系。
+- `LAST_FULLY_INTEGRATED_UPSTREAM_SHA=bbdd6de93857a7c3c1a678488f9a963ba4406896`。99 个上游提交归为 41 组，全部映射到双亲合并提交 `13aa36b3ede12dc2f246ef18566851a8ec5fef9f`。该提交的第一父为更新后的本地基线，第二父为固定上游。下表按最终处理方式计数，每个短 SHA 在范围内唯一，合并节点与所属功能组同计。
+- Applied 63，Applied + Overridden 36，Already Applied 0，Skipped 0，Deferred 0，未解决 Conflict 0。审批时的 Conflict 63 和 Review 36 是合并前的风险分类。
+
+### 上游提交与本地处置
+
+| 上游组 | 提交 | 最终状态 | 原因与结果 |
+| --- | --- | --- | --- |
+| #8527 | `1579f708e`、`328009bd1`、`8d3fcf3cc`、`d408be943` | Applied + Overridden | 官方 Anthropic API Key 采用标准探测，保留自定义提示词、第三方模拟开关、账号直通、OAuth 完整协议头和账号覆写。 |
+| #9139 | `11f7e8d03`、`baabe595d` | Applied | 隔离非 OpenAI 平台的全局压缩模型回退，避免跨平台套用。 |
+| #9331 | `95e3a27ed`、`cfc9136e2` | Applied | 规范智谱团队组织和项目标识，修复配额查询。 |
+| #9371 | `6142eb44d`、`20d35cb53`、`6cd4d77e6`、`d1c127dae` | Applied | 按 Claude 模型及 Bedrock 配置识别图像输入能力，限制回退范围。 |
+| #9385 | `8ada83d2f`、`770329039` | Applied + Overridden | 合入断连跟踪和显式等待上限。默认 0 保持已发送请求的用量回收，保留发送门禁、尝试超时、提前保活和生命周期。 |
+| #9406 | `4c3922023`、`62f5921c0` | Applied + Overridden | 清理只提交支持的字段，保留日期选择器，秒级查询不自动扩成整日删除。 |
+| #9411 | `7f23b9878`、`47f4f412d`、`f80c27712` | Applied | 补齐 Chat 拒答内容转 Responses 的事件顺序和字段，并保留本地输出项标识。 |
+| #9419 | `0bb582314`、`cb6bbc2d2` | Applied | Gemini 模型发现使用未映射账号，防止重复投影。 |
+| #9420 | `f99dd2e2a`、`f875f6269` | Applied | 修正 Antigravity 对 Gemini 档位和基础模型等价响应的误判。 |
+| #9429 | `5c95bb610`、`b4174c706` | Applied | 支付结果页面标题采用中性文字。 |
+| #9430 | `f31a7e9c5`、`f168dfea4` | Applied | 补充网页应用清单以修复 iOS 主屏幕应用内跳转。 |
+| #9432 | `81d86dcfc`、`5a98decdb`、`5ffae099e` | Applied + Overridden | 展示清理日期、时区、账号和计费等实际条件，确认框同时保留本地警告和完整范围。 |
+| #9435 | `68498f506`、`f4b550f2e` | Applied | 合并 allOf 时稳定必填字段顺序。 |
+| #9437 | `57fbe1244`、`c4032085a` | Applied | Gemini AI Studio API Key 遵循亚秒级重试提示。 |
+| #9439 | `8337919ff`、`8a837060c` | Applied | 向 Gemini 直连转发前去除起始 Anthropic 计费行。 |
+| #9440 | `d4584ad58`、`edd73aa39` | Applied | 部分输出后仍报告 Messages 流中断，保留已观测用量。 |
+| #9442 | `bc198430d`、`ec29d716b` | Applied | 中间件测试等待 Redis 就绪。将已有 testcontainers-go v0.40.0 标为直接依赖，未改依赖版本与校验文件。 |
+| #9445 | `962b949e6`、`e86e16800`、`a2a619c46`、`068165ae8` | Applied | 用量记录采用策略后的推理强度，从序列化请求回读回退值，覆盖 Astra 映射元数据。 |
+| #9448 | `9035368a1`、`3804ed8df` | Applied | 补充 OAuth 图片模型和固定账号的上下文信息，沿用本地模型映射与直通限制。 |
+| #9462 | `9c7e40d94`、`729156503` | Applied | Claude Chat 可从会话头派生元数据。 |
+| #9465 | `75f779612`、`449d86d28`、`47624d075`、`c4b72d454` | Applied | GPT-6.2 和 6.3 Codex OAuth 保留开发者前缀和开头配置更新的顺序。 |
+| #9466 | `b191c4955`、`3db3dff9f` | Applied + Overridden | 按每轮真实载荷记录原生压缩，换号清空旧轮次，保留模型、渠道、风控、摘要与失败隔离。使用本地多轮测试接口。 |
+| #9468 | `7b71f1c3c`、`481fad1e7` | Applied | 按已提交的余额与八位小数扣款判断低余额通知，保持用户串行扣费和通知去重。 |
+| #9469 | `971dc4865`、`f280b6833` | Applied | Codex 客户端版本遵循随包模型的版本下限。 |
+| #9470 | `99a919c37`、`6b8dc4d02` | Applied | 为 Chat Completions 流应用空闲超时。 |
+| #9471 | `4696d009e`、`74d0e9f5f` | Applied + Overridden | 仅在错误字段匹配显式规则时停调。保留本地明确 5xx 的换号状态，普通 503 默认只换号，容量降载仍走专门逻辑。 |
+| #9472 | `72b6666af`、`8545aa116` | Applied | 智谱耗尽配额时按上游给出的重置时间冷却。 |
+| #9473 | `3e3708377`、`0b162c6e1` | Applied + Overridden | 合入粘性绑定跟踪，任何换号或旧标志均不启用缓存价补偿，验证真实普通输入、缓存读和写。 |
+| #9474 | `85ba65b01`、`6becd15b9` | Applied | 上游模型同步包含 ClinePass。 |
+| #9475 | `62f20f535`、`f1394d520` | Applied | 将 Kimi 引擎过载 429 归为频率限制。 |
+| #9476 | `b580ae520`、`7c8c0d7df` | Applied | 组合分组密钥导入 CC Switch 时允许选择客户端。 |
+| #9477 | `9459026de`、`e1638c0b1` | Applied + Overridden | 官方 OpenAI API Key 采用标准 Responses 探测，保留自定义提示词和第三方兼容路径。 |
+| #9485 | `344257608`、`3c7625de0` | Applied | 压缩提示在尾部系统消息中采用五分钟缓存时长。 |
+| #9491 | `3faa023cd`、`b825f226b` | Applied + Overridden | 页面卸载后停止安排额度动画帧，适配本地测试时钟并保留中途、完成和卸载断言。 |
+| #9493 | `1f3b19e8c`、`826ff2a70` | Applied | Chat Completions 的函数列表排除 Anthropic 服务端工具。 |
+| #9496 | `80d117801`、`6e253aa16`、`d7117ec5c`、`8a64a77ef`、`f031a2691`、`28d442507`、`acc1a5502`、`73c3168ec` | Applied + Overridden | 接入默认关闭的 MP4 内存暂存、逐帧审核、多轮调度和结算。保留请求模型定价、利润门、风控兜底去重及在途占款 429 错误契约。 |
+| #9499 | `65656dd7e`、`46ecc6fb1`、`b13c8634d`、`313fd60fa` | Applied + Overridden | 旧调度合并传输检查，按最终账号快照绑定，保留排除集、利润门和 HTTP 会话保护。 |
+| #9503 | `bbcf01e84`、`96524c6aa` | Applied | WebSocket 帧保留 Codex additional_tools 标识。 |
+| #9504 | `70660d610`、`b3cdc293f` | Applied | Vertex 服务账号的 count_tokens 在请求上游前拒绝。 |
+| #9516 | `f8eebb07a`、`9e72149cb` | Applied + Overridden | 合入视频账号、渠道三态和调度快照字段。缓存失效放在账号事务提交后，保留重读、失败状态恢复和请求模型计费。 |
+| 版本 | `bbdd6de93` | Applied + Overridden | 保留产品 0.1.281，仅将嵌入上游来源推进到 0.2.30 和固定目标提交。 |
+
+### 本地提交及冲突处理
+
+| 本地提交 | 内容 |
+| --- | --- |
+| `13aa36b3ede12dc2f246ef18566851a8ec5fef9f` | 合并上述 99 个提交，处理冲突，补兼容回归，同一提交更新二开清单 14 项和变更记录。 |
+| `7b67e5d5722ccf7ce0532607dae38e4c31e243c5` | 适配视频别名价格、预留错误、WebSocket 多轮接口、探测词、清理确认与额度动画测试。 |
+| `1062ec908e668f6cb037aea121a39154654701b5` | 经 HTTP 接收端解析校验第三方探测请求头，保留协议字段断言。 |
+| `db23688d3816f644680bd389eeaec9ee02e3e424` | 仅调整 Redis 就绪测试新直接引用模块的依赖类别。 |
+| `7857949485accb48732fdcd8028d5e178ba595f9` | 适配普通 503 显式临时停调规则，补跨平台、状态映射和指令隔离测试，同步更新 `CUST-GW-008`。 |
+
+17 个文件共 29 处文本冲突。对照两侧实现和调用契约逐块处理，未按整文件替换。
+
+| 文件或模块 | 冲突块数 | 处理 |
+| --- | ---: | --- |
+| `backend/cmd/server/VERSION` | 1 | 产品保持 0.1.281，单独更新嵌入的上游版本与提交。 |
+| `gateway_handler.go`、`gateway_handler_chat_completions.go`、`gateway_handler_responses.go`、`gemini_v1beta_handler.go` | 5 + 1 + 1 + 2 | 同时保留跨协议转发的发送门禁、提前保活、换号生命周期、真实缓存类型和本地结算。断连收尾默认保持原行为，显式配置上限后仍遵守每次尝试的独立超时。 |
+| `openai_gateway_handler.go` | 3 | 每轮记录压缩、请求模型和渠道，换号时重置失败尝试的载荷。部分用量与风控兜底避免重复入账。 |
+| `pkg/apicompat/types.go` | 1 | 拒答字段与本地输出项标识共存。 |
+| `repository/scheduler_cache.go`、`server/routes/gateway.go` | 1 + 2 | 保留本地调度快照与组合分组，补视频账号信息、能力检查和文件路由。 |
+| `account_test_service.go`、`admin_account.go` | 4 + 1 | 官方、第三方、OAuth 分路探测，保留自定义提示词、直通和头覆写。事务提交后失效视频缓存，原有失败停调状态恢复保持生效。 |
+| `gateway_usage_billing.go`、`openai_account_scheduler.go`、`openai_gateway_passthrough.go` | 1 + 1 + 1 | 保留请求模型价格及组合分组例外、真实缓存分类、利润门与排除集。合并传输检测后再绑定最终账号，明确 5xx 优先，普通 503 与容量降载分开处理。 |
+| `UsageCleanupDialog.vue`、`UsageCleanupDialog.spec.ts`、`ChannelsView.vue` | 2 + 1 + 1 | 保留手动选日、原警告和本地渠道配置，合入清理范围预览、字段白名单、视频读取三态选项及测试。 |
+
+二开事实来源为 [二次开发功能历史](custom-development-history.md)。保留原有 74 个功能编号、代理分组成本和归属、共享及题目专属判题配置、按用户串行扣费与 5 秒用量任务。未增加数据库迁移。视频读取默认关闭，显式开启后内存暂存只在当前进程有效。非流式断连上限默认 0，仅显式配置 30 至 3600 秒时启用。未更改生产参数。
+
+### 验收结果和剩余风险
+
+基线验证使用审批时的 `735b1ea457`，至新基线 `deb014e06d` 仅两份文档变化。最终代码提交为 `7857949485accb48732fdcd8028d5e178ba595f9`。后端在工作目录内的 WSL Ubuntu 24.04、ext4 和短路径目录运行，使用 Go 1.27.5、golangci-lint 2.14.0、隔离 PostgreSQL 18.1 和 Redis 8.4。前端使用 Windows、Node 24.15.0、pnpm 9.15.9。两套前端、法律文档与部署测试脚本从 `7b67e5d572` 到最后代码提交无差异，复用该次前端构建和五套发布器测试。带前端的 Go 二进制和协议验证均使用最后的代码提交。
+
+| 项目 | 基线 | 最终结果 |
+| --- | --- | --- |
+| 后端单测 | 有效环境下两次 `make test-unit` 均返回 2，分别出现 Grok 配额和流超时偶发失败 | 退出 0，65 个包返回 ok。断连、真实缓存、在途预留、视频读取、探测、逐轮压缩、显式 503、容量降载等定向复测通过。筛选表达式未命中 apicompat 的场次不计该包，另跑完整包。 |
+| 后端集成 | 退出 0 | 退出 0，60 个包返回 ok。隔离数据库、迁移、路由、认证、仓库及服务包通过。前一轮两项刷新用例失败，详见下文。 |
+| 并发和数据 | Redis 热点及代理、流、生命周期竞态通过 | 真实 Redis 热点与双实例切换、代理账本两轮、代理服务、CI 的流与生命周期竞态组、视频和断连等新增竞态组均退出 0。 |
+| 静态和构建 | vet、lint、普通与嵌入构建、版本测试通过 | 同组均退出 0，lint 为 0 个问题。检查 132 个变化的 Go 文件，gofmt 无输出。 |
+| Go 模块 | 校验通过，整理差异退出 1 | `go mod verify` 通过。`go mod tidy -diff` 仍为 1，排除下载输出与 diff 块行号后，差异与基线相同。仅建议从 go.mod 移除 google/subcommands，从 go.sum 清理该模块和 mousetrap 的历史校验记录。未清理历史依赖。 |
+| 主前端 | 冻结安装、类型、lint、构建均通过。关键 77 文件 1164 项通过 | 相同检查通过，关键 77 文件 1174 项、变更及代理 12 文件 373 项通过。两组有重叠，不相加。 |
+| Canvas | 冻结安装、类型、8 文件 34 项、构建通过 | 相同检查通过，产物与主前端一起嵌入。 |
+| 蓝绿发布器 | 五套测试通过，主套件 81 项 | 五套测试通过，主套件 81 项。强退只在隔离测试容器验证，未操作生产旧槽。 |
+| 本地真实应用 | 两轮切流，13 个请求对应 13 条用量，1320 次普通探测无错误 | 两轮 HTTP/2、SSE、WebSocket 和断连收尾切流，13 个请求对应 13 条用量，1144 次普通探测无错误。两次切换约 0.206、0.205 秒，排空约 7.38、6.39 秒。 |
+
+#### 失败与复验
+
+- 初次在 Windows 挂载目录遇到 Unix 权限、套接字和临时路径问题。换到专用 ext4 后补齐模块缓存，缩短 socket 路径，解决基线生命周期竞态和发布器测试的路径失败。基线 lint 首次遇并行锁，独立缓存重跑通过。归档目录的依赖枚举首次无法取得 Git 状态，限定仓库搜索范围后通过。未改测试门槛。
+- 基线 `TestShouldAutoPauseGrokAccountByQuota/retry_after_expired` 失败后独跑 10 次通过。`TestOpenAIResponseFlush_BareErrorTimeoutSynthesizesFailed/stream_interval_timeout` 复跑 5 次中有一次超时。早期 `TestRelayStallsIdleDeadlineTracksLastRead` 超时后独跑 5 次通过。最终代码同组按 10、5、5 次全部通过。基线有效单测首轮原始摘要 `bd7f73ddc7e50f702ed4b269f0590c71f65d5e66427c72d509cf2dd6bae906e3`，同名日志已由后续轮次替代。
+- 中间树换号测试参数顺序与本地签名不符，随后适配视频别名显式计价、在途不足 429、多轮 WebSocket 中间帧、第三方探测词和 HTTP 头解析。普通 503 的早返回曾绕过显式规则。修复后保留 503，另测 422 映射为 502 时规则仍用原始状态，并覆盖无匹配、指令隔离、其他平台和两条流读取路径。
+- `7b67e5d572` 首次集成在编译和 I/O 并行时出现 `SharedProviderFailureContainsCycleWithoutAccountMutation`、`GenericGrokForbiddenContainsCycleWithoutAccountMutation` 调用次数超预期。刷新实现和测试未改变。两项在基线和最终版本各独跑 20 次通过，最终完整集成通过。并发下的偶发性仍需关注，未把资源争用当成已证实根因。
+- 初次前端验证存在嵌套调用的 pnpm 版本不一致、归档不包含法律文档、日期控件与动画时钟适配问题。固定工具链、改用完整归档、校验实际日期与范围警告并复用测试时钟后通过。中间版的模块校验、嵌入版本、流竞态和 Grok 重复测试因旧编译占用资源而中止，未计为通过，均在最后代码上重跑。
+- 未验证真实外部供应商、真实付费或消息发送、浏览器和移动设备逐页操作、生产流量、实际旧版本续接、20 轮长时切换及全部二开功能的端到端组合。未运行远程 CI 或发布。视频内存和跨实例使用、生产并发及时间敏感测试仍需在对应场景另行验证。
+
+### 验证命令与退出码
+
+后端在 `backend/` 运行，前端命令分属 `frontend/`、`canvas/`，蓝绿脚本在隔离源码根目录运行。基线与最终结果按下列有效环境列示。原始命令、源码标识、退出码、日志 SHA-256 存在本地 `tmp/upstream-sync-20261218/validation-index.tsv`，日志名与首列对应。中止项另见 `replaced-checks.txt`。下列命令省略工作目录、用户切换和临时缓存参数。
+
+```text
+基线 / 最终
+2 / 0  make test-unit
+0 / 0  make test-integration
+0 / 0  go vet -tags=unit ./...
+0 / 0  golangci-lint run --timeout=30m
+0 / 0  go mod verify
+1 / 1  go mod tidy -diff
+0 / 0  CGO_ENABLED=0 go build -buildvcs=false -mod=readonly -trimpath -o <普通二进制> ./cmd/server
+0 / 0  CGO_ENABLED=0 go build -buildvcs=false -mod=readonly -trimpath -o <嵌入二进制> -tags=embed ./cmd/server
+0 / 0  go test -tags=unit,embed ./internal/handler -run TestBuildVersion -count=1
+0 / 0  go test -tags=unit ./internal/repository -run '^TestInflightRedis' -count=1 -v -timeout=5m
+0 / 0  go test -race -tags=integration -count=2 -v ./internal/resellertest
+0 / 0  go test -race -tags=integration -count=1 -v ./internal/service -run '^TestReseller'
+0 / 0  go test -tags=integration ./internal/service -run '^TestTokenRefreshService_(SharedProviderFailure|GenericGrokForbidden)ContainsCycleWithoutAccountMutation$' -count=20
+0 / 0  go test -tags=unit -run '^TestShouldAutoPauseGrokAccountByQuota$' -count=10 ./internal/service
+1 / 0  go test -tags=unit -run '^TestOpenAIResponseFlush_BareErrorTimeoutSynthesizesFailed$' -count=5 ./internal/service
+0 / 0  go test -tags=unit -run '^TestRelayStallsIdleDeadlineTracksLastRead$' -count=5 ./internal/service
+0 / 0  go test -race -tags=unit -count=1 -run 'TestKimi|TestOpsErrorLoggerMiddleware_Kimi|TestAnthropicStreamSafeRetry|TestFirstTokenCleanup|TestGatewayService_AnthropicAPIKeyPassthrough_StreamingIdleTimeout|TestDecompressResponseBodyStreamClose|TestDecompressedBodyClose|TestOpenAIStreamTransportEvent|TestOpsErrorLoggerMiddleware_StreamTransportCodesAreUpstream|TestOpenAIFailoverExhaustedPreservesStreamTransportCode|TestMonitorStream_' ./internal/service ./internal/handler ./internal/repository
+0 / 0  go test -race -tags=unit ./internal/pkg/lifecycle ./internal/pkg/cleanupqueue ./internal/service ./internal/repository ./internal/handler -run 'TestPeer|TestAffinity|TestPublicPeer|TestLongSSE|TestHijacked|TestDetachedProducer|TestControl|TestDrain|TestNewInstance|TestLegacyWaits|TestRenewal|TestUsageRecordWorkerPool_StopRace|TestStoppedKeyed|TestOpenAIResponsesWebSocket_Ingress|TestUpstreamVersion|TestChannelMonitorRunnerRejected|TestInflight|TestCleanupQueue|TestConcurrencySlowWait|TestConcurrencyRenewal|TestSlotAcquire|TestBalanceInflight|TestSlotBackend'
+0 / 0  python3 deploy/tests/blue-green-local-test.py
+0 / 0  python3 deploy/tests/blue-green-evidence-test.py
+0 / 0  python3 deploy/tests/blue-green-preflight-test.py
+0 / 0  python3 deploy/tests/blue-green-test.py
+0 / 0  python3 deploy/tests/blue-green-force-integration.py
+0 / 0  timeout 600 python3 deploy/tests/blue-green-integration.py --cycles 2 --binary <嵌入二进制>
+0 / 0  corepack pnpm@9.15.9 install --frozen-lockfile（前端与 Canvas，基线指定缓存，最终离线）
+0 / 0  corepack pnpm run typecheck（前端与 Canvas）
+0 / 0  corepack pnpm run lint:check（前端）
+0 / 0  corepack pnpm exec vitest run <关键用例>
+0 / 0  corepack pnpm run test（Canvas）
+0 / 0  corepack pnpm run build（前端与 Canvas）
+
+补充验证，左列为退出码
+0  go test -tags=unit -count=1 ./internal/service -run 'Test.*(StreamFailedTempUnschedRule|StreamStructured5xx|CapacityShed|Stream403Failover|StreamBareErrorUsesSemanticFailover|ClaudeConnectionTest_OfficialVsRelayEndToEnd)'
+0  go test -tags=unit -count=1 ./internal/config ./internal/service ./internal/handler ./internal/server/routes ./internal/pkg/openaivideo ./internal/pkg/apicompat -run 'Test.*(Disconnect|NonStreamDrain|BoundCache|ForceCacheBilling|ClaudeAccountTest|AccountTestService|ClaudeConnection|VideoRead|VideoFile|BalanceTransition|CacheBilling|WS.*Compaction|CodexVideo|StagedVideo|OpenAITransport)'
+0  go test -tags=unit -count=1 ./internal/pkg/apicompat
+0  go test -mod=readonly -tags=integration -count=1 -v -run '^TestRateLimiter(SetsTTLAndDoesNotRefresh|FixesMissingTTL)$' ./internal/middleware
+0  go test -race -tags=unit -count=1 ./internal/pkg/openaivideo ./internal/service ./internal/handler ./internal/server/routes -run 'Test.*(VideoRead|VideoFile|NonStreamDisconnect|NonStreamDrain|ForceCacheBilling|WSNativeCompaction|StreamFailedTempUnschedRule|StreamStructured5xx|CapacityShedModelRule)'
+0  corepack pnpm@9.15.9 exec vitest run <变更与代理用例>
+0  gofmt -l <变化的 Go 文件>
+0  py -X utf8 tools/check_upstream_sync_metadata.py
+0  git diff --check deb014e06d14f292bff1828eb9720bcdc8b50bf1 HEAD
+0  git merge-base --is-ancestor bbdd6de93857a7c3c1a678488f9a963ba4406896 HEAD
+```
+
+前端测试文件参数如下。
+
+```text
+关键用例（77 个文件）
+src/__tests__/featureFlags.spec.ts
+src/i18n/__tests__/localeKeyCompleteness.spec.ts
+src/api/__tests__/client.spec.ts
+src/api/__tests__/tokenRefresh.spec.ts
+src/api/__tests__/keys.bulkUpdate.spec.ts
+src/composables/__tests__/useModelWhitelist.spec.ts
+src/components/account/__tests__/OpenAIReferralCell.spec.ts
+src/components/account/__tests__/OpenAIReferralCell.transport.spec.ts
+src/components/account/__tests__/OpenAIQuotaResetCell.spark_shadow.spec.ts
+src/constants/__tests__/platforms.spec.ts
+src/components/account/__tests__/credentialsBuilder.platformCatalog.spec.ts
+src/components/account/__tests__/CNProviderQuotaCell.spec.ts
+src/components/account/__tests__/CreateAccountModal.spec.ts
+src/components/account/__tests__/EditAccountModal.spec.ts
+src/components/account/__tests__/credentialsBuilder.spec.ts
+src/components/account/__tests__/OpenCodeGoProtocolRulesEditor.spec.ts
+src/components/keys/__tests__/BulkEditKeysModal.spec.ts
+src/components/admin/user/__tests__/UserBalanceHistoryModal.spec.ts
+src/components/admin/user/__tests__/UserPlatformQuotaModal.spec.ts
+src/views/user/__tests__/KeysView.spec.ts
+src/utils/__tests__/embedded-url.spec.ts
+src/views/user/__tests__/CustomPageView.spec.ts
+src/views/user/__tests__/CustomPageView.race.spec.ts
+src/api/__tests__/channelMonitorV2.spec.ts
+src/views/auth/__tests__/RegisterView.spec.ts
+src/views/auth/__tests__/EmailVerifyView.spec.ts
+src/views/reseller/ResellerSignupLink.spec.ts
+src/views/auth/__tests__/LinuxDoCallbackView.spec.ts
+src/views/auth/__tests__/WechatCallbackView.spec.ts
+src/views/user/__tests__/PaymentView.spec.ts
+src/views/user/__tests__/PaymentResultView.spec.ts
+src/views/user/__tests__/ChannelStatusView.mode.spec.ts
+src/components/user/profile/__tests__/ProfileInfoCard.spec.ts
+src/components/user/profile/__tests__/ProfileIdentityBindingsSection.spec.ts
+src/views/admin/__tests__/SettingsView.spec.ts
+src/features/channel-monitor-v2/__tests__/designSystem.structure.spec.ts
+src/features/channel-monitor-v2/__tests__/monitorFormat.spec.ts
+src/features/channel-monitor-v2/__tests__/monitorZoom.spec.ts
+src/router/__tests__/feature-access.spec.ts
+src/components/admin/account/__tests__/AccountTestModal.spec.ts
+src/utils/__tests__/accountTestModels.spec.ts
+src/views/admin/__tests__/CustomFeaturesView.spec.ts
+src/components/admin/model-quality/__tests__/ModelQualitySettings.spec.ts
+src/components/model-quality/__tests__/QualityPreview.spec.ts
+src/views/user/__tests__/ModelQualityView.spec.ts
+src/utils/__tests__/modelQualityLoader.spec.ts
+src/stores/__tests__/modelQuality.spec.ts
+src/utils/__tests__/featureFlags.spec.ts
+src/router/__tests__/custom-features-route.spec.ts
+src/api/__tests__/admin.customFeatures.gateway.spec.ts
+src/utils/__tests__/anthropicStreamDiagnostic.spec.ts
+src/views/admin/ops/components/__tests__/OpsErrorDetailModal.spec.ts
+src/utils/__tests__/usageOutputRate.spec.ts
+src/utils/__tests__/usageExport.spec.ts
+src/views/user/__tests__/UsageView.spec.ts
+src/views/admin/__tests__/UsageView.spec.ts
+src/views/user/__tests__/ChannelStatusV1View.refresh.spec.ts
+src/components/user/monitor/__tests__/MonitorCard.freshness.spec.ts
+src/components/user/monitor/__tests__/MonitorCardGrid.imageSuccessRate.spec.ts
+src/components/user/__tests__/MonitorCard.quota.spec.ts
+src/components/admin/monitor/__tests__/MonitorPrimaryModelCell.spec.ts
+src/components/admin/monitor/__tests__/MonitorRequestBody.spec.ts
+src/views/admin/__tests__/MonitorFormDialog.accountSelector.spec.ts
+src/components/admin/upstream/__tests__/UpstreamManagementPanel.spec.ts
+src/components/admin/usage/__tests__/UsageTable.spec.ts
+src/api/__tests__/balanceQuery.spec.ts
+src/api/__tests__/admin.userCustomizations.spec.ts
+src/api/__tests__/admin.system.spec.ts
+src/components/common/__tests__/VersionBadge.spec.ts
+src/composables/__tests__/useVersionInfo.spec.ts
+src/stores/__tests__/app.spec.ts
+src/components/layout/__tests__/AppSidebar.spec.ts
+src/components/common/__tests__/ConfirmDialog.spec.ts
+src/components/admin/user/__tests__/UserCustomizationsPanel.spec.ts
+src/views/public/__tests__/BalanceQueryView.spec.ts
+src/utils/__tests__/canvasBridge.spec.ts
+src/components/admin/channel/__tests__/PricingEntryCard.modelDefaultPrice.spec.ts
+变更与代理用例（12 个文件）
+src/components/account/__tests__/BulkEditAccountModal.spec.ts
+src/components/account/__tests__/CreateAccountModal.spec.ts
+src/components/account/__tests__/EditAccountModal.spec.ts
+src/components/admin/usage/__tests__/UsageCleanupDialog.spec.ts
+src/components/admin/usage/__tests__/UsageCleanupPreview.spec.ts
+src/components/admin/usage/__tests__/UsageTable.spec.ts
+src/router/__tests__/payment-result-title.spec.ts
+src/utils/__tests__/ccswitchImport.spec.ts
+src/views/__tests__/KeyUsageView.spec.ts
+src/views/admin/__tests__/ChannelsView.videoReadBridge.spec.ts
+src/views/user/__tests__/KeysView.spec.ts
+src/views/reseller/ResellerActionDialog.spec.ts
+```
+
+关键证据如下。摘要按对应原始日志文件的字节计算。
+
+| 本地日志 | 提交或树 | 退出码 | SHA-256 |
+| --- | --- | ---: | --- |
+| `baseline-backend-integration.log` | `735b1ea457` | 0 | `02864dfdbab16daa282c0cbf57016feebf1d35f7759eeeda4a9eab7ef76c1609` |
+| `baseline-backend-tidy-diff.log` | `735b1ea457` | 1 | `f0476efa463817a338a9fd3310826d70c63e84db77e85243f5c0609f428a6915` |
+| `baseline-backend-unit-ext4-valid.log` | `735b1ea457` | 2 | `84c51b7eac08899b99d6aae1db12894846061b44854bc66424a698b3a13260ee` |
+| `baseline-protocol.log` | `735b1ea457` | 0 | `01ca28b539aa1eaf1bef57d872418ee99f313f52d152b6de3e7557cd9fa27881` |
+| `baseline-provider-repeat.log` | `735b1ea457` | 0 | `c02e8b30ee07613642bf2bea163dfbb3c1ae61c410c05909af68cdbe1802ce39` |
+| `build5-backend-build-embed.log` | `7857949485` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `build5-backend-build.log` | `7857949485` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `build5-protocol.log` | `7857949485` | 0 | `85665ccafe0d9b1e05364180907e52fab28680d9a39676f594487d2c0496dcb6` |
+| `build5-version.log` | `7857949485` | 0 | `b27a32eeb8368a9844ab5e7158e3d808e6e5583006815ebcbbacb2f143b330b0` |
+| `db5-apicompat.log` | `7857949485` | 0 | `cdf91d0c8f3500d763a4fc6bb1f33e84e7e0b1011c90f43ee189142af05fd6d3` |
+| `db5-backend-integration.log` | `7857949485` | 0 | `9e30a1d8c5d03d6ced1200863856f38a2a25ebf42f79123cbec1b85b04afba88` |
+| `db5-redis.log` | `7857949485` | 0 | `99d795ffdec9bc3dcbbaa8af7a60b48dfd539c33deff5ffb01d93cae8204c598` |
+| `db5-reseller-race.log` | `7857949485` | 0 | `f26dc771377db33467926e2d67965a875c81c0ffe902baa74281ba885dae6acb` |
+| `db5-reseller-service-race.log` | `7857949485` | 0 | `2b9acf0a4ce14c41801060e5c1dfef82d1bba44fadb332eb2a6383b91f5e0ab6` |
+| `result-backend-integration.log` | `7b67e5d572` | 2 | `b48383318dda8fa325a145bb419180c2aff70c92370fd0e7bf2434eec4a62d7d` |
+| `result-deploy-blue-green-evidence-test.log` | `7b67e5d572` | 0 | `34268e8e9b7b5b92f9b7376c1d85808a4a4af9d8f5fa06ad79f2190ff8003e58` |
+| `result-deploy-blue-green-force-integration.log` | `7b67e5d572` | 0 | `012d0965c0d996f82c983e21c4a8200e92b76395d49deb143d3c717c5711ba20` |
+| `result-deploy-blue-green-local-test.log` | `7b67e5d572` | 0 | `7d59a8fbca92ef540f42b6883247c3844892d23f501b6cf2621d0e535813fb81` |
+| `result-deploy-blue-green-preflight-test.log` | `7b67e5d572` | 0 | `921b60a7fd52e978fbb551cacd29df2d6708879400278e1fcc70fceeb0c6f8e0` |
+| `result-deploy-blue-green-test.log` | `7b67e5d572` | 0 | `24b99329d0b659e76b3384e081fe1db81e2756de71fd2fdf02054805dc7e8ae2` |
+| `trial3-backend-unit.log` | `4d5e43454c` | 2 | `c56863433c93e3b34af3dce979dedffad513b91d3063a288180bf4fe45ce47ef` |
+| `unit5-backend-lifecycle-race.log` | `7857949485` | 0 | `56b4afb00dd462ee28230adec27355692600faf324b6f2510b889d6277f5de46` |
+| `unit5-backend-mod-verify.log` | `7857949485` | 0 | `b4537ed75f533f993f371954de47e42a793b8e5b0587577de7e27fb3e50696bd` |
+| `unit5-backend-stream-race.log` | `7857949485` | 0 | `140da0fe020a2fe1ba4d36ea39bb195b16be37a059154a7636e40b086efea372` |
+| `unit5-backend-tidy-diff.log` | `7857949485` | 1 | `785cd2b1f4f14f487751f3c75d6842bfbe0b4115a17843d1d818a1de14668385` |
+| `unit5-backend-unit.log` | `7857949485` | 0 | `609d57b0c00b5d898c9b9b38f02f49a312950caa108ac445758558edc1f8ee00` |
+| `unit5-backend-vet.log` | `7857949485` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+| `unit5-extra-race.log` | `7857949485` | 0 | `89e7c240b5c457c68806c8a816d588ca22ae5de7958377c493f631acb51b33ca` |
+| `unit5-golangci-lint.log` | `7857949485` | 0 | `e92606b0bf483111dff0a120c315ea165821348f31365020e2468a0059095c47` |
+| `unit5-provider-retry.log` | `7857949485` | 0 | `d499e1a8d4d9df36701b54ebf6e4dd6c9a141a356d19d2289c7b551e10b4dbfd` |
+| `unit5-repro-flush.log` | `7857949485` | 0 | `281072a211500e61ece9cef3caa0e71037d89b90cc1afc183f81e6078d45f49a` |
+| `unit5-repro-grok.log` | `7857949485` | 0 | `e1ad3021609e7202ae9c228966eed678d107bc6397e3146ff4032ac7334f280e` |
+| `unit5-repro-idle.log` | `7857949485` | 0 | `064071143cbd168b293f8468cb2ad1426e3d9a4ec97d1209dc51d7fadaec9b98` |
+| `unit5-stream-targeted.log` | `7857949485` | 0 | `68a7d48b3afdcc70684d477f4a7f58c58fc98504e5a50b17812419c7dcc7f030` |
+| `unit5-targeted.log` | `7857949485` | 0 | `ee4f3b13041b44f6be87a733b8828da7222e64676c27fe0d997103b9abaa5b3b` |
+| `result-ui/canvas-build.log` | `7b67e5d572` | 0 | `57db368481096e3d0b15c5e1621df909edcc8b782cd1928031538f072641100e` |
+| `result-ui/canvas-install.log` | `7b67e5d572` | 0 | `8540d322e7f61aa953e01f6e728729c0d312ef6b7909e057aeac7b880277c5ee` |
+| `result-ui/canvas-tests.log` | `7b67e5d572` | 0 | `3902ed6049d60f2131f2823d227d9711b2b1f30daf07b43b2a6baf8ce12d61ab` |
+| `result-ui/canvas-typecheck.log` | `7b67e5d572` | 0 | `f55bbd95825fbe5c54b3be5294263007a069f00f13c9547138ee64e3d7913038` |
+| `result-ui/frontend-build.log` | `7b67e5d572` | 0 | `e8a1e0e1033aed305f21446ff8b68a81784aa374cffa33eb4810894db6cfafa0` |
+| `result-ui/frontend-changed.log` | `7b67e5d572` | 0 | `10c795e54b5df320431249a8f582ba47e954de30f04bcf8dbe459f925f004224` |
+| `result-ui/frontend-critical.log` | `7b67e5d572` | 0 | `4abc4be2293fab7815a901a4d5ddee3c77b4855a52c58e92493887bbd350586f` |
+| `result-ui/frontend-install.log` | `7b67e5d572` | 0 | `8be803c5685436a04f339cc9eb5d30ce6839fc91173a65616e25db152ad7731b` |
+| `result-ui/frontend-lint.log` | `7b67e5d572` | 0 | `89574e5f867960da6a664eaf53cd7b656c708315228635fa3e7dc079d7fdf275` |
+| `result-ui/frontend-typecheck.log` | `7b67e5d572` | 0 | `dac9c930a67d21879defb63412733ef1c7e23b2cdbe0903106b19966dcade4ea` |
+
+### 改动文件
+
+最后代码提交相对新基线共 167 个路径。另以独立提交追加本文件，合计 168 个路径。无文件删除或重命名。新增差异中唯一匹配含认证信息网址形式的是上游原样带入的拒绝测试样例，已核对内容与固定上游一致。未发现真实秘密。
+
+```text
+backend/go.mod
+backend/internal/config/config.go
+backend/internal/config/nonstream_client_disconnect_config_test.go
+backend/internal/handler/composite_generic_pool_messages_test.go
+backend/internal/handler/endpoint.go
+backend/internal/handler/endpoint_test.go
+backend/internal/handler/failover_loop.go
+backend/internal/handler/failover_loop_test.go
+backend/internal/handler/gateway_bound_cache_billing_test.go
+backend/internal/handler/gateway_compat_effort_policy_test.go
+backend/internal/handler/gateway_count_tokens_vertex_service_account_test.go
+backend/internal/handler/gateway_handler.go
+backend/internal/handler/gateway_handler_chat_completions.go
+backend/internal/handler/gateway_handler_responses.go
+backend/internal/handler/gateway_inflight_reservation.go
+backend/internal/handler/gateway_models_test.go
+backend/internal/handler/gateway_nonstream_drain.go
+backend/internal/handler/gateway_nonstream_drain_messages_test.go
+backend/internal/handler/gateway_nonstream_drain_test.go
+backend/internal/handler/gemini_mixed_models_test.go
+backend/internal/handler/gemini_v1beta_handler.go
+backend/internal/handler/openai_gateway_handler.go
+backend/internal/handler/openai_gateway_handler_test.go
+backend/internal/handler/openai_video_files.go
+backend/internal/handler/ops_capture_writer_nil_test.go
+backend/internal/handler/ops_error_logger.go
+backend/internal/middleware/rate_limiter_integration_test.go
+backend/internal/pkg/antigravity/schema_cleaner.go
+backend/internal/pkg/antigravity/schema_cleaner_test.go
+backend/internal/pkg/apicompat/chatcompletions_anthropic_bridge.go
+backend/internal/pkg/apicompat/chatcompletions_anthropic_bridge_test.go
+backend/internal/pkg/apicompat/chatcompletions_responses_bridge.go
+backend/internal/pkg/apicompat/chatcompletions_responses_bridge_test.go
+backend/internal/pkg/apicompat/responses_stream_event_wire.go
+backend/internal/pkg/apicompat/types.go
+backend/internal/pkg/buildmeta/upstream-sync.json
+backend/internal/pkg/httputil/upstream_drain.go
+backend/internal/pkg/openaivideo/errors.go
+backend/internal/pkg/openaivideo/errors_test.go
+backend/internal/pkg/openaivideo/files.go
+backend/internal/pkg/openaivideo/files_test.go
+backend/internal/pkg/openaivideo/remote.go
+backend/internal/pkg/openaivideo/remote_test.go
+backend/internal/pkg/openaivideo/turn.go
+backend/internal/pkg/openaivideo/turn_test.go
+backend/internal/repository/account_repo.go
+backend/internal/repository/scheduler_cache.go
+backend/internal/repository/scheduler_cache_test.go
+backend/internal/server/middleware/api_key_auth.go
+backend/internal/server/middleware/group_model_allowlist.go
+backend/internal/server/middleware/request_field_conflict.go
+backend/internal/server/routes/gateway.go
+backend/internal/server/routes/gateway_video_read_test.go
+backend/internal/server/routes/prompt_audit_route_coverage_test.go
+backend/internal/service/account.go
+backend/internal/service/account_stats_pricing.go
+backend/internal/service/account_test_service.go
+backend/internal/service/account_test_service_anthropic_mimicry_test.go
+backend/internal/service/account_test_service_anthropic_standard_test.go
+backend/internal/service/account_test_service_openai_test.go
+backend/internal/service/admin_account.go
+backend/internal/service/admin_service.go
+backend/internal/service/antigravity_gateway_compat.go
+backend/internal/service/antigravity_gateway_compat_test.go
+backend/internal/service/antigravity_gemini_thinking_variant.go
+backend/internal/service/antigravity_gemini_thinking_variant_test.go
+backend/internal/service/balance_notify_service.go
+backend/internal/service/balance_notify_transition_test.go
+backend/internal/service/billing_inflight_reservation.go
+backend/internal/service/channel_service.go
+backend/internal/service/chat_completions_metadata.go
+backend/internal/service/chat_completions_metadata_test.go
+backend/internal/service/cline.go
+backend/internal/service/cn_provider_quota_service.go
+backend/internal/service/cn_provider_zhipu_team_test.go
+backend/internal/service/codex_video_read_bridge.go
+backend/internal/service/codex_video_read_bridge_test.go
+backend/internal/service/gateway_claude_oauth_body.go
+backend/internal/service/gateway_compaction_cache_ttl_test.go
+backend/internal/service/gateway_count_tokens.go
+backend/internal/service/gateway_count_tokens_vertex_service_account_test.go
+backend/internal/service/gateway_forward_as_chat_completions.go
+backend/internal/service/gateway_usage_billing.go
+backend/internal/service/gemini_compat_thinking.go
+backend/internal/service/gemini_error_policy_test.go
+backend/internal/service/gemini_messages_compat_service.go
+backend/internal/service/gemini_messages_compat_service_test.go
+backend/internal/service/gemini_models_endpoints.go
+backend/internal/service/nonstream_client_disconnect.go
+backend/internal/service/nonstream_client_disconnect_test.go
+backend/internal/service/openai_account_scheduler.go
+backend/internal/service/openai_codex_models_service.go
+backend/internal/service/openai_codex_models_service_test.go
+backend/internal/service/openai_codex_transform.go
+backend/internal/service/openai_codex_transform_test.go
+backend/internal/service/openai_codex_version_floor_test.go
+backend/internal/service/openai_codex_version_sync_service_test.go
+backend/internal/service/openai_compact_fallback.go
+backend/internal/service/openai_compact_fallback_platform_test.go
+backend/internal/service/openai_compact_fallback_test.go
+backend/internal/service/openai_gateway_cc_pipeline.go
+backend/internal/service/openai_gateway_cc_pipeline_idle_timeout_test.go
+backend/internal/service/openai_gateway_chat_completions_raw.go
+backend/internal/service/openai_gateway_chat_completions_raw_test.go
+backend/internal/service/openai_gateway_chat_completions_test.go
+backend/internal/service/openai_gateway_forward.go
+backend/internal/service/openai_gateway_messages.go
+backend/internal/service/openai_gateway_messages_pre_content_test.go
+backend/internal/service/openai_gateway_passthrough.go
+backend/internal/service/openai_gateway_request_body.go
+backend/internal/service/openai_gateway_responses_chat_fallback.go
+backend/internal/service/openai_gateway_responses_chat_fallback_test.go
+backend/internal/service/openai_gateway_scheduling.go
+backend/internal/service/openai_gateway_service.go
+backend/internal/service/openai_gateway_usage.go
+backend/internal/service/openai_gpt63_test.go
+backend/internal/service/openai_legacy_scheduler_decision_test.go
+backend/internal/service/openai_models_list.go
+backend/internal/service/openai_models_list_test.go
+backend/internal/service/openai_oauth_passthrough_test.go
+backend/internal/service/openai_reasoning_effort_policy.go
+backend/internal/service/openai_reasoning_effort_policy_test.go
+backend/internal/service/openai_stream_failed_temp_unsched_rule_test.go
+backend/internal/service/openai_ws_additional_tools_ids_test.go
+backend/internal/service/openai_ws_http_bridge.go
+backend/internal/service/ratelimit_cn_frequency_429_test.go
+backend/internal/service/ratelimit_cn_providers.go
+backend/internal/service/ratelimit_cn_quota_reset_429_test.go
+backend/internal/service/ratelimit_cn_zhipu_quota_reset.go
+backend/internal/service/setting_gateway_runtime.go
+backend/internal/service/upstream_models.go
+backend/internal/service/upstream_models_test.go
+backend/internal/service/upstream_response_model.go
+backend/internal/service/upstream_response_model_test.go
+deploy/config.example.yaml
+docs/custom-development-history.md
+frontend/index.html
+frontend/public/manifest.webmanifest
+frontend/src/components/account/BulkEditAccountModal.vue
+frontend/src/components/account/CreateAccountModal.vue
+frontend/src/components/account/EditAccountModal.vue
+frontend/src/components/account/__tests__/BulkEditAccountModal.spec.ts
+frontend/src/components/account/__tests__/CreateAccountModal.spec.ts
+frontend/src/components/account/__tests__/EditAccountModal.spec.ts
+frontend/src/components/admin/usage/UsageCleanupDialog.vue
+frontend/src/components/admin/usage/UsageFilters.vue
+frontend/src/components/admin/usage/UsageTable.vue
+frontend/src/components/admin/usage/__tests__/UsageCleanupDialog.spec.ts
+frontend/src/components/admin/usage/__tests__/UsageCleanupPreview.spec.ts
+frontend/src/components/admin/usage/__tests__/UsageTable.spec.ts
+frontend/src/i18n/locales/en/admin/accounts.ts
+frontend/src/i18n/locales/en/admin/channels.ts
+frontend/src/i18n/locales/en/misc.ts
+frontend/src/i18n/locales/zh/admin/accounts.ts
+frontend/src/i18n/locales/zh/admin/channels.ts
+frontend/src/i18n/locales/zh/misc.ts
+frontend/src/router/__tests__/payment-result-title.spec.ts
+frontend/src/router/index.ts
+frontend/src/utils/__tests__/ccswitchImport.spec.ts
+frontend/src/utils/ccswitchImport.ts
+frontend/src/views/KeyUsageView.vue
+frontend/src/views/__tests__/KeyUsageView.spec.ts
+frontend/src/views/admin/ChannelsView.vue
+frontend/src/views/admin/UsageView.vue
+frontend/src/views/admin/__tests__/ChannelsView.videoReadBridge.spec.ts
+frontend/src/views/user/KeysView.vue
+frontend/src/views/user/__tests__/KeysView.spec.ts
+```
