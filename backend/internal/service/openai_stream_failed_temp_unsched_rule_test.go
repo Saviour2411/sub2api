@@ -86,15 +86,34 @@ func TestOpenAIStreamFailedTempUnschedRule_UpstreamStatusMatchesRule(t *testing.
 	status, handled := svc.handleOpenAIStreamTerminalAccountSideEffects(nil, account, []byte(streamFailed503Payload),
 		"Upstream service temporarily unavailable", nil, "gpt-5.4")
 
-	require.Equal(t, http.StatusBadGateway, status, "the mapped failover status is unchanged")
+	require.Equal(t, http.StatusServiceUnavailable, status, "换号保留上游明确给出的 503")
 	require.True(t, handled)
 	require.Equal(t, 1, repo.tempCalls)
 	require.Empty(t, repo.modelScopes)
 	var state TempUnschedState
 	require.NoError(t, json.Unmarshal([]byte(repo.tempReason), &state))
-	require.Equal(t, http.StatusServiceUnavailable, state.StatusCode, "rules see the upstream status, not the mapped 502")
+	require.Equal(t, http.StatusServiceUnavailable, state.StatusCode, "停调规则记录明确的上游状态")
 	require.Equal(t, "temporarily unavailable", state.MatchedKeyword)
 	require.NotContains(t, state.ErrorMessage, "instructions", "only the error fields are matched and persisted")
+}
+
+func TestOpenAIStreamFailedTempUnschedRule_SeparateMappedStatus(t *testing.T) {
+	svc, repo := newStreamFailedTempUnschedService()
+	account := streamFailedTempUnschedAccount(PlatformOpenAI,
+		streamFailedTempUnschedRule(http.StatusUnprocessableEntity, "temporarily unavailable", TempUnschedScopeAccount))
+	payload := strings.Replace(streamFailed503Payload, `"status_code":503`, `"status_code":422`, 1)
+
+	status, handled := svc.handleOpenAIStreamTerminalAccountSideEffects(nil, account, []byte(payload), "", nil, "gpt-5.4")
+
+	require.Equal(t, http.StatusBadGateway, status, "未单独保留的状态仍按 502 换号")
+	require.True(t, handled)
+	require.Equal(t, 1, repo.tempCalls)
+	require.Empty(t, repo.modelScopes)
+	var state TempUnschedState
+	require.NoError(t, json.Unmarshal([]byte(repo.tempReason), &state))
+	require.Equal(t, http.StatusUnprocessableEntity, state.StatusCode)
+	require.Equal(t, "temporarily unavailable", state.MatchedKeyword)
+	require.NotContains(t, state.ErrorMessage, "instructions")
 }
 
 func TestOpenAIStreamFailedTempUnschedRule_DefaultScopeCoolsModel(t *testing.T) {
@@ -114,13 +133,15 @@ func TestOpenAIStreamFailedTempUnschedRule_NoMatchLeavesAccountAlone(t *testing.
 		"no_rules":         streamFailedTempUnschedAccount(PlatformOpenAI),
 		"keyword_mismatch": streamFailedTempUnschedAccount(PlatformOpenAI, streamFailedTempUnschedRule(http.StatusServiceUnavailable, "quota exhausted", TempUnschedScopeAccount)),
 		"status_mismatch":  streamFailedTempUnschedAccount(PlatformOpenAI, streamFailedTempUnschedRule(http.StatusBadGateway, "temporarily unavailable", TempUnschedScopeAccount)),
+		"instructions":     streamFailedTempUnschedAccount(PlatformOpenAI, streamFailedTempUnschedRule(http.StatusServiceUnavailable, "never match on instructions", TempUnschedScopeAccount)),
+		"other_platform":   streamFailedTempUnschedAccount(PlatformGrok, streamFailedTempUnschedRule(http.StatusServiceUnavailable, "temporarily unavailable", TempUnschedScopeAccount)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			svc, repo := newStreamFailedTempUnschedService()
 
 			status, handled := svc.handleOpenAIStreamTerminalAccountSideEffects(nil, account, []byte(streamFailed503Payload), "", nil, "gpt-5.4")
 
-			require.Equal(t, http.StatusBadGateway, status)
+			require.Equal(t, http.StatusServiceUnavailable, status)
 			require.False(t, handled)
 			require.Zero(t, repo.tempCalls)
 			require.Empty(t, repo.modelScopes)

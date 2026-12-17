@@ -2114,9 +2114,14 @@ func (s *OpenAIGatewayService) handleOpenAIStreamTerminalAccountSideEffects(
 	if model == "" {
 		model = firstNonEmpty(gjson.GetBytes(payload, "model").String(), gjson.GetBytes(payload, "response.model").String())
 	}
-	// 普通 503 只参与故障切换，沿用原来仅对容量降载执行账号侧处理的规则。
-	if statusCode == http.StatusServiceUnavailable && (account == nil || account.Platform != PlatformOpenAI || !isOpenAIUpstreamCapacityShedEvent(payload)) {
-		return statusCode, false
+	if statusCode == http.StatusServiceUnavailable {
+		if account == nil || account.Platform != PlatformOpenAI {
+			return statusCode, false
+		}
+		// 普通 503 默认只换号，仅执行管理员显式匹配的停调规则。容量降载仍走原来的专用处理。
+		if !isOpenAIUpstreamCapacityShedEvent(payload) {
+			return statusCode, s.applyOpenAIStreamFailureTempUnschedRules(ctx, account, statusCode, payload, model)
+		}
 	}
 	// Failures without a built-in account policy below still honor the
 	// administrator's temp-unschedulable rules, as their HTTP counterparts do.
