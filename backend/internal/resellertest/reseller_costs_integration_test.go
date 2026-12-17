@@ -210,4 +210,41 @@ func TestResellerGroupPricing(t *testing.T) {
 	require.Equal(t, "4.2", preview.Amount)
 	change(a, "unbind", service.ResellerChange{Targets: []service.ResellerTarget{{UserID: low, BindingID: binding, Remaining: "0"}}})
 	checkRate(low, 1.3)
+
+	t.Run("成本配置和可调倍率跟随分组管理排序", func(t *testing.T) {
+		change(a, "configure", service.ResellerChange{Share: "35", Costs: map[int64]string{gid: "1", second: "0.5"}})
+		groups := repository.NewGroupRepository(nil, db)
+		checkOrder := func(access service.ResellerAccess, resource string, want ...int64) {
+			t.Helper()
+			raw, e := s.Report(ctx, access, resource, service.ResellerFilter{UserID: high, Size: 500})
+			require.NoError(t, e)
+			var result struct {
+				Items []struct {
+					GroupID int64 `json:"group_id"`
+				}
+			}
+			require.NoError(t, json.Unmarshal(raw, &result))
+			var got []int64
+			for _, row := range result.Items {
+				if row.GroupID == gid || row.GroupID == second {
+					got = append(got, row.GroupID)
+				}
+			}
+			require.Equal(t, want, got, resource)
+		}
+		require.NoError(t, groups.UpdateSortOrders(ctx, []service.GroupSortOrderUpdate{
+			{ID: gid, SortOrder: 10}, {ID: second, SortOrder: 0},
+		}))
+		checkOrder(global, "groups", second, gid)
+		checkOrder(a, "groups", second, gid)
+		checkOrder(self, "rates", gid)
+		exec("INSERT INTO user_allowed_groups(user_id,group_id) VALUES($1,$2)", high, second)
+		checkOrder(self, "rates", second, gid)
+
+		// 修改后再次查询立即生效，相同排序值时按分组 ID 升序。
+		require.NoError(t, groups.UpdateSortOrders(ctx, []service.GroupSortOrderUpdate{{ID: gid, SortOrder: 0}}))
+		checkOrder(global, "groups", gid, second)
+		checkOrder(a, "groups", gid, second)
+		checkOrder(self, "rates", gid, second)
+	})
 }
