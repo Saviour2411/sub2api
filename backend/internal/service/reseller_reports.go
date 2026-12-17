@@ -115,7 +115,7 @@ func resellerReportQuery(a ResellerAccess, resource string, f ResellerFilter) st
             FROM groups g
             LEFT JOIN reseller_group_costs c ON c.reseller_id=$1 AND c.group_id=g.id
             LEFT JOIN reseller_global_costs shared ON shared.group_id=g.id
-            WHERE g.deleted_at IS NULL AND g.subscription_type='standard' ORDER BY g.id`
+            WHERE g.deleted_at IS NULL AND g.subscription_type='standard' ORDER BY g.sort_order ASC,g.id ASC`
 		case "audit":
 			return `SELECT id,actor_id,action,payload,result,created_at FROM reseller_audit_logs
                 WHERE reseller_id IS NOT DISTINCT FROM NULLIF($1,0) ORDER BY id DESC`
@@ -133,7 +133,9 @@ func resellerReportQuery(a ResellerAccess, resource string, f ResellerFilter) st
 	case "members":
 		return resellerMemberQuery
 	case "rates":
-		return `SELECT group_id,group_name,rate,cost,ceiling FROM reseller_rates WHERE reseller_id=$1 AND user_id=$3 ORDER BY group_id`
+		return `SELECT r.group_id,r.group_name,r.rate,r.cost,r.ceiling
+            FROM reseller_rates r JOIN groups g ON g.id=r.group_id
+            WHERE r.reseller_id=$1 AND r.user_id=$3 ORDER BY g.sort_order ASC,g.id ASC`
 	case "usage":
 		return resellerUsageQuery
 	case "stats":
