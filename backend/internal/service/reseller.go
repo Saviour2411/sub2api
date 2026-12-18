@@ -41,6 +41,8 @@ type ResellerChange struct {
 	Rate          string           `json:"rate,omitempty"`
 	Amount        string           `json:"amount,omitempty"`
 	Note          string           `json:"note,omitempty"`
+	Notes         *string          `json:"notes,omitempty"`
+	PreviousNotes string           `json:"previous_notes,omitempty"`
 	Share         string           `json:"share,omitempty"`
 	Costs         map[int64]string `json:"costs,omitempty"`
 	GlobalGroups  []int64          `json:"global_groups,omitempty"`
@@ -83,8 +85,11 @@ func (a ResellerAccess) check(ctx context.Context, tx *sql.Tx, write bool) error
 
 // 所有变更先校验角色及幂等键。请求正文与结果在业务事务一起提交，失败可安全重试。
 func (s *ResellerService) Change(ctx context.Context, a ResellerAccess, action, key string, in ResellerChange) (json.RawMessage, error) {
-	if !a.Admin && action != "balance" && action != "rate" {
+	if !a.Admin && action != "balance" && action != "rate" && action != "notes" {
 		return nil, infraerrors.Forbidden("RESELLER_ADMIN", "仅管理员可执行该操作")
+	}
+	if action == "notes" && in.Notes == nil {
+		return nil, resellerInvalid("请提交用户备注，清空时请传空字符串")
 	}
 	global := action == "global-costs"
 	if len(strings.TrimSpace(key)) < 8 || len(key) > 128 || a.ResellerID < 0 || (a.ResellerID == 0) != global || len(in.Note) > 500 {
@@ -160,6 +165,17 @@ func (s *ResellerService) Change(ctx context.Context, a ResellerAccess, action, 
 		err = e
 	case "rate":
 		err = updateResellerRate(ctx, tx, a.ResellerID, in)
+	case "notes":
+		if _, _, err = lockResellerMember(ctx, tx, a.ResellerID, in); err != nil {
+			return nil, err
+		}
+		// 与管理员共用用户备注，避免旧页面覆盖后来写入的内容。
+		var id int64
+		err = tx.QueryRowContext(ctx, `UPDATE users SET notes=$2,updated_at=now()
+            WHERE id=$1 AND notes=$3 RETURNING id`, in.UserID, *in.Notes, in.PreviousNotes).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, infraerrors.Conflict("RESELLER_NOTES_CHANGED", "用户备注已变更，请刷新后重新编辑")
+		}
 	case "preview":
 		result, err = previewReseller(ctx, tx, a, in.Cutoff)
 	case "settle":
