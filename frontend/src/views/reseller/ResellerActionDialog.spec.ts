@@ -1,6 +1,7 @@
 import { describe, it, vi, expect, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import Dialog from './ResellerActionDialog.vue'
+import History from './ResellerBalanceHistory.vue'
 import { csvContent } from '@/api/reseller'
 
 const { post, get } = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }))
@@ -10,13 +11,48 @@ vi.mock('@/composables/useStepUp', () => ({
   isStepUpCancelled: () => false
 }))
 vi.mock('@/components/auth/TotpStepUpDialog.vue', () => ({ default: { template: '<div />' } }))
-const stubs = { BaseDialog: { template: '<div><slot /></div>' } }
+const stubs = { BaseDialog: { template: '<div><slot /><slot name="footer" /></div>' } }
 const row = { reseller_id: 33, user_id: 4, binding_id: 7, remaining: '3.50000000', email: 'demo@example.invalid' }
 
 describe('代理资金操作', () => {
   beforeEach(() => {
     post.mockReset().mockResolvedValue({ data: {} })
     get.mockReset().mockResolvedValue({ data: { items: [], total: 0 } })
+  })
+  it('共享备注带原文和绑定编号，可清空且不提交资金操作备注', async () => {
+    const member = { ...row, notes: '管理员填写' }
+    const wrapper = mount(Dialog, { props: { mode: 'notes', agent: null, row: member }, global: { stubs } })
+    await flushPromises()
+    expect(wrapper.get('textarea').element.value).toBe(member.notes)
+    await wrapper.get('textarea').setValue('')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(post.mock.calls[0][0]).toBe('/reseller/notes')
+    expect(post.mock.calls[0][1]).toEqual({ user_id: 4, binding_id: 7, notes: '', previous_notes: member.notes })
+    expect(wrapper.emitted('done')).toHaveLength(1)
+  })
+  it('余额记录以用户视角显示金额，按绑定查询并在筛选时回到首页', async () => {
+    get.mockResolvedValue({ data: {
+      balance: '10', total_recharged: '8', has_more: true,
+      items: [{ kind: 'reseller_recover', amount: '-0.00000001', user_before: '10.00000001', user_after: '10', created_at: '2026-12-01T01:00:00Z' }]
+    } })
+    const wrapper = mount(History, { props: { agent: null, row }, global: { stubs } })
+    await flushPromises()
+    expect(get.mock.calls[0][0]).toBe('/reseller/balance-history')
+    expect(get.mock.calls[0][1].params).toMatchObject({ user_id: 4, binding_id: 7, page: 1 })
+    expect(wrapper.get('li').text()).toContain('-$0.00000001')
+    expect(wrapper.get('li').text()).toContain('$10.00000001 → $10.00')
+    await wrapper.findAll('button')[1].trigger('click')
+    await flushPromises()
+    expect(get.mock.calls[1][1].params.page).toBe(2)
+    get.mockRejectedValueOnce(new Error('用户不在当前代理名下'))
+    await wrapper.get('select').setValue('balance')
+    await flushPromises()
+    expect(get.mock.calls[2][1].params).toMatchObject({ kind: 'balance', page: 1 })
+    expect(wrapper.get('[role="alert"]').text()).toContain('用户不在当前代理名下')
+    expect(wrapper.find('li').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('$10.00')
+    expect(post).not.toHaveBeenCalled()
   })
   it('预览后仅提交结算单号', async () => {
     post.mockResolvedValueOnce({ data: { id: 17, amount: '11.66666667', requests: 2 } })

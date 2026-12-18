@@ -42,6 +42,12 @@
           </label>
           <button v-if="action === 'assign' && row.binding_id" type="button" class="text-red-600" @click="action = 'unbind'">改为解除绑定</button>
         </template>
+        <template v-else-if="action === 'notes'">
+          <label class="block">用户备注
+            <textarea v-model="notes" class="input mt-1" rows="5" placeholder="填写备注，留空保存可清除" />
+          </label>
+          <p class="text-gray-500 dark:text-gray-400">管理员和当前所属代理均可查看、修改此备注。转绑后新代理也可见。</p>
+        </template>
         <template v-else-if="action === 'allocate' || action === 'balance'">
           <label class="block">操作
             <select v-model="sign" class="input mt-1">
@@ -86,7 +92,7 @@
       <div class="flex justify-end gap-2 border-t border-gray-100 pt-4 dark:border-dark-700">
         <button type="button" class="btn btn-secondary" :disabled="saving" @click="close">取消</button>
         <button class="btn btn-primary" :disabled="loading || !ready || saving || (action === 'rate' && !current)">
-          {{ saving ? '处理中…' : editingCosts ? '保存配置' : action === 'preview' ? '预览结算' : '确认' + titles[action] }}
+          {{ saving ? '处理中…' : editingCosts ? '保存配置' : action === 'notes' ? '保存备注' : action === 'preview' ? '预览结算' : '确认' + titles[action] }}
         </button>
       </div>
     </form>
@@ -102,7 +108,7 @@ import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ResellerCostEditor from './ResellerCostEditor.vue'
 
-const titles = { allocate: '调额', balance: '调整余额', rate: '调整倍率', configure: '配置成本与分成', 'global-costs': '全局分组成本', bind: '批量绑定', unbind: '解绑', transfer: '转移', assign: '设置所属代理', preview: '收益结算', settle: '结算入账' }
+const titles = { allocate: '调额', balance: '调整余额', notes: '编辑用户备注', rate: '调整倍率', configure: '配置成本与分成', 'global-costs': '全局分组成本', bind: '批量绑定', unbind: '解绑', transfer: '转移', assign: '设置所属代理', preview: '收益结算', settle: '结算入账' }
 const props = defineProps<{ agent: number | null; row: ReportRow; mode: keyof typeof titles }>()
 const emit = defineEmits<{ close: []; done: [message?: string] }>()
 const action = ref(props.mode)
@@ -120,6 +126,7 @@ const total = ref(0)
 const amount = ref('')
 const sign = ref('')
 const note = ref('')
+const notes = ref(props.row.notes ?? '')
 const destination = ref(0)
 const editingCosts = computed(() => action.value === 'configure' || action.value === 'global-costs')
 const editor = ref<InstanceType<typeof ResellerCostEditor> | null>(null)
@@ -173,6 +180,8 @@ async function submit() {
   if (op === 'allocate' || op === 'balance') {
     if (!/^\d+(\.\d{1,8})?$/.test(amount.value) || Number(amount.value) <= 0) { error.value = '请填写正数，最多 8 位小数'; return }
     body = { user_id: row.user_id, binding_id: row.binding_id, amount: sign.value + amount.value, note: note.value }
+  } else if (op === 'notes') {
+    body = { user_id: row.user_id, binding_id: row.binding_id, notes: notes.value.trim(), previous_notes: row.notes ?? '' }
   } else if (op === 'rate') {
     if (!current.value) return
     body = { user_id: row.user_id, binding_id: row.binding_id, group_id: group.value, rate: rate.value }
@@ -201,6 +210,7 @@ async function submit() {
     const run = () => resellerAPI(target).change(op, body, operationKey)
     const result = await (target == null ? run() : stepUp.run(run))
     if (op === 'preview') { preview.value = result; action.value = 'settle' }
+    else if (op === 'notes') emit('done', '用户备注已保存')
     else if (op === 'global-costs') emit('done', '已保存全局成本，自动上调 ' + result.adjusted_rates + ' 条用户倍率')
     else emit('done')
   } catch (e) { if (!isStepUpCancelled(e)) error.value = (e as Error).message }

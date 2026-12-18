@@ -8,20 +8,37 @@ export interface ReportRow {
   binding_id?: number
   group_id?: number
   email?: string
+  notes?: string
   member?: string
   day?: string
   remaining?: string
   signup_code?: string | null
 }
 export interface Report { items: ReportRow[]; total: number }
+export interface MemberHistory {
+  balance: string
+  total_recharged: string
+  has_more: boolean
+  items: {
+    kind: string
+    created_at: string
+    amount: string
+    user_before: string | null
+    user_after: string | null
+  }[]
+}
 export type ReportParams = Record<string, string | number | undefined | number[]>
 export type Resource = 'agents' | 'totals' | 'overview' | 'members' | 'rates' | 'groups' | 'candidates' |
   'usage' | 'stats' | 'funds' | 'settlements' | 'items' | 'audit'
-export type Operation = 'configure' | 'global-costs' | 'bind' | 'transfer' | 'unbind' | 'allocate' | 'balance' | 'rate' | 'preview' | 'settle'
+export type Operation = 'configure' | 'global-costs' | 'bind' | 'transfer' | 'unbind' | 'allocate' | 'balance' | 'notes' | 'rate' | 'preview' | 'settle'
 export function resellerAPI(agent: number | null) {
   const prefix = agent === null ? '/reseller' : '/admin/resellers/' + agent
   const report = async (resource: Resource, params: ReportParams = {}) =>
     (await apiClient.get<Report>(prefix + '/' + resource, { params, paramsSerializer: { indexes: null } })).data
+  const balanceHistory = async (member: ReportRow, kind: string, page: number) =>
+    (await apiClient.get<MemberHistory>(prefix + '/balance-history', {
+      params: { user_id: member.user_id, binding_id: member.binding_id, kind, page, page_size: 10 }
+    })).data
   async function all(resource: Resource, params: ReportParams = {}) {
     const rows: ReportRow[] = []
     for (let page = 1; ; page++) {
@@ -35,7 +52,7 @@ export function resellerAPI(agent: number | null) {
       headers: { 'Idempotency-Key': key }
     })).data
   }
-  return { report, all, change }
+  return { report, all, change, balanceHistory }
 }
 
 export function beijingDate(offset = 0) {

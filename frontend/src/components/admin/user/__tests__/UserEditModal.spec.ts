@@ -74,7 +74,17 @@ describe('UserEditModal concurrency', () => {
 
     expect(showError).not.toHaveBeenCalled()
     expect(update).toHaveBeenCalledWith(7, expect.objectContaining({ concurrency: 0 }))
+    expect(update.mock.calls[0][1]).not.toHaveProperty('notes')
     expect(wrapper.emitted('success')).toBeTruthy()
+  })
+
+  it('管理员主动编辑时才提交与所属代理共用的备注', async () => {
+    const wrapper = mountModal(1)
+    expect(wrapper.text()).toContain('admin.users.notesHint')
+    await wrapper.get('textarea').setValue('客服跟进')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(update.mock.calls[0][1].notes).toBe('客服跟进')
   })
 
   it('still rejects a negative concurrency', async () => {

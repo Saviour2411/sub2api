@@ -36,7 +36,7 @@
         :code="summary.signup_code"
         :affiliate-enabled="app.cachedPublicSettings?.affiliate_enabled === true"
       />
-      <nav v-if="!listing" aria-label="代理功能" class="flex gap-5 overflow-x-auto border-b border-gray-200 dark:border-dark-700">
+      <nav v-if="!listing" aria-label="代理功能" class="grid grid-cols-3 gap-y-2 border-b border-gray-200 sm:flex sm:flex-wrap sm:gap-x-5 dark:border-dark-700">
         <button v-for="t in tabs" :key="t" :aria-current="tab === t ? 'page' : undefined"
           class="shrink-0 border-b-2 px-1 pb-3 text-sm font-medium"
           :class="tab === t ? 'border-primary-500 text-primary-600 dark:text-primary-400' : 'border-transparent text-gray-500 hover:text-primary-600'"
@@ -61,8 +61,9 @@
       </div>
       <section v-else class="card min-w-0 overflow-hidden">
         <form class="flex flex-wrap items-center gap-2 p-4" @submit.prevent="load(1)">
-          <h2 class="mr-auto text-base font-semibold">{{ tab === 'items' ? '结算单 #' + statement : labels[tab] }}</h2>
-          <input v-if="listing || tab === 'members'" v-model.trim="search" class="input !w-60" placeholder="搜索 ID、用户名或邮箱" />
+          <h2 class="mr-auto basis-full text-base font-semibold sm:basis-auto">{{ tab === 'items' ? '结算单 #' + statement : labels[tab] }}</h2>
+          <input v-if="listing || tab === 'members'" v-model.trim="search" aria-label="搜索用户" class="input min-w-0 flex-1 basis-40 sm:max-w-72"
+            :placeholder="listing ? '搜索 ID、用户名或邮箱' : 'ID、用户名、邮箱或备注'" />
           <template v-if="tab === 'usage' || tab === 'stats'">
             <select v-if="tab === 'stats'" v-model="dimension" class="input !w-auto" @change="load(1)">
               <option value="">分组日报</option><option value="day">按日期</option><option value="user">按用户</option><option value="group">按分组</option>
@@ -79,46 +80,53 @@
           <button v-if="admin && tab === 'members'" type="button" class="btn btn-primary" @click="open('bind')">绑定用户</button>
           <button v-if="tab === 'items'" type="button" class="btn btn-secondary" @click="go('settlements')">返回结算记录</button>
         </form>
-        <div class="overflow-x-auto">
-          <table :class="{ compact: tab === 'members' || listing }" class="w-full whitespace-nowrap text-left text-sm tabular-nums">
+        <div ref="report" class="report">
+          <table :class="{ compact }" class="w-full text-left text-sm tabular-nums">
             <thead class="bg-gray-50 text-xs font-medium text-gray-500 dark:bg-dark-800">
               <tr><th v-for="(label,k) in columns" :key="k">{{ label }}</th><th v-if="hasAction">操作</th></tr>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
               <tr v-for="(r,i) in rows" :key="i" class="hover:bg-gray-50 dark:hover:bg-dark-800">
-                <td v-for="(label,k) in columns" :key="k" :data-label="label" :class="{ 'text-emerald-600': k === 'earning', 'text-amber-600': k === 'pending' }">
+                <td v-for="(label,k) in columns" :key="k" :data-label="label" :class="{ 'text-emerald-600': k === 'earning', 'text-amber-600': k === 'pending', 'long-text': ['notes','email','payload','note'].includes(k) }">
                   <RouterLink v-if="listing && k === 'email'" :to="{query: {id:r.reseller_id}}" class="font-medium text-primary-600">{{ r.email }}</RouterLink>
+                  <button v-else-if="k === 'notes' && r.notes" class="line-clamp-2 whitespace-pre-wrap text-left hover:text-primary-600" :title="r.notes" @click="open('notes',r)">{{ r.notes }}</button>
                   <span v-else>{{ format(k,r[k]) }}</span>
                 </td>
-                <td v-if="hasAction" class="actions">
-                  <template v-if="listing">
-                    <RouterLink :to="{query: {id:r.reseller_id}}">详情</RouterLink>
-                    <button @click="open('configure',r)">配置</button><button @click="open('allocate',r)">调额</button><button @click="open('preview',r)">结算</button>
-                  </template>
-                  <template v-else-if="tab === 'members'">
-                    <button @click="open('balance',r)">余额</button><button @click="open('rate',r)">倍率</button>
-                    <button @click="drill(r)">用量</button>
-                    <button v-if="admin" @click="open('transfer',r)">转移</button>
-                    <button v-if="admin" class="text-red-600" @click="open('unbind',r)">解绑</button>
-                  </template>
-                  <button v-else-if="tab === 'settlements'" @click="statement = Number(r.id); go('items')">结算明细</button>
-                  <button v-else-if="!r.member || r.user_id" @click="drill(r)">逐笔记录</button>
+                <td v-if="hasAction" class="action-cell">
+                  <div class="actions text-teal-700 dark:text-teal-300">
+                    <template v-if="listing">
+                      <RouterLink :to="{query: {id:r.reseller_id}}">详情</RouterLink>
+                      <button @click="open('configure',r)">配置</button><button @click="open('allocate',r)">调额</button><button @click="open('preview',r)">结算</button>
+                    </template>
+                    <template v-else-if="tab === 'members'">
+                      <button @click="open('notes',r)">备注</button>
+                      <button @click="open('balance',r)">余额</button>
+                      <button @click="open('balance-history',r)">余额记录</button>
+                      <button @click="open('rate',r)">倍率</button>
+                      <button @click="drill(r)">用量</button>
+                      <button v-if="admin" @click="open('transfer',r)">转移</button>
+                      <button v-if="admin" class="text-red-600" @click="open('unbind',r)">解绑</button>
+                    </template>
+                    <button v-else-if="tab === 'settlements'" @click="statement = Number(r.id); go('items')">结算明细</button>
+                    <button v-else-if="!r.member || r.user_id" @click="drill(r)">逐笔记录</button>
+                  </div>
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
         <p v-if="!rows.length" class="py-14 text-center text-sm text-gray-500">{{ loading ? '正在查询…' : '暂无记录' }}</p>
-        <div class="flex items-center justify-between border-t border-gray-100 px-4 py-3 text-sm dark:border-dark-700">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-4 py-3 text-sm dark:border-dark-700">
           <span>共 {{ total }} 条</span>
-          <div class="flex items-center gap-3">
+          <div class="flex flex-wrap items-center gap-3">
             <button class="btn btn-secondary" :disabled="page === 1 || loading" @click="load(page-1)">上一页</button>
             <span>{{ page }} / {{ Math.max(1,Math.ceil(total/25)) }}</span>
             <button class="btn btn-secondary" :disabled="page*25 >= total || loading" @click="load(page+1)">下一页</button>
           </div>
         </div>
       </section>
-      <ResellerActionDialog v-if="dialog" :mode="dialog.mode" :row="dialog.row" :agent="dialog.agent" @close="close" @done="done" />
+      <ResellerBalanceHistory v-if="dialog?.mode === 'balance-history'" :row="dialog.row" :agent="dialog.agent" @close="close" />
+      <ResellerActionDialog v-else-if="dialog" :mode="dialog.mode" :row="dialog.row" :agent="dialog.agent" @close="close" @done="done" />
     </div>
   </AppLayout>
 </template>
@@ -126,12 +134,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useElementSize } from '@vueuse/core'
 import { Chart as ChartJS, CategoryScale, LinearScale, LineElement, PointElement, Legend, Tooltip } from 'chart.js'
 import { Line } from 'vue-chartjs'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import { useAppStore } from '@/stores/app'
 import { resellerAPI, beijingDate, usd, csvContent, type Operation, type Resource, type ReportRow, type ReportParams } from '@/api/reseller'
 import ResellerActionDialog from './ResellerActionDialog.vue'
+import ResellerBalanceHistory from './ResellerBalanceHistory.vue'
 import ResellerSignupLink from './ResellerSignupLink.vue'
 
 ChartJS.register(CategoryScale, LinearScale, LineElement, PointElement, Legend, Tooltip)
@@ -148,7 +158,7 @@ const labels: Record<string,string> = {
   agents: '代理总数', members: '名下用户', available: '可分配余额', today_spend: '今日消费', today: '今日收益',
   yesterday: '昨日收益', month_earning: '本月收益', cumulative: '累计收益', paid: '已结算收益', pending: '待结算收益',
   overview: '经营概览', usage: '使用记录', stats: '收益统计', funds: '资金流水', settlements: '结算记录', audit: '操作审计',
-  reseller_id: '代理 ID', email: '邮箱', username: '用户名', user_id: '用户 ID', member: '用户', status: '状态', share: '分成比例',
+  reseller_id: '代理 ID', email: '邮箱', username: '用户名', notes: '用户备注', user_id: '用户 ID', member: '用户', status: '状态', share: '分成比例',
   day: '日期', group_id: '分组 ID', group_name: '分组', rate: '倍率', base_rate: '基础倍率', cost: '成本倍率',
   requests: '请求数', tokens: 'Token', images: '图片', videos: '视频', video_seconds: '视频秒数', spend: '消费', quota: '订阅抵扣',
   profit: '共同收益', earning: '代理收益', started_at: '绑定时间', binding_source: '绑定来源', balance: '账户余额', recoverable: '可回收上限',
@@ -163,7 +173,7 @@ const metrics = computed(() => listing.value
 const adminColumns = 'reseller_id email members available today_spend today pending cumulative share status'
 const fields: Partial<Record<Resource,string>> = {
   agents: adminColumns,
-  members: 'user_id username email balance recoverable started_at binding_source spend earning',
+  members: 'user_id username email notes balance recoverable spend earning started_at binding_source',
   usage: 'booked_at user_id group_id group_name model amount earning base_rate cost share input_tokens output_tokens cache_read cache_write images videos video_seconds quota overdraft below_cost settlement_id',
   funds: 'created_at kind user_id amount before_amount after_amount note',
   settlements: 'id confirmed_at first_day last_day amount spend users_count groups_count requests',
@@ -192,6 +202,10 @@ const columns = computed<Record<string,string>>(() => {
   const value = fields[tab.value] || keys + ' requests tokens images videos spend quota profit earning'
   return Object.fromEntries(value.split(' ').map(k => [k,labels[k]]))
 })
+// 按侧栏开合后的实际宽度切换布局。用量和多维日报的列更多。
+const report = ref<HTMLElement | null>(null)
+const { width: reportWidth } = useElementSize(report)
+const compact = computed(() => reportWidth.value < (Object.keys(columns.value).length > 11 ? 1920 : 1216))
 const hasAction = computed(() => ['agents','members','stats','settlements'].includes(tab.value))
 const chartOptions = { responsive:true, maintainAspectRatio:false, interaction: { mode:'index' as const, intersect:false }, scales:{y:{beginAtZero:true}} }
 const chart = computed(() => {
@@ -203,7 +217,7 @@ const chart = computed(() => {
   ]}
 })
 const money = new Set('balance available today_spend today pending cumulative recoverable spend profit earning amount quota before_amount after_amount'.split(' '))
-const actionLabels: Record<string,string> = { signup_bind:'注册自动绑定',signup:'注册链接',manual:'管理员操作',grant:'发放',recover:'回收',allocate:'管理员调额',settlement:'收益结算',bind:'绑定',transfer:'转移',unbind:'解绑',balance:'调整余额',rate:'调整倍率',configure:'修改配置',preview:'结算预览',settle:'结算入账',active:'启用',disabled:'停用' }
+const actionLabels: Record<string,string> = { signup_bind:'注册自动绑定',signup:'注册链接',manual:'管理员操作',grant:'发放',recover:'回收',allocate:'管理员调额',settlement:'收益结算',bind:'绑定',transfer:'转移',unbind:'解绑',balance:'调整余额',notes:'修改用户备注',rate:'调整倍率',configure:'修改配置',preview:'结算预览',settle:'结算入账',active:'启用',disabled:'停用' }
 function format(k:string,v:ReportRow[string]) {
   if (v == null || v === '') return '—'
   if (money.has(k)) return usd(v)
@@ -214,7 +228,7 @@ function format(k:string,v:ReportRow[string]) {
   if (k === 'payload') return JSON.stringify(v)
   return v
 }
-type Mode = Operation | 'assign'
+type Mode = Operation | 'assign' | 'balance-history'
 const dialog = ref<{ mode:Mode; row:ReportRow; agent:number|null } | null>(null)
 function open(mode:Mode,row = summary.value) {
   dialog.value = {mode,row,agent:listing.value ? (row.reseller_id || 0) : agent.value}
@@ -296,16 +310,35 @@ async function download() {
 <style scoped>
 .reseller { min-width: 0; max-width: 100%; }
 .highlight { background: linear-gradient(120deg,#124e60,#107b73); color:white; border-radius: 12px; }
-@media (max-width: 760px) {
-  .compact, .compact tbody, .compact tr { display: block; }
-  .compact thead { display: none; }
-  .compact tr { padding: .75rem 1rem; }
-  .compact td { display: flex; justify-content: space-between; gap: 1rem; padding: .3rem 0; white-space: normal; overflow-wrap: anywhere; }
-  .compact td[data-label]::before { content: attr(data-label); flex-shrink: 0; color: #748598; }
-  .compact .actions { flex-wrap: wrap; justify-content: flex-start; gap: 1rem; padding-top: .75rem; }
-  .compact .actions > * { margin-right: 0; padding: .35rem 0; }
+th,td { padding: .75rem; overflow-wrap: anywhere; }
+th { white-space: nowrap; }
+.long-text { max-width: 15rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .25rem; }
+.actions > * {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.5rem;
+  padding: 0 .5rem;
+  font-weight: 500;
+  white-space: nowrap;
 }
-th,td { padding: .875rem 1rem; }
-.actions > * { margin-right: .875rem; font-weight: 500; color: #0e948a; }
+.actions > *:hover { text-decoration: underline; }
+.compact, .compact tbody { display: block; }
+.compact thead { display: none; }
+.compact tr {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%, 9rem),1fr));
+  gap: .75rem 1rem;
+  padding: 1rem;
+}
+.compact td { min-width: 0; max-width: none; padding: 0; }
+.compact td[data-label]::before { display: block; content: attr(data-label); font-size: .75rem; color: #748598; }
+.compact .action-cell { grid-column: 1 / -1; }
+.compact .actions > * { background: rgb(13 148 136 / 7%); border-radius: .375rem; min-width: 2.75rem; }
+@media (max-width: 639px) {
+  .compact tr { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .compact .long-text { grid-column: 1 / -1; }
+}
 button:disabled { cursor: not-allowed; opacity: .48; }
 </style>

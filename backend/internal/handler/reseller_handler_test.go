@@ -18,6 +18,10 @@ func TestResellerEndpointBoundaries(t *testing.T) {
 		admin              bool
 	}{
 		{"user", "/usage", "GET", false},
+		{"user", "/balance-history", "GET", false},
+		{"user", "/notes", "POST", false},
+		{"reseller", "/1/balance-history", "GET", true},
+		{"reseller", "/1/notes", "POST", true},
 		{"admin", "/usage", "GET", false},
 		{"reseller", "/1/members", "GET", true},
 		{"reseller", "/audit", "GET", false},
