@@ -30,15 +30,18 @@ func scanCustomization(row interface{ Scan(...any) error }) (*service.UserCustom
 	return &item, err
 }
 
-func (r *userCustomizationRepository) List(ctx context.Context, search string, page, size int) ([]service.UserCustomization, int64, error) {
+func (r *userCustomizationRepository) List(ctx context.Context, search string, page, size int, sortOrder string) ([]service.UserCustomization, int64, error) {
 	filter := `u.deleted_at IS NULL AND ($1 = '' OR u.username ILIKE '%' || $1 || '%' OR u.email ILIKE '%' || $1 || '%' OR u.id::text = $1)`
 	var total int64
 	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users u WHERE `+filter, search).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := r.db.QueryContext(ctx, `SELECT `+customizationColumns+`
+	query := `SELECT ` + customizationColumns + `
         FROM users u LEFT JOIN user_customizations c ON c.user_id = u.id
-        WHERE `+filter+` ORDER BY u.id DESC LIMIT $2 OFFSET $3`, search, size, (page-1)*size)
+        WHERE ` + filter + ` ORDER BY COALESCE(c.auto_credit_enabled,FALSE) DESC,
+        CASE WHEN $4='asc' THEN u.balance END ASC,CASE WHEN $4='desc' THEN u.balance END DESC,u.id DESC
+        LIMIT $2 OFFSET $3`
+	rows, err := r.db.QueryContext(ctx, query, search, size, (page-1)*size, sortOrder)
 	if err != nil {
 		return nil, 0, err
 	}

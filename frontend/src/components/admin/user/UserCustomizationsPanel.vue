@@ -39,7 +39,11 @@
       <div class="overflow-x-auto" :aria-busy="loading">
         <table class="w-full min-w-[780px] text-left text-sm">
           <thead class="border-y border-gray-200 text-xs text-gray-500 dark:border-dark-700">
-            <tr><th class="p-3">{{ t('userCustomization.user') }}</th><th class="p-3">{{ t('balanceQuery.balance') }}</th><th class="p-3">{{ t('userCustomization.queryLink') }}</th><th class="p-3">{{ t('userCustomization.autoCredit') }}</th><th class="p-3">{{ t('common.actions') }}</th></tr>
+            <tr><th class="p-3">{{ t('userCustomization.user') }}</th><th class="p-3" :aria-sort="sortOrder === 'desc' ? 'descending' : 'ascending'">
+              <button type="button" class="inline-flex items-center gap-1" :aria-label="t('userCustomization.sortBalance')" @click="toggleBalanceSort">
+                {{ t('balanceQuery.balance') }}<Icon :name="sortOrder === 'desc' ? 'arrowDown' : 'arrowUp'" size="xs" />
+              </button>
+            </th><th class="p-3">{{ t('userCustomization.queryLink') }}</th><th class="p-3">{{ t('userCustomization.autoCredit') }}</th><th class="p-3">{{ t('common.actions') }}</th></tr>
           </thead>
           <tbody class="divide-y divide-gray-100 dark:divide-dark-700">
             <tr v-for="user in users" :key="user.user_id" :data-test="`custom-user-${user.user_id}`">
@@ -117,6 +121,7 @@ const users = ref<UserCustomization[]>([])
 const methods = ref<UserPaymentMethod[]>([])
 const search = ref('')
 const page = ref(1)
+const sortOrder = ref<'asc' | 'desc'>('desc')
 const total = ref(0)
 const loading = ref(false)
 const loadFailed = ref(false)
@@ -145,10 +150,15 @@ async function loadUsers() {
   loading.value = true
   loadFailed.value = false
   try {
-    const result = await api.list(search.value.trim(), page.value)
+    const result = await api.list(search.value.trim(), page.value, sortOrder.value)
     if (version === requestVersion) { users.value = result.items; total.value = result.total }
   } catch { if (version === requestVersion) loadFailed.value = true }
   finally { if (version === requestVersion) loading.value = false }
+}
+function toggleBalanceSort() {
+  sortOrder.value = sortOrder.value === 'desc' ? 'asc' : 'desc'
+  page.value = 1
+  void loadUsers()
 }
 async function loadMethods() {
   methodsLoading.value = true

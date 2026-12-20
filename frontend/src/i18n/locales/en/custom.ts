@@ -8,6 +8,7 @@ export default {
     title: 'User customizations', paymentMethods: 'Shared payment instructions', methodKey: 'Name, e.g. Binance ID', methodValue: 'Payment details',
     noPaymentMethods: 'No payment instructions configured', moveUp: 'Move up', moveDown: 'Move down', search: 'Search username, email or user ID',
     user: 'User', queryLink: 'Query link', autoCredit: 'Automatic credit', noUsers: 'No users', totalUsers: '{count} users',
+    sortBalance: 'Toggle balance sort',
     linkActive: 'Enabled', linkDisabled: 'Disabled', noLink: 'Not generated', copyLink: 'Copy query link', generateLink: 'Generate link',
     disableLink: 'Disable', enableLink: 'Enable', resetLink: 'Reset link', configure: 'Credit settings',
     threshold: 'Balance threshold', amount: 'One-time credit amount', used: 'Used this cycle', ready: 'Ready', off: 'Disabled',

@@ -104,6 +104,7 @@
                       <button @click="open('balance-history',r)">余额记录</button>
                       <button @click="open('rate',r)">倍率</button>
                       <button @click="drill(r)">用量</button>
+                      <button v-if="admin" :disabled="!r.has_pending" :class="!r.has_pending ? 'text-gray-400' : ''" @click="r.has_pending && open('member-preview',r)">{{ r.has_pending ? '单独结算' : '已结清' }}</button>
                       <button v-if="admin" @click="open('transfer',r)">转移</button>
                       <button v-if="admin" class="text-red-600" @click="open('unbind',r)">解绑</button>
                     </template>
@@ -161,11 +162,11 @@ const labels: Record<string,string> = {
   reseller_id: '代理 ID', email: '邮箱', username: '用户名', notes: '用户备注', user_id: '用户 ID', member: '用户', status: '状态', share: '分成比例',
   day: '日期', group_id: '分组 ID', group_name: '分组', rate: '倍率', base_rate: '基础倍率', cost: '成本倍率',
   requests: '请求数', tokens: 'Token', images: '图片', videos: '视频', video_seconds: '视频秒数', spend: '消费', quota: '订阅抵扣',
-  profit: '共同收益', earning: '代理收益', started_at: '绑定时间', binding_source: '绑定来源', balance: '账户余额', recoverable: '可回收上限',
+  profit: '共同收益', earning: '累计收益', started_at: '绑定时间', binding_source: '绑定来源', balance: '账户余额', recoverable: '可回收上限',
   amount: '金额', created_at: '时间', before_amount: '变动前', after_amount: '变动后', kind: '类型', note: '备注', id: '编号', actor_id: '操作人 ID',
   booked_at: '入账时间', input_tokens: '输入', output_tokens: '输出', cache_read: '缓存读取', cache_write: '缓存写入',
   model: '请求模型', overdraft: '透支', below_cost: '倍率异常', settlement_id: '结算单', first_day: '起始日期', last_day: '截止日期',
-  users_count: '用户数', groups_count: '分组数', confirmed_at: '结算时间', action: '操作', payload: '详情', items: '结算明细'
+  users_count: '用户数', groups_count: '分组数', confirmed_at: '结算时间', scope: '结算范围', action: '操作', payload: '详情', items: '结算明细'
 }
 const metrics = computed(() => listing.value
   ? ['available','agents','members','today_spend','today','pending','paid','cumulative']
@@ -173,10 +174,10 @@ const metrics = computed(() => listing.value
 const adminColumns = 'reseller_id email members available today_spend today pending cumulative share status'
 const fields: Partial<Record<Resource,string>> = {
   agents: adminColumns,
-  members: 'user_id username email notes balance recoverable spend earning started_at binding_source',
+  members: 'user_id username email notes balance recoverable spend earning paid pending started_at binding_source',
   usage: 'booked_at user_id group_id group_name model amount earning base_rate cost share input_tokens output_tokens cache_read cache_write images videos video_seconds quota overdraft below_cost settlement_id',
   funds: 'created_at kind user_id amount before_amount after_amount note',
-  settlements: 'id confirmed_at first_day last_day amount spend users_count groups_count requests',
+  settlements: 'id confirmed_at scope user_id member first_day last_day amount spend users_count groups_count requests',
   audit: 'created_at actor_id action payload'
 }
 const summary = ref<ReportRow>({})
@@ -216,11 +217,12 @@ const chart = computed(() => {
     {label:'收益（美元）',data:series('earning'),borderColor:'#0eaa84',backgroundColor:'#0eaa84',tension:0.25}
   ]}
 })
-const money = new Set('balance available today_spend today pending cumulative recoverable spend profit earning amount quota before_amount after_amount'.split(' '))
+const money = new Set('balance available today_spend today pending cumulative recoverable spend profit earning paid amount quota before_amount after_amount'.split(' '))
 const actionLabels: Record<string,string> = { signup_bind:'注册自动绑定',signup:'注册链接',manual:'管理员操作',grant:'发放',recover:'回收',allocate:'管理员调额',settlement:'收益结算',bind:'绑定',transfer:'转移',unbind:'解绑',balance:'调整余额',notes:'修改用户备注',rate:'调整倍率',configure:'修改配置',preview:'结算预览',settle:'结算入账',active:'启用',disabled:'停用' }
 function format(k:string,v:ReportRow[string]) {
   if (v == null || v === '') return '—'
   if (money.has(k)) return usd(v)
+  if (k === 'scope') return v === 'member' ? '单个用户' : '整体结算'
   if (k === 'share') return v + '%'
   if (k.endsWith('_at')) return new Date(String(v)).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})
   if (typeof v === 'boolean') return v ? '是' : '否'

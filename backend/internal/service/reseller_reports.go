@@ -47,14 +47,33 @@ const resellerSummary = `SELECT p.reseller_id,u.username,u.email,u.status,p.shar
     ) s ON p.reseller_id=s.reseller_id
     WHERE ($1=0 OR p.reseller_id=$1) AND ($1<>0 OR (u.role='reseller' AND u.deleted_at IS NULL))
     AND ($2='' OR u.email ILIKE '%'||$2||'%' OR u.username ILIKE '%'||$2||'%' OR u.id::text=$2)`
-const resellerMemberQuery = `SELECT u.id user_id,u.email,u.username,u.notes,u.status,u.balance,b.id binding_id,b.started_at,b.remaining::text remaining,
-    CASE WHEN EXISTS(SELECT 1 FROM reseller_audit_logs a WHERE a.actor_id=u.id AND a.op_key='signup:'||b.id
-         AND a.reseller_id=b.reseller_id AND a.action='signup_bind') THEN 'signup' ELSE 'manual' END binding_source,
-    greatest(0,least(u.balance,b.remaining-u.frozen_balance)) recoverable,coalesce(s.spend,0) spend,coalesce(s.earning,0) earning
+
+// 先分页再关联流水。整体结算单可能包含多位用户，按逐笔明细归集，不能把整单入账金额算给成员。
+const resellerMemberQuery = `WITH matched AS MATERIALIZED (
+    SELECT b.id binding_id
     FROM reseller_bindings b JOIN users u ON b.user_id=u.id
-    LEFT JOIN (SELECT binding_id,sum(amount) spend,sum(earning) earning FROM ` + resellerDaily + ` d GROUP BY binding_id) s ON s.binding_id=b.id
-    WHERE b.reseller_id=$1 AND b.ended_at IS NULL AND ($3=0 OR b.user_id=$3)
-    AND ($2='' OR u.email ILIKE '%'||$2||'%' OR u.username ILIKE '%'||$2||'%' OR u.notes ILIKE '%'||$2||'%' OR u.id::text=$2) ORDER BY b.id DESC`
+    WHERE b.reseller_id=$1 AND b.ended_at IS NULL AND ($3::bigint=0 OR b.user_id=$3)
+    AND ($2::text='' OR u.email ILIKE '%'||$2||'%' OR u.username ILIKE '%'||$2||'%' OR u.notes ILIKE '%'||$2||'%' OR u.id::text=$2)
+), page AS MATERIALIZED (
+    SELECT binding_id FROM matched ORDER BY binding_id DESC LIMIT $4 OFFSET $5
+), sums AS (
+    SELECT l.binding_id,sum(l.amount) spend,sum(l.earning) earning,
+        sum(l.earning) FILTER (WHERE i.usage_id IS NOT NULL) paid,
+        sum(l.earning) FILTER (WHERE i.usage_id IS NULL AND l.earning>0) pending
+    FROM page p JOIN reseller_usage_ledger l ON l.binding_id=p.binding_id
+    LEFT JOIN reseller_settlement_items i ON i.usage_id=l.id
+    WHERE l.reseller_id=$1 GROUP BY l.binding_id
+), members AS (
+    SELECT u.id user_id,u.email,u.username,u.notes,u.status,u.balance,b.id binding_id,b.started_at,b.remaining::text remaining,
+        CASE WHEN EXISTS(SELECT 1 FROM reseller_audit_logs a WHERE a.actor_id=u.id AND a.op_key='signup:'||b.id
+             AND a.reseller_id=b.reseller_id AND a.action='signup_bind') THEN 'signup' ELSE 'manual' END binding_source,
+        greatest(0,least(u.balance,b.remaining-u.frozen_balance)) recoverable,coalesce(s.spend,0) spend,
+        coalesce(s.earning,0) earning,coalesce(s.paid,0) paid,coalesce(s.pending,0) pending,s.pending IS NOT NULL has_pending
+    FROM page p JOIN reseller_bindings b ON b.id=p.binding_id JOIN users u ON u.id=b.user_id
+    LEFT JOIN sums s ON s.binding_id=b.id
+)
+SELECT json_build_object('items',coalesce(json_agg(m ORDER BY m.binding_id DESC),'[]'::json),
+    'total',(SELECT count(*) FROM matched)) FROM members m`
 
 // 只用当前绑定鉴权，历史按用户取全期。对外只投影金额、时间和类型，不传兑换码、支付详情、历任代理或流水备注。
 const resellerMemberHistoryQuery = `WITH movements AS (
@@ -197,8 +216,12 @@ func resellerReportQuery(a ResellerAccess, resource string, f ResellerFilter) st
         CASE WHEN $8 THEN l.user_before END user_before, CASE WHEN $8 THEN l.user_after END user_after FROM reseller_balance_ledger l LEFT JOIN reseller_bindings b ON b.id=l.binding_id
         WHERE l.reseller_id=$1 ORDER BY l.id DESC`
 	case "settlements":
-		return `SELECT id,first_day,last_day,cutoff,amount,spend,requests,users_count,groups_count,confirmed_at
-        FROM reseller_settlements WHERE reseller_id=$1 AND confirmed_at IS NOT NULL ORDER BY id DESC`
+		return `SELECT s.id,s.first_day,s.last_day,s.cutoff,s.amount,s.spend,s.requests,s.users_count,s.groups_count,s.confirmed_at,
+        CASE WHEN s.binding_id IS NULL THEN 'all' ELSE 'member' END scope,
+        CASE WHEN $8 OR b.ended_at IS NULL THEN b.user_id END user_id,
+        CASE WHEN NOT $8 AND b.ended_at IS NOT NULL THEN '历史用户 #'||b.id END member
+        FROM reseller_settlements s LEFT JOIN reseller_bindings b ON b.id=s.binding_id AND b.reseller_id=s.reseller_id
+        WHERE s.reseller_id=$1 AND s.confirmed_at IS NOT NULL ORDER BY s.id DESC`
 	}
 	return ""
 }
@@ -238,7 +261,9 @@ func (s *ResellerService) Report(ctx context.Context, a ResellerAccess, resource
 		return nil, err
 	}
 	var data json.RawMessage
-	if resource == "balance-history" {
+	if resource == "members" {
+		err = tx.QueryRowContext(ctx, q, a.ResellerID, f.Search, f.UserID, f.Size, (f.Page-1)*f.Size).Scan(&data)
+	} else if resource == "balance-history" {
 		err = tx.QueryRowContext(ctx, q, a.ResellerID, f.UserID, f.BindingID, f.Kind, f.Size, (f.Page-1)*f.Size).Scan(&data)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, infraerrors.Forbidden("RESELLER_MEMBER", "用户不在当前代理名下")

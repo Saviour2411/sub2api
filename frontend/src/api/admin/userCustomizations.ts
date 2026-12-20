@@ -24,8 +24,8 @@ const base = '/admin/custom-features/user-customizations'
 const writeOptions = () => ({ headers: { 'Idempotency-Key': `user-customization-${crypto.randomUUID()}` } })
 
 export default {
-  async list(search = '', page = 1): Promise<PaginatedResponse<UserCustomization>> {
-    return (await apiClient.get<PaginatedResponse<UserCustomization>>(base, { params: { search, page, page_size: 20 } })).data
+  async list(search = '', page = 1, sortOrder: 'asc' | 'desc' = 'desc'): Promise<PaginatedResponse<UserCustomization>> {
+    return (await apiClient.get<PaginatedResponse<UserCustomization>>(base, { params: { search, page, page_size: 20, sort_order: sortOrder } })).data
   },
   async save(id: number, input: UserCreditSettings): Promise<UserCustomization> {
     return (await apiClient.put<UserCustomization>(`${base}/${id}`, input, writeOptions())).data

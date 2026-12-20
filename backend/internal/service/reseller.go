@@ -176,10 +176,20 @@ func (s *ResellerService) Change(ctx context.Context, a ResellerAccess, action, 
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, infraerrors.Conflict("RESELLER_NOTES_CHANGED", "用户备注已变更，请刷新后重新编辑")
 		}
-	case "preview":
-		result, err = previewReseller(ctx, tx, a, in.Cutoff)
-	case "settle":
-		err = settleReseller(ctx, tx, a, in.SettlementID)
+	case "preview", "member-preview":
+		if action == "member-preview" {
+			if in.UserID <= 0 || in.BindingID <= 0 {
+				return nil, resellerInvalid("请选择当前绑定的用户")
+			}
+		} else if in.UserID != 0 || in.BindingID != 0 {
+			return nil, resellerInvalid("整体结算不能指定用户")
+		}
+		result, err = previewReseller(ctx, tx, a, in)
+	case "settle", "member-settle":
+		if in.SettlementID <= 0 || in.UserID != 0 || in.BindingID != 0 || in.Cutoff != "" {
+			return nil, resellerInvalid("请使用预览生成的结算单确认")
+		}
+		err = settleReseller(ctx, tx, a, in.SettlementID, action == "member-settle")
 	default:
 		return nil, resellerInvalid("不支持的代理操作")
 	}

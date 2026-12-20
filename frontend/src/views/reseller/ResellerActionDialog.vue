@@ -3,10 +3,12 @@
     <form class="space-y-4 text-sm" @submit.prevent="submit">
       <div v-if="action !== 'global-costs'" class="rounded-xl bg-gray-50 px-4 py-3 dark:bg-dark-800">
         <div class="break-all font-medium">{{ row.email || ('代理 #' + agent) }}</div>
+        <div v-if="action === 'member-preview' || action === 'member-settle'" class="mt-1 text-gray-500">代理 #{{ agent }} · 用户 ID {{ row.user_id }}</div>
         <div v-if="action === 'balance'" class="mt-1 text-gray-500">
           用户余额 {{ usd(row.balance) }} · 可回收上限 {{ usd(row.recoverable) }}
         </div>
         <div v-else-if="action === 'allocate'" class="mt-1 text-gray-500">当前可分配 {{ usd(row.available) }}</div>
+        <div v-else-if="action === 'member-preview'" class="mt-1 text-amber-600">当前待结算收益 {{ usd(row.pending) }}</div>
       </div>
       <p v-if="loading">正在加载…</p>
       <template v-else-if="ready">
@@ -70,7 +72,7 @@
           </label>
           <p v-else>没有可调整的余额分组。未配置成本的分组按原倍率计费，不参与分成。</p>
         </template>
-        <template v-else-if="action === 'preview'">
+        <template v-else-if="action === 'preview' || action === 'member-preview'">
           <label class="block">结算范围
             <select v-model="byDay" class="input mt-1">
               <option :value="false">结清至今</option><option :value="true">按截止日期</option>
@@ -87,12 +89,20 @@
             <p class="text-lg font-semibold text-primary-600">转入可分配余额 {{ usd(preview.amount) }}</p>
           </div>
         </template>
+        <template v-else-if="action === 'member-settle'">
+          <div class="space-y-2">
+            <p>用户 {{ row.email }}（ID {{ row.user_id }}）</p>
+            <p>结算单 #{{ preview.id }} {{ preview.first_day }} 至 {{ preview.last_day }}</p>
+            <p>{{ preview.requests }} 笔消费 · 参与分成的消费 {{ usd(preview.spend) }}</p>
+            <p class="text-lg font-semibold text-primary-600">转入代理可分配余额 {{ usd(preview.amount) }}</p>
+          </div>
+        </template>
       </template>
       <p v-if="error" role="alert" class="break-words text-red-600">{{ error }}</p>
       <div class="flex justify-end gap-2 border-t border-gray-100 pt-4 dark:border-dark-700">
         <button type="button" class="btn btn-secondary" :disabled="saving" @click="close">取消</button>
         <button class="btn btn-primary" :disabled="loading || !ready || saving || (action === 'rate' && !current)">
-          {{ saving ? '处理中…' : editingCosts ? '保存配置' : action === 'notes' ? '保存备注' : action === 'preview' ? '预览结算' : '确认' + titles[action] }}
+          {{ saving ? '处理中…' : editingCosts ? '保存配置' : action === 'notes' ? '保存备注' : action === 'preview' || action === 'member-preview' ? '预览结算' : '确认' + titles[action] }}
         </button>
       </div>
     </form>
@@ -108,7 +118,7 @@ import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ResellerCostEditor from './ResellerCostEditor.vue'
 
-const titles = { allocate: '调额', balance: '调整余额', notes: '编辑用户备注', rate: '调整倍率', configure: '配置成本与分成', 'global-costs': '全局分组成本', bind: '批量绑定', unbind: '解绑', transfer: '转移', assign: '设置所属代理', preview: '收益结算', settle: '结算入账' }
+const titles = { allocate: '调额', balance: '调整余额', notes: '编辑用户备注', rate: '调整倍率', configure: '配置成本与分成', 'global-costs': '全局分组成本', bind: '批量绑定', unbind: '解绑', transfer: '转移', assign: '设置所属代理', preview: '收益结算', settle: '结算入账', 'member-preview': '单独结算收益', 'member-settle': '单独结算收益' }
 const props = defineProps<{ agent: number | null; row: ReportRow; mode: keyof typeof titles }>()
 const emit = defineEmits<{ close: []; done: [message?: string] }>()
 const action = ref(props.mode)
@@ -190,7 +200,8 @@ async function submit() {
     try { body = editor.value.changes() }
     catch (e) { error.value = (e as Error).message; return }
   } else if (op === 'preview') body = { cutoff: byDay.value ? cutoff.value : '' }
-  else if (op === 'settle') body = { settlement_id: preview.value.id }
+  else if (op === 'member-preview') body = { user_id: row.user_id, binding_id: row.binding_id, cutoff: byDay.value ? cutoff.value : '' }
+  else if (op === 'settle' || op === 'member-settle') body = { settlement_id: preview.value.id }
   else {
     if (action.value === 'assign' || op === 'transfer') {
       if (!destination.value) { error.value = '请选择目标代理'; return }
@@ -210,6 +221,7 @@ async function submit() {
     const run = () => resellerAPI(target).change(op, body, operationKey)
     const result = await (target == null ? run() : stepUp.run(run))
     if (op === 'preview') { preview.value = result; action.value = 'settle' }
+    else if (op === 'member-preview') { preview.value = result; action.value = 'member-settle' }
     else if (op === 'notes') emit('done', '用户备注已保存')
     else if (op === 'global-costs') emit('done', '已保存全局成本，自动上调 ' + result.adjusted_rates + ' 条用户倍率')
     else emit('done')

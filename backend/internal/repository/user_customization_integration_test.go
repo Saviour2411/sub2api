@@ -41,9 +41,9 @@ func TestUserCustomizationSearchUsernameEmailAndID(t *testing.T) {
 	repo := NewUserCustomizationRepository(integrationDB)
 	svc := service.NewUserCustomizationService(repo, nil, nil)
 	prefix := fmt.Sprintf("custom-search-%d", time.Now().UnixNano())
-	_, initialTotal, err := repo.List(ctx, "", 1, 20)
+	_, initialTotal, err := repo.List(ctx, "", 1, 20, "desc")
 	require.NoError(t, err)
-	_, existingBoxTotal, err := svc.List(ctx, "box", 1, 100)
+	_, existingBoxTotal, err := svc.List(ctx, "box", 1, 100, "desc")
 	require.NoError(t, err)
 	emailID := customizationUser(t, 10)
 	usernameID := customizationUser(t, 20)
@@ -74,7 +74,7 @@ func TestUserCustomizationSearchUsernameEmailAndID(t *testing.T) {
 		{"用户名忽略大小写", "mixeduser-" + prefix, usernameID, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			items, total, listErr := svc.List(ctx, tc.search, 1, 100)
+			items, total, listErr := svc.List(ctx, tc.search, 1, 100, "desc")
 			require.NoError(t, listErr)
 			require.Equal(t, tc.existing+1, total)
 			require.Len(t, items, int(total))
@@ -94,7 +94,7 @@ func TestUserCustomizationSearchUsernameEmailAndID(t *testing.T) {
 		})
 	}
 
-	items, _, err := svc.List(ctx, " "+strconv.FormatInt(emailID, 10)+" ", 1, 100)
+	items, _, err := svc.List(ctx, " "+strconv.FormatInt(emailID, 10)+" ", 1, 100, "desc")
 	require.NoError(t, err)
 	ids := make([]int64, len(items))
 	for i := range items {
@@ -102,17 +102,17 @@ func TestUserCustomizationSearchUsernameEmailAndID(t *testing.T) {
 	}
 	require.Contains(t, ids, emailID)
 
-	items, total, err := svc.List(ctx, prefix+"-absent", 1, 20)
+	items, total, err := svc.List(ctx, prefix+"-absent", 1, 20, "desc")
 	require.NoError(t, err)
 	require.Empty(t, items)
 	require.Zero(t, total)
-	_, total, err = svc.List(ctx, " \t ", 1, 20)
+	_, total, err = svc.List(ctx, " \t ", 1, 20, "desc")
 	require.NoError(t, err)
 	require.Equal(t, initialTotal+3, total)
 
 	var pagedIDs []int64
 	for page := 1; page <= 4; page++ {
-		items, total, err = svc.List(ctx, prefix, page, 1)
+		items, total, err = svc.List(ctx, prefix, page, 1, "desc")
 		require.NoError(t, err)
 		require.EqualValues(t, 3, total)
 		for _, item := range items {
@@ -136,15 +136,59 @@ func TestUserCustomizationSearchIDRequiresExactMatch(t *testing.T) {
 		_, err := integrationDB.Exec(`DELETE FROM users WHERE id IN ($1, $2)`, exactID, longerID)
 		require.NoError(t, err)
 	})
-	items, total, err := repo.List(ctx, strconv.FormatInt(exactID, 10), 1, 20)
+	items, total, err := repo.List(ctx, strconv.FormatInt(exactID, 10), 1, 20, "desc")
 	require.NoError(t, err)
 	require.EqualValues(t, 1, total)
 	require.Len(t, items, 1)
 	require.Equal(t, exactID, items[0].UserID)
-	items, total, err = repo.List(ctx, "8123456789012345", 1, 20)
+	items, total, err = repo.List(ctx, "8123456789012345", 1, 20, "desc")
 	require.NoError(t, err)
 	require.Empty(t, items)
 	require.Zero(t, total)
+}
+
+func TestUserCustomizationCreditPriorityAndBalanceSort(t *testing.T) {
+	ctx := context.Background()
+	repo := NewUserCustomizationRepository(integrationDB)
+	svc := service.NewUserCustomizationService(repo, nil, nil)
+	prefix := fmt.Sprintf("custom-order-%d", time.Now().UnixNano())
+	enabledHigh := customizationUser(t, 100)
+	enabledTie := customizationUser(t, 100)
+	enabledLow := customizationUser(t, -5)
+	disabledHigh := customizationUser(t, 3000)
+	unconfigured := customizationUser(t, 2000)
+	for _, user := range []struct {
+		id      int64
+		balance float64
+		credit  bool
+	}{{enabledHigh, 100, true}, {enabledTie, 100, true}, {enabledLow, -5, true}, {disabledHigh, 3000, false}, {unconfigured, 2000, false}} {
+		_, err := integrationDB.Exec("UPDATE users SET email=$2,balance=$3 WHERE id=$1", user.id,
+			fmt.Sprintf("%s-%d@example.test", prefix, user.id), user.balance)
+		require.NoError(t, err)
+		if user.id == unconfigured {
+			continue
+		}
+		config := service.UserCustomizationInput{AutoCreditEnabled: user.credit, CreditThreshold: 1000, CreditAmount: 1}
+		require.NoError(t, repo.Save(ctx, user.id, config))
+	}
+	for _, test := range []struct {
+		order string
+		want  []int64
+	}{
+		{"desc", []int64{enabledTie, enabledHigh, enabledLow, disabledHigh, unconfigured}},
+		{"asc", []int64{enabledLow, enabledTie, enabledHigh, unconfigured, disabledHigh}},
+	} {
+		var got []int64
+		for page := 1; page <= 3; page++ {
+			items, total, err := svc.List(ctx, prefix, page, 2, test.order)
+			require.NoError(t, err)
+			require.EqualValues(t, 5, total)
+			for _, item := range items {
+				got = append(got, item.UserID)
+			}
+		}
+		require.Equal(t, test.want, got, test.order)
+	}
 }
 
 func TestUserCustomizationThresholdAndEligibility(t *testing.T) {

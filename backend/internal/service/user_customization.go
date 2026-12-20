@@ -78,7 +78,7 @@ type CreditCacheInvalidation struct {
 }
 
 type UserCustomizationRepository interface {
-	List(context.Context, string, int, int) ([]UserCustomization, int64, error)
+	List(context.Context, string, int, int, string) ([]UserCustomization, int64, error)
 	Get(context.Context, int64) (*UserCustomization, error)
 	Save(context.Context, int64, UserCustomizationInput) error
 	RotateLink(context.Context, int64, int64, string, string) error
@@ -107,8 +107,14 @@ func NewUserCustomizationService(repo UserCustomizationRepository, settings Sett
 	return &UserCustomizationService{repo: repo, settings: settings, encryptor: encryptor}
 }
 
-func (s *UserCustomizationService) List(ctx context.Context, search string, page, size int) ([]UserCustomization, int64, error) {
-	return s.repo.List(ctx, strings.TrimSpace(search), page, size)
+func (s *UserCustomizationService) List(ctx context.Context, search string, page, size int, sortOrder string) ([]UserCustomization, int64, error) {
+	if sortOrder == "" {
+		sortOrder = "desc"
+	}
+	if sortOrder != "asc" && sortOrder != "desc" {
+		return nil, 0, ErrUserCustomizationInvalid
+	}
+	return s.repo.List(ctx, strings.TrimSpace(search), page, size, sortOrder)
 }
 
 func (s *UserCustomizationService) Get(ctx context.Context, id int64) (*UserCustomization, error) {

@@ -12,7 +12,7 @@ describe('用户定制搜索接口', () => {
     await expect(api.list('box', 2)).resolves.toEqual(data)
     expect(get).toHaveBeenCalledTimes(1)
     expect(get).toHaveBeenCalledWith('/admin/custom-features/user-customizations', {
-      params: { search: 'box', page: 2, page_size: 20 }
+      params: { search: 'box', page: 2, page_size: 20, sort_order: 'desc' }
     })
   })
 })

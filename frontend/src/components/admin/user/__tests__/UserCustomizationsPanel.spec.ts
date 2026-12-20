@@ -34,13 +34,24 @@ describe('用户定制管理', () => {
     const view = await open()
     await view.get('[aria-label="common.next"]').trigger('click')
     await flushPromises()
-    expect(mocks.api.list).toHaveBeenLastCalledWith('', 2)
+    expect(mocks.api.list).toHaveBeenLastCalledWith('', 2, 'desc')
     await view.get('[aria-label="userCustomization.search"]').setValue('  box  ')
     expect(mocks.api.list).toHaveBeenCalledTimes(2)
     await view.get('form').trigger('submit')
     await flushPromises()
-    expect(mocks.api.list).toHaveBeenLastCalledWith('box', 1)
+    expect(mocks.api.list).toHaveBeenLastCalledWith('box', 1, 'desc')
     expect(view.get('[data-test="custom-user-7"]').text()).toContain('boxinsmart@example.test')
+  })
+
+  it('授信用户置顶，余额表头切换方向并回到第一页', async () => {
+    mocks.api.list.mockResolvedValue({ items: [structuredClone(user)], total: 41 })
+    const view = await open()
+    await view.get('[aria-label="common.next"]').trigger('click')
+    await flushPromises()
+    await view.get('[aria-label="userCustomization.sortBalance"]').trigger('click')
+    await flushPromises()
+    expect(mocks.api.list).toHaveBeenLastCalledWith('', 1, 'asc')
+    expect(view.get('th[aria-sort]').attributes('aria-sort')).toBe('ascending')
   })
 
   it('用户名为空时在列表、编辑和确认窗口显示邮箱与 ID', async () => {

@@ -2,6 +2,30 @@
   "version": 1,
   "approvals": [
     {
+      "compatible_from": "2fb6fd707ea1d036a5a9a4aa006ccbcee5bac40a",
+      "path": "backend/migrations/256_reseller_settlement_binding.sql",
+      "checksum": "f31ca471deed5237a20344b1134b8ee5ad975f1f2f467db50eabb79f0dffec18",
+      "column": {
+        "table": "reseller_settlements",
+        "column": "binding_id",
+        "data_type": "bigint"
+      },
+      "legacy_contracts": [
+        {
+          "path": "backend/internal/service/reseller.go",
+          "checksum": "e678fecf81058754ed350b151768da27b95840d2d664b6f81cb592036af3b190"
+        },
+        {
+          "path": "backend/internal/service/reseller_settlement.go",
+          "checksum": "52e0c8a6cd2658ed3ebfaf0accee4bd1afbd1b2ff855e9a3eb1f4e8d34a0ae90"
+        },
+        {
+          "path": "backend/internal/service/reseller_reports.go",
+          "checksum": "e49e2363e12eee144a18bbf129ee537c7ab360e5b63827b15f1010d5d16f46da"
+        }
+      ]
+    },
+    {
       "compatible_from": "db7ae3ba8b89f1f38a70f13fa0bd2ca4b51836c0",
       "path": "backend/migrations/255_reseller_group_pricing.sql",
       "checksum": "a0e991ef146b95eb12ca41aa13a038c6d9f323494440d34b0012e20671aec82c",

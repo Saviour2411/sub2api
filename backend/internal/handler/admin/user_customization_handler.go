@@ -51,7 +51,7 @@ func (h *CustomFeatureHandler) ListUserCustomizations(c *gin.Context) {
 		response.BadRequest(c, "查询范围无效")
 		return
 	}
-	items, total, err := h.userCustomization.List(c.Request.Context(), c.Query("search"), page, size)
+	items, total, err := h.userCustomization.List(c.Request.Context(), c.Query("search"), page, size, c.DefaultQuery("sort_order", "desc"))
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

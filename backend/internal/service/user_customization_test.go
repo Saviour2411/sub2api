@@ -23,10 +23,11 @@ type customizationTestRepo struct {
 	search    string
 	page      int
 	size      int
+	sortOrder string
 }
 
-func (r *customizationTestRepo) List(_ context.Context, search string, page, size int) ([]UserCustomization, int64, error) {
-	r.search, r.page, r.size = search, page, size
+func (r *customizationTestRepo) List(_ context.Context, search string, page, size int, sortOrder string) ([]UserCustomization, int64, error) {
+	r.search, r.page, r.size, r.sortOrder = search, page, size, sortOrder
 	return []UserCustomization{r.item}, 1, nil
 }
 
@@ -111,15 +112,26 @@ func TestUserCustomizationListTrimsSearchAndPreservesAdminEmail(t *testing.T) {
 		t.Run(search, func(t *testing.T) {
 			repo := &customizationTestRepo{item: UserCustomization{UserID: 1054, Email: "boxinsmart@example.test"}}
 			s := NewUserCustomizationService(repo, nil, nil)
-			items, total, err := s.List(context.Background(), search, 2, 20)
+			items, total, err := s.List(context.Background(), search, 2, 20, "")
 			require.NoError(t, err)
 			require.Equal(t, strings.TrimSpace(search), repo.search)
 			require.Equal(t, 2, repo.page)
 			require.Equal(t, 20, repo.size)
+			require.Equal(t, "desc", repo.sortOrder)
 			require.EqualValues(t, 1, total)
 			require.Equal(t, "boxinsmart@example.test", items[0].Email)
 		})
 	}
+}
+
+func TestUserCustomizationListSortValidation(t *testing.T) {
+	repo := &customizationTestRepo{}
+	s := NewUserCustomizationService(repo, nil, nil)
+	_, _, err := s.List(context.Background(), "", 1, 20, "asc")
+	require.NoError(t, err)
+	require.Equal(t, "asc", repo.sortOrder)
+	_, _, err = s.List(context.Background(), "", 1, 20, "balance")
+	require.ErrorIs(t, err, ErrUserCustomizationInvalid)
 }
 
 func TestUserCustomizationPaymentMethods(t *testing.T) {
