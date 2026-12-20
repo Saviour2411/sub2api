@@ -261,14 +261,15 @@ func (s *ResellerService) Report(ctx context.Context, a ResellerAccess, resource
 		return nil, err
 	}
 	var data json.RawMessage
-	if resource == "members" {
+	switch resource {
+	case "members":
 		err = tx.QueryRowContext(ctx, q, a.ResellerID, f.Search, f.UserID, f.Size, (f.Page-1)*f.Size).Scan(&data)
-	} else if resource == "balance-history" {
+	case "balance-history":
 		err = tx.QueryRowContext(ctx, q, a.ResellerID, f.UserID, f.BindingID, f.Kind, f.Size, (f.Page-1)*f.Size).Scan(&data)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, infraerrors.Forbidden("RESELLER_MEMBER", "用户不在当前代理名下")
 		}
-	} else {
+	default:
 		err = tx.QueryRowContext(ctx, `WITH args AS (SELECT $1::bigint,$2::text,$3::bigint,$4::bigint,$5::text,$6::date,$7::date,$8::boolean,$9::bigint,$10::bigint[]),
         result AS MATERIALIZED (`+q+`), page AS (SELECT * FROM result LIMIT $11 OFFSET $12)
         SELECT json_build_object('items',coalesce((SELECT json_agg(page) FROM page),'[]'::json),'total',(SELECT count(*) FROM result))`,
