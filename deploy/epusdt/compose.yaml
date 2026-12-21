@@ -1,0 +1,47 @@
+name: epusdt
+services:
+  epusdt:
+    # 官方 v2.1.10，升级前核对镜像摘要和源码版本。
+    image: gmwallet/epusdt@sha256:d1017bde96d26e33bad4eaa2b7a70ff74410c1c0a202e9ea2dbf61e65aa32801
+    platform: linux/amd64
+    container_name: epusdt
+    user: "26489:26489"
+    restart: unless-stopped
+    stop_grace_period: 30s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    cpus: 2
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 256
+    environment:
+      EPUSDT_CONFIG: /app/runtime/.env
+      APP_URI: https://pay.saviour.cc.cd
+      CASHIER_SCRIPT_ORIGIN: https://pay.saviour.cc.cd
+      HTTP_LISTEN: 0.0.0.0:8000
+      GOMAXPROCS: "2"
+      GOMEMLIMIT: 1536MiB
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:18089:8000"
+    volumes:
+      - type: bind
+        source: ./runtime
+        target: /app/runtime
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -T 4 -O - http://127.0.0.1:8000/payments/gmpay/v1/config | grep -q 'supported_assets'"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 90s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

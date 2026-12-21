@@ -1,0 +1,10 @@
+# 运行数据、服务端凭据和备份只留在服务端。
+/runtime/
+/credentials/
+/backups/
+/ops/
+/.env*
+*.sqlite*
+*.db*
+*.log
+__pycache__/
