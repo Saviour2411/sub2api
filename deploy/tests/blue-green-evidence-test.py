@@ -73,6 +73,21 @@ class EvidenceTests(unittest.TestCase):
         approval["legacy_contracts"].pop()
         with self.assertRaises(RuntimeError): e.migration_evidence(base,sha,git)
 
+    def test_reseller256_approval_targets_deployed_v0283(self):
+        # 生产运行的是 v0.1.283 标签指向的提交，版本回写和运维归档均未进入旧镜像。
+        base = "fea17831a7d89693915b66475b9dfd19637c744d"
+        path = "backend/migrations/256_reseller_settlement_binding.sql"
+        approvals = json.loads((ROOT/e.APPROVALS_PATH).read_text(encoding="utf-8"))["approvals"]
+        entries = [a for a in approvals if a["path"] == path]
+        self.assertEqual([base], [a["compatible_from"] for a in entries])
+        self.assertEqual({"table": "reseller_settlements", "column": "binding_id", "data_type": "bigint"},
+                         entries[0]["column"])
+        self.assertCountEqual([item["path"] for item in entries[0]["legacy_contracts"]], [
+            "backend/internal/service/reseller.go",
+            "backend/internal/service/reseller_settlement.go",
+            "backend/internal/service/reseller_reports.go",
+        ])
+
     def monitor243_fixture(self):
         approval = copy.deepcopy(next(item for item in json.loads((ROOT/e.APPROVALS_PATH).read_text())["approvals"]
                                       if item.get("profile") == e.MONITOR243_PROFILE))
