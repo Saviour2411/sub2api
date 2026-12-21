@@ -2,7 +2,7 @@
   "version": 1,
   "approvals": [
     {
-      "compatible_from": "2fb6fd707ea1d036a5a9a4aa006ccbcee5bac40a",
+      "compatible_from": "fea17831a7d89693915b66475b9dfd19637c744d",
       "path": "backend/migrations/256_reseller_settlement_binding.sql",
       "checksum": "f31ca471deed5237a20344b1134b8ee5ad975f1f2f467db50eabb79f0dffec18",
       "column": {

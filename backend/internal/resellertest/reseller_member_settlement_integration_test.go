@@ -151,6 +151,25 @@ func TestResellerMemberSettlementAndCurrentBindingScope(t *testing.T) {
 	require.False(t, row.HasPending)
 	require.InDelta(t, row.Earning, row.Paid, 0.000000000001)
 
+	// 两位成员各产生半个最小入账单位，分别结清后的总入账必须和整单预览相同。
+	bill(member, "tiny-first", 0.00000001)
+	bill(otherMember, "tiny-second", 0.00000001)
+	require.NoError(t, json.Unmarshal(change(adminAccess, "preview", service.ResellerChange{}), &whole))
+	require.Equal(t, "0.00000001", whole.Amount)
+	for _, part := range []struct {
+		userID, bindingID int64
+		amount            string
+	}{{member, binding, whole.Amount}, {otherMember, otherBinding, "0"}} {
+		require.NoError(t, json.Unmarshal(change(adminAccess, "member-preview", service.ResellerChange{
+			UserID: part.userID, BindingID: part.bindingID,
+		}), &one))
+		require.Equal(t, part.amount, one.Amount)
+		change(adminAccess, "member-settle", service.ResellerChange{SettlementID: one.ID})
+		require.False(t, reportMember(part.userID).HasPending)
+	}
+	_, err = s.Change(ctx, adminAccess, "settle", tag+"-stale-whole", service.ResellerChange{SettlementID: whole.ID})
+	require.Error(t, err)
+
 	change(adminAccess, "unbind", service.ResellerChange{Targets: []service.ResellerTarget{{UserID: member, BindingID: binding, Remaining: "0"}}})
 	change(adminAccess, "bind", service.ResellerChange{Targets: []service.ResellerTarget{{UserID: member}}})
 	var newBinding int64
@@ -197,7 +216,7 @@ func TestResellerMemberSettlementAndCurrentBindingScope(t *testing.T) {
 	require.Equal(t, "0", whole.Amount)
 	change(adminAccess, "settle", service.ResellerChange{SettlementID: whole.ID})
 	var balanced bool
-	require.NoError(t, db.QueryRow(`SELECT available=3.00000003::numeric AND paid=3.00000003::numeric
-        AND settled_exact=3.00000003::numeric FROM reseller_profiles WHERE reseller_id=$1`, agent).Scan(&balanced))
+	require.NoError(t, db.QueryRow(`SELECT available=3.00000004::numeric AND paid=3.00000004::numeric
+        AND settled_exact=3.00000004::numeric FROM reseller_profiles WHERE reseller_id=$1`, agent).Scan(&balanced))
 	require.True(t, balanced)
 }

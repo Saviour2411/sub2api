@@ -34,6 +34,7 @@ func previewReseller(ctx context.Context, tx *sql.Tx, a ResellerAccess, in Resel
 	var id, users, groups, requests int64
 	var first, last string
 	var amount, spend decimal.Decimal
+	// 绑定只限制本单流水。按代理累计精确收益统一舍入，避免跨用户拆单重复进位。
 	err := tx.QueryRowContext(ctx, `WITH pending AS (
         SELECT min(l.day) lo,max(l.day) hi,count(*) n,sum(l.earning) earned,sum(l.amount) spent,
                count(DISTINCT user_id) users_count,count(DISTINCT group_id) groups_count
@@ -42,17 +43,11 @@ func previewReseller(ctx context.Context, tx *sql.Tx, a ResellerAccess, in Resel
         AND ($4::bigint=0 OR (l.binding_id=$4 AND l.user_id=$5))
         AND NOT EXISTS(SELECT 1 FROM reseller_settlement_items i WHERE i.usage_id=l.id)
     )
-    , member_totals AS (
-        SELECT coalesce(sum(exact_amount),0) settled_exact,coalesce(sum(amount),0) paid
-        FROM reseller_settlements WHERE reseller_id=$1 AND binding_id=$4 AND confirmed_at IS NOT NULL
-    )
     INSERT INTO reseller_settlements(reseller_id,actor_id,cutoff,snapshot,revision,amount,exact_amount,
            spend,users_count,groups_count,requests,first_day,last_day,binding_id)
-    SELECT $1,$2,nullif($3,'')::date,pg_current_snapshot(),p.revision,
-           CASE WHEN $4<>0 THEN round(m.settled_exact+x.earned,8)-m.paid
-                ELSE round(p.settled_exact+x.earned,8)-p.paid END,
+    SELECT $1,$2,nullif($3,'')::date,pg_current_snapshot(),p.revision,round(p.settled_exact+x.earned,8)-p.paid,
            x.earned,x.spent,x.users_count,x.groups_count,x.n,x.lo,x.hi,nullif($4,0)
-    FROM pending x JOIN reseller_profiles p ON p.reseller_id=$1 CROSS JOIN member_totals m WHERE x.n>0
+    FROM pending x JOIN reseller_profiles p ON p.reseller_id=$1 WHERE x.n>0
     RETURNING id,amount,spend,users_count,groups_count,requests,first_day::text,last_day::text`,
 		a.ResellerID, a.ActorID, cutoff, in.BindingID, in.UserID).Scan(&id, &amount, &spend, &users, &groups, &requests, &first, &last)
 	if errors.Is(err, sql.ErrNoRows) {
