@@ -17403,3 +17403,9 @@ M	frontend/src/views/admin/orders/__tests__/PlanEditDialog.spec.ts
 用户在本地同步后授权推送并在检查通过后合入主线，明确同意将同步之前的三个独立支付网关提交一并归档。PR [#85](https://github.com/Saviour2411/sub2api/pull/85) 的首次提交为 `407c66578046e6112e70801b0de1fcfc8728d253`，远端起点为 `1733ae36ca6399622854ab56c54d12de81020712`。上游基线与 136 个提交的处置保持不变。
 
 [首轮安全扫描](https://github.com/Saviour2411/sub2api/actions/runs/51125216944) 发现上游 parse5 依赖覆盖只作用于主站。对本地 Canvas 补齐相同的修复版本，未修改工作流或豁免。隔离目录执行 `pnpm install --frozen-lockfile --prefer-offline`、`pnpm run typecheck`、`pnpm run test` 和 `pnpm run build` 均返回 0。`pnpm audit --prod --audit-level=high --json` 返回 1，剩余中危和低危各 1 项，`tools/check_pnpm_audit_exceptions.py` 返回 0。最终检查与合并状态以 PR 为准，本次不创建发布标签。
+
+## 2026-12-23 上游 0.2.32 的迁移 257 专项适配
+
+[PR #85](https://github.com/Saviour2411/sub2api/pull/85) 已合入 `fb19e081a82bbf1e0731c3c46f29ae3a689c8d39`。用户追加授权发布 v0.1.286 并批准迁移 257 专项适配。上游完整集成基线保持 `998890b2d8841464191cea06a297b27d39adb2f6`，不增加同步范围。上游原 253 的内容及本地 257 路径保持不变。
+
+本地 `CUST-OPS-007` 绑定实际生产提交 `e0f4be71c6933995988cc9bfbb0fdd8fa14dd261`，仅接纳这一条 SQL 和对应的分组 Ent 变更。验证了兼容升级、旧版继续读写、未获批准时拒绝、重复启动和失败回滚。生产发布另以标签对应的工作流和实际状态为准。

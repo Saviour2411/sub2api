@@ -16,6 +16,20 @@ REQUIRED = {
 }
 MIGRATION_PATHS = ["backend/migrations", "backend/ent/schema"]
 APPROVALS_PATH = "deploy/blue-green/expand-approvals.json"
+IMAGE257_BASE = "e0f4be71c6933995988cc9bfbb0fdd8fa14dd261"
+IMAGE257_PROFILE = "group-image-price-257-v1"
+IMAGE257_FILE = "257_group_image_price_8k.sql"
+IMAGE257_SCHEMA = {
+    "path": "backend/ent/schema/group.go",
+    "from_checksum": "b9f8f7a526d57f223f5ad4edd4edc18e71b77d7d2b7736d9e8f24939a7830441",
+    "to_checksum": "4b18f0627f19b2b88551b5dd33d1831123781847f0aa3235258d65b7744185c3",
+}
+IMAGE257_LEGACY_PATHS = {
+    "backend/ent/group/group.go", "backend/ent/group_query.go", "backend/ent/group_create.go",
+    "backend/ent/group_update.go", "backend/internal/repository/group_repo.go",
+    "backend/internal/service/group.go", "backend/internal/service/billing_service.go",
+    "backend/internal/service/api_key_auth_cache_impl.go",
+}
 MONITOR243_BASE = "f10215afff37d9650528ad37df6b0675c4a7a402"
 MONITOR243_PROFILE = "monitor-provider-guarded-243-v1"
 MONITOR243_FILE = "243_ollama_cloud_channel_monitor_provider.sql"
@@ -134,6 +148,7 @@ RESELLER255_LEGACY_PATHS = {
     'backend/internal/service/reseller_reports.go',
 }
 SPECIAL_MIGRATIONS = {
+    IMAGE257_FILE: (IMAGE257_PROFILE, "374502b6fb23349053fa71cb9ee73f51c6ea3f9d1544df1344cf5e374398579c"),
     RESELLER255_FILE: (RESELLER255_PROFILE, "a0e991ef146b95eb12ca41aa13a038c6d9f323494440d34b0012e20671aec82c"),
     RESELLER254_FILE: (RESELLER254_PROFILE, "b3c10907295b0ada3442622ebde05abaf76e3ffcabd1f13e5a7b0c124b3ec4e5"),
     MONITOR243_FILE: (MONITOR243_PROFILE, "6d5c11e66f256cda8bd9faa0ae57cf30f06f62beb9341490a54e81e93c81cf5c"),
@@ -220,6 +235,15 @@ def reviewed_rollup251_schema(base, sha, changed, git):
                 "251/252分组Ent固定摘要不符")
 
 
+def reviewed_image257_schema(base, sha, changed, git):
+    expected = {"A\tbackend/migrations/"+IMAGE257_FILE, "M\t"+IMAGE257_SCHEMA["path"]}
+    require(base == IMAGE257_BASE and set(changed.splitlines()) == expected,
+            "257 仅覆盖生产 v0.1.285、原始 8K 单价迁移和固定分组 Ent 差异")
+    for revision, key in ((base, "from_checksum"), (sha, "to_checksum")):
+        require(checksum(git("show", revision+":"+IMAGE257_SCHEMA["path"])) == IMAGE257_SCHEMA[key],
+                "257 分组 Ent 摘要不符")
+
+
 def reviewed_image248_schema(base, sha, changed, git):
     lines = {line for line in changed.splitlines()
              if not re.fullmatch(r"[AM]\tbackend/migrations/[a-zA-Z0-9_]+_test\.go", line)}
@@ -295,11 +319,16 @@ def migration_evidence(base, sha, git):
     result = {"compatible_from": base, "migration_class": "none", "rollback_compatible": True, "migration_policy": policy}
     if not changed:
         return result
+    image257 = "A\tbackend/migrations/"+IMAGE257_FILE in changed.splitlines()
+    if image257:
+        reviewed_image257_schema(base, sha, changed, git)
     approvals = None
     for line in changed.splitlines():
         fields = line.split("\t")
         require(len(fields) == 2, "迁移差异格式不受支持")
         status, path = fields
+        if image257 and status == "M" and path == IMAGE257_SCHEMA["path"]:
+            continue
         if status == "M" and path in {item["path"] for item in MONITOR243_SCHEMAS}:
             reviewed_monitor243_schemas(base, sha, changed, git)
             continue
@@ -391,6 +420,11 @@ def migration_evidence(base, sha, git):
             require(approval.get("column") == contract and "profile" not in approval, "新增字段与兼容审批不符")
         contracts = approval.get("legacy_contracts", [])
         require(isinstance(contracts, list) and contracts, "缺少旧版读写契约审查")
+        if special and special[0] == IMAGE257_PROFILE:
+            require(approval.get("schema_change") == IMAGE257_SCHEMA, "257 审批缺少固定分组 Ent 差异")
+            require(len(contracts) == len(IMAGE257_LEGACY_PATHS) and
+                    {item.get("path") for item in contracts} == IMAGE257_LEGACY_PATHS,
+                    "257 旧分组读写、计费和鉴权快照契约不完整")
         if special and special[0] == RESELLER255_PROFILE:
             require(len(contracts) == len(RESELLER255_LEGACY_PATHS) and
                     {item.get("path") for item in contracts} == RESELLER255_LEGACY_PATHS,
