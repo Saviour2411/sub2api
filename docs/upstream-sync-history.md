@@ -17397,3 +17397,9 @@ M	frontend/src/views/admin/orders/__tests__/PlanEditDialog.spec.ts
 ```
 
 </details>
+
+## 2026-12-23 上游 0.2.32 提交主线检查
+
+用户在本地同步后授权推送并在检查通过后合入主线，明确同意将同步之前的三个独立支付网关提交一并归档。PR [#85](https://github.com/Saviour2411/sub2api/pull/85) 的首次提交为 `407c66578046e6112e70801b0de1fcfc8728d253`，远端起点为 `1733ae36ca6399622854ab56c54d12de81020712`。上游基线与 136 个提交的处置保持不变。
+
+[首轮安全扫描](https://github.com/Saviour2411/sub2api/actions/runs/51125216944) 发现上游 parse5 依赖覆盖只作用于主站。对本地 Canvas 补齐相同的修复版本，未修改工作流或豁免。隔离目录执行 `pnpm install --frozen-lockfile --prefer-offline`、`pnpm run typecheck`、`pnpm run test` 和 `pnpm run build` 均返回 0。`pnpm audit --prod --audit-level=high --json` 返回 1，剩余中危和低危各 1 项，`tools/check_pnpm_audit_exceptions.py` 返回 0。最终检查与合并状态以 PR 为准，本次不创建发布标签。
