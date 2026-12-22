@@ -17409,3 +17409,13 @@ M	frontend/src/views/admin/orders/__tests__/PlanEditDialog.spec.ts
 [PR #85](https://github.com/Saviour2411/sub2api/pull/85) 已合入 `fb19e081a82bbf1e0731c3c46f29ae3a689c8d39`。用户追加授权发布 v0.1.286 并批准迁移 257 专项适配。上游完整集成基线保持 `998890b2d8841464191cea06a297b27d39adb2f6`，不增加同步范围。上游原 253 的内容及本地 257 路径保持不变。
 
 本地 `CUST-OPS-007` 绑定实际生产提交 `e0f4be71c6933995988cc9bfbb0fdd8fa14dd261`，仅接纳这一条 SQL 和对应的分组 Ent 变更。验证了兼容升级、旧版继续读写、未获批准时拒绝、重复启动和失败回滚。生产发布另以标签对应的工作流和实际状态为准。
+
+## 2026-12-23 上游 0.2.32 发布前依赖复查
+
+[PR #86](https://github.com/Saviour2411/sub2api/pull/86) 通过 11 项检查后合入 `82caaac395ec6b4f2ffd67396258a87408695680`。该主线的前端依赖检查出现两项新增高危报告，未给此提交打发布标签。主站与 Canvas 同步更新 axios 至 1.21.1、es-toolkit 至 1.53.1，完整保留审计规则。未改动已审查的迁移 257、旧版兼容基线或 136 个上游提交的处置。完整上游基线仍为 `998890b2d8841464191cea06a297b27d39adb2f6`。
+
+### 发布前依赖验收补记
+
+[PR #87](https://github.com/Saviour2411/sub2api/pull/87) 的依赖修复提交为 `239c4dbb3de2fa4ff2dcb0f1fc396701e4066d9b`。北京时间 2026-12-23 04:39 至 04:43，主站与 Canvas 在独立快照执行 `pnpm install --frozen-lockfile --prefer-offline` 均返回 0。主站首轮 `pnpm run build` 的嵌套命令误用另一版 pnpm，因覆盖配置不同返回 1。内外层都固定到 9.15.9 后，离线冻结安装与生产构建均返回 0。Canvas 生产构建返回 0。两端仍有分包体积提示。复核四个依赖和锁文件均与修复提交相同。
+
+[安全扫描](https://github.com/Saviour2411/sub2api/actions/runs/51164994031) 两项通过。同期 [CI](https://github.com/Saviour2411/sub2api/actions/runs/51164994335) 有八项成功，部署脚本首次和六次重跑均因未分配到 macOS 执行器而取消，未计为通过。正式发布仍须核对最终主线提交的完整 CI 和安全扫描。
