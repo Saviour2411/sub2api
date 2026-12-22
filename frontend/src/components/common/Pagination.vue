@@ -12,7 +12,9 @@
         {{ t('pagination.previous') }}
       </button>
       <span class="text-sm text-gray-700 dark:text-gray-300">
-        {{ totalKnown ? t('pagination.pageOf', { page, total: totalPages }) : t('pagination.currentPage', { page }) }}
+        {{ totalIsLowerBound
+          ? t('pagination.pageOfAtLeast', { page, total: totalPages })
+          : totalKnown ? t('pagination.pageOf', { page, total: totalPages }) : t('pagination.currentPage', { page }) }}
       </span>
       <button
         @click="goToPage(page + 1)"
@@ -31,12 +33,12 @@
           <span class="font-medium">{{ fromItem }}</span>
           {{ t('pagination.to') }}
           <span class="font-medium">{{ toItem }}</span>
-          <template v-if="totalKnown">
-            {{ t('pagination.of') }}
+          <template v-if="totalKnown || totalIsLowerBound">
+            {{ totalIsLowerBound ? t('pagination.ofAtLeast') : t('pagination.of') }}
             <span class="font-medium">{{ total }}</span>
           </template>
           {{ t('pagination.results') }}
-          <span v-if="!totalKnown" class="ml-2 text-gray-400">{{ t('pagination.totalUnknown') }}</span>
+          <span v-if="!totalKnown && !totalIsLowerBound" class="ml-2 text-gray-400">{{ t('pagination.totalUnknown') }}</span>
         </p>
 
         <!-- Page size selector -->
@@ -104,7 +106,7 @@
       </nav>
     </div>
     <div v-if="showJump || showCount" class="flex w-full flex-wrap items-center justify-end gap-3">
-      <span v-if="!totalKnown" class="mr-auto text-sm text-gray-500 sm:hidden">{{ t('pagination.totalUnknown') }}</span>
+      <span v-if="!totalKnown && !totalIsLowerBound" class="mr-auto text-sm text-gray-500 sm:hidden">{{ t('pagination.totalUnknown') }}</span>
       <button
         v-if="showCount && !totalKnown"
         type="button"
@@ -154,6 +156,7 @@ const { t } = useI18n()
 
 interface Props {
   total: number
+  totalIsLowerBound?: boolean
   page: number
   pageSize: number
   pageSizeOptions?: number[]
@@ -174,6 +177,7 @@ interface Emits {
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  totalIsLowerBound: false,
   pageSizeOptions: () => getConfiguredTablePageSizeOptions(),
   showPageSizeSelector: true,
   showJump: false,

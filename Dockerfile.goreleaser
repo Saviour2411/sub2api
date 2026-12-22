@@ -11,6 +11,7 @@ ARG POSTGRES_IMAGE=postgres:18-alpine
 FROM ${POSTGRES_IMAGE} AS pg-client
 
 FROM ${ALPINE_IMAGE}
+ENV SUB2API_NO_SUPERVISOR=1
 
 LABEL maintainer="Saviour2411 <github.com/Saviour2411>"
 LABEL description="Sub2API - AI API Gateway Platform"

@@ -82,6 +82,7 @@ RUN VERSION_VALUE="${VERSION}" && \
 # Stage 3: Final Runtime Image
 # -----------------------------------------------------------------------------
 FROM ${ALPINE_IMAGE}
+ENV SUB2API_NO_SUPERVISOR=1
 
 # Labels
 LABEL maintainer="Saviour2411 <github.com/Saviour2411>"

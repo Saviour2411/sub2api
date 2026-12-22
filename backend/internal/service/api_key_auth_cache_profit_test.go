@@ -19,6 +19,7 @@ func profitAuthTestAPIKey() *APIKey {
 	inputPrice := 1.25e-6
 	fastMultiplier := 2.5
 	intervalMax := 200000
+	price8K := 0.3402
 	return &APIKey{
 		ID:      82,
 		UserID:  40,
@@ -58,6 +59,7 @@ func profitAuthTestAPIKey() *APIKey {
 					MaxTokens: &intervalMax,
 				}},
 			}},
+			ImagePrice8K: &price8K,
 		},
 	}
 }
@@ -71,7 +73,7 @@ func TestAPIKeyAuthSnapshotProfitControlRoundtrip(t *testing.T) {
 	snapshot := svc.snapshotFromAPIKey(context.Background(), apiKey)
 	require.NotNil(t, snapshot)
 	require.Equal(t, apiKeyAuthSnapshotVersion, snapshot.Version)
-	require.Equal(t, 28, snapshot.Version, "v28 保留本地计费、隐私和分组RPM字段，并携带Ultra Fast配置")
+	require.Equal(t, 29, snapshot.Version, "v29 保留本地计费、隐私、分组 RPM 和 Ultra Fast 配置，并携带 8K 图片单价")
 
 	// 模拟 L2 缓存的完整 JSON 往返（与 apiKeyCache.SetAuthCache/GetAuthCache 同构）。
 	payload, err := json.Marshal(&APIKeyAuthCacheEntry{Snapshot: snapshot})
@@ -97,6 +99,8 @@ func TestAPIKeyAuthSnapshotProfitControlRoundtrip(t *testing.T) {
 	require.InDelta(t, 1.25e-6, *materialized.Group.ModelPricing[0].InputPrice, 1e-12)
 	require.InDelta(t, 2.5, *materialized.Group.ModelPricing[0].FastMultiplier, 1e-12)
 	require.Equal(t, 200000, *materialized.Group.ModelPricing[0].Intervals[0].MaxTokens)
+	require.NotNil(t, materialized.Group.ImagePrice8K)
+	require.InDelta(t, 0.3402, *materialized.Group.ImagePrice8K, 1e-12)
 
 	// 中间件语义：materialized.Group 进请求 ctx → 门必须按快照配置装上。
 	ctx := context.WithValue(context.Background(), ctxkey.Group, materialized.Group)

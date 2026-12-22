@@ -395,6 +395,27 @@ func applyClaudeAccountTestHeaders(req *http.Request, account *Account, authToke
 	account.ApplyHeaderOverrides(req.Context(), req.Header)
 }
 
+func (s *AccountTestService) filterClaudeAccountTestBetaPolicy(req *http.Request, account *Account, requestModel string) error {
+	if req == nil || account == nil || account.Platform != PlatformAnthropic || account.IsAnthropicAPIKeyPassthroughEnabled() {
+		return nil
+	}
+	header := getHeaderRaw(req.Header, "anthropic-beta")
+	if strings.TrimSpace(header) == "" {
+		return nil
+	}
+	policy := evaluateAnthropicBetaPolicy(req.Context(), s.settingService, header, account, requestModel)
+	if policy.blockErr != nil {
+		return policy.blockErr
+	}
+	filtered := stripBetaTokensWithSet(header, mergeDropSets(policy.filterSet))
+	if filtered == "" {
+		deleteHeaderAllForms(req.Header, "anthropic-beta")
+		return nil
+	}
+	setHeaderRaw(req.Header, "anthropic-beta", filtered)
+	return nil
+}
+
 func createPlainAnthropicTestPayload(modelID string, prompts ...string) map[string]any {
 	testPrompt := firstNonEmptyPrompt(prompts, DefaultScheduledTestPrompt)
 	return map[string]any{
@@ -632,6 +653,7 @@ func (s *AccountTestService) testClaudeAccountConnection(c *gin.Context, account
 		return s.sendErrorAndEnd(c, err.Error())
 	}
 
+	requestModel := testModelID
 	// API Key 账号测试连接时也需要应用通配符模型映射。
 	if account.Type == "apikey" {
 		testModelID = account.GetMappedModel(testModelID)
@@ -732,6 +754,13 @@ func (s *AccountTestService) testClaudeAccountConnection(c *gin.Context, account
 	applyClaudeAccountTestHeaders(req, account, authToken, mimicClaudeCode)
 	if mimicClaudeCode {
 		applyClaudeCodeAccountTestMimicHeaders(req, account, payloadBytes, mimicUserAgent)
+	}
+	if err := s.filterClaudeAccountTestBetaPolicy(req, account, requestModel); err != nil {
+		return s.sendErrorAndEnd(c, err.Error())
+	}
+	if !mimicClaudeCode {
+		// 普通请求保留账号的最终覆写，模拟请求已合并必要标记，不能再次覆盖。
+		account.ApplyHeaderOverrides(req.Context(), req.Header)
 	}
 
 	// Get proxy URL
@@ -3124,14 +3153,21 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 	var textBuilder strings.Builder
 	seenJSON := false
 	seenFinish := false
+	seenText := false
+	complete := func() error {
+		if !seenText {
+			return s.sendErrorAndEnd(c, "Chat Completions test finished without text output")
+		}
+		s.sendEvent(c, TestEvent{Type: "status", Text: "已通过 /v1/chat/completions 验证"})
+		return s.finishAccountTestStream(c, account, textBuilder.String())
+	}
 
 	for {
 		line, err := reader.ReadString('\n')
-		if err != nil {
+		if err != nil && (err != io.EOF || len(line) == 0) {
 			if err == io.EOF {
 				if seenFinish {
-					s.sendEvent(c, TestEvent{Type: "status", Text: "已通过 /v1/chat/completions 验证"})
-					return s.finishAccountTestStream(c, account, textBuilder.String())
+					return complete()
 				}
 				if seenJSON {
 					return s.sendErrorAndEnd(c, "Chat Completions stream from /v1/chat/completions ended before [DONE]")
@@ -3148,8 +3184,7 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 
 		jsonStr := sseDataPrefix.ReplaceAllString(line, "")
 		if jsonStr == "[DONE]" {
-			s.sendEvent(c, TestEvent{Type: "status", Text: "已通过 /v1/chat/completions 验证"})
-			return s.finishAccountTestStream(c, account, textBuilder.String())
+			return complete()
 		}
 
 		var data map[string]any
@@ -3178,12 +3213,14 @@ func (s *AccountTestService) processOpenAIChatCompletionsStream(c *gin.Context, 
 			if delta, ok := choice["delta"].(map[string]any); ok {
 				if text, ok := delta["content"].(string); ok && text != "" {
 					_, _ = textBuilder.WriteString(text)
+					seenText = seenText || strings.TrimSpace(text) != ""
 					s.sendEvent(c, TestEvent{Type: "content", Text: text})
 				}
 			}
-			if message, ok := choice["message"].(map[string]any); ok {
+			if message, ok := choice["message"].(map[string]any); ok && !seenText {
 				if text, ok := message["content"].(string); ok && text != "" {
 					_, _ = textBuilder.WriteString(text)
+					seenText = strings.TrimSpace(text) != ""
 					s.sendEvent(c, TestEvent{Type: "content", Text: text})
 				}
 			}
@@ -3202,15 +3239,12 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader,
 		account = accounts[0]
 	}
 	var textBuilder strings.Builder
-	seenCompleted := false
-
+	seenText := false
+	var doneText, itemText strings.Builder
 	for {
 		line, err := reader.ReadString('\n')
-		if err != nil {
+		if err != nil && (err != io.EOF || len(line) == 0) {
 			if err == io.EOF {
-				if seenCompleted {
-					return s.finishAccountTestStream(c, account, textBuilder.String())
-				}
 				return s.sendErrorAndEnd(c, "Stream ended before response.completed")
 			}
 			return s.sendErrorAndEnd(c, fmt.Sprintf("Stream read error: %s", err.Error()))
@@ -3223,9 +3257,6 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader,
 
 		jsonStr := sseDataPrefix.ReplaceAllString(line, "")
 		if jsonStr == "[DONE]" {
-			if seenCompleted {
-				return s.finishAccountTestStream(c, account, textBuilder.String())
-			}
 			return s.sendErrorAndEnd(c, "Stream ended before response.completed")
 		}
 
@@ -3241,9 +3272,40 @@ func (s *AccountTestService) processOpenAIStream(c *gin.Context, body io.Reader,
 			// OpenAI Responses API uses "delta" field for text content
 			if delta, ok := data["delta"].(string); ok && delta != "" {
 				_, _ = textBuilder.WriteString(delta)
+				seenText = seenText || strings.TrimSpace(delta) != ""
 				s.sendEvent(c, TestEvent{Type: "content", Text: delta})
 			}
+		case "response.output_text.done":
+			if text, ok := data["text"].(string); ok && !seenText {
+				_, _ = doneText.WriteString(text)
+			}
+		case "response.output_item.done":
+			if !seenText && doneText.Len() == 0 {
+				_, _ = itemText.WriteString(extractOpenAIResponsesCompletedText(map[string]any{"output": []any{data["item"]}}))
+			}
 		case "response.completed", "response.done":
+			response, _ := data["response"].(map[string]any)
+			switch response["status"] {
+			case "failed", "cancelled", "incomplete":
+				return s.sendErrorAndEnd(c, "Responses test ended without a successful completion")
+			}
+			if !seenText {
+				text, _ := response["output_text"].(string)
+				if strings.TrimSpace(text) == "" {
+					text = extractOpenAIResponsesCompletedText(response)
+				}
+				if strings.TrimSpace(text) == "" {
+					text = doneText.String()
+				}
+				if strings.TrimSpace(text) == "" {
+					text = itemText.String()
+				}
+				if strings.TrimSpace(text) == "" {
+					return s.sendErrorAndEnd(c, "Responses test finished without text output")
+				}
+				s.sendEvent(c, TestEvent{Type: "content", Text: text})
+				_, _ = textBuilder.WriteString(text)
+			}
 			return s.finishAccountTestStream(c, account, textBuilder.String())
 		case "response.failed":
 			errorMsg := "OpenAI response failed"

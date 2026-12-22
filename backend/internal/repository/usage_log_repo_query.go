@@ -225,27 +225,26 @@ func (r *usageLogRepository) listUsageLogsWithFastPagination(ctx context.Context
 		return nil, nil, err
 	}
 
-	hasMore := false
+	logs, result := trimUsageLogLookahead(logs, params)
+	return logs, result, nil
+}
+
+func trimUsageLogLookahead(logs []service.UsageLog, params pagination.PaginationParams) ([]service.UsageLog, *pagination.PaginationResult) {
+	limit := params.Limit()
+	// Include the extra row in the known minimum, but never send it on this page.
+	result := paginationResultFromTotal(int64(params.Offset())+int64(len(logs)), params)
 	if len(logs) > limit {
-		hasMore = true
+		result.TotalIsLowerBound = true
 		logs = logs[:limit]
 	}
-
-	total := int64(offset) + int64(len(logs))
-	if hasMore {
-		// 只保证“还有下一页”，避免对超大表做全量 COUNT(*)。
-		total = int64(offset) + int64(limit) + 1
+	// 跳到空的深页时，偏移量并不代表真实总数。
+	if len(logs) == 0 && params.Offset() > 0 {
+		result = paginationResultFromTotal(0, params)
+	} else {
+		result.TotalExact = !result.TotalIsLowerBound
 	}
-
-	// 跳到空的深页只能说明该页不存在，不能推断真实总数等于偏移量。
-	exact := !hasMore && (len(logs) > 0 || offset == 0)
-	if len(logs) == 0 && offset > 0 {
-		total = 0
-	}
-	page := paginationResultFromTotal(total, params)
-	page.TotalExact = exact
-	page.HasMore = hasMore
-	return logs, page, nil
+	result.HasMore = result.TotalIsLowerBound
+	return logs, result
 }
 
 func usageLogOrderBy(params pagination.PaginationParams) string {

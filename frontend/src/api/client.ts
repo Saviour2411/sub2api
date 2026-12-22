@@ -193,7 +193,10 @@ apiClient.interceptors.response.use(
 
       // 401: Try to refresh the token if we have a refresh token
       // This handles TOKEN_EXPIRED, INVALID_TOKEN, TOKEN_REVOKED, etc.
-      if (status === 401 && !originalRequest._retry) {
+      // 上游额度鉴权失败时保留管理员会话。
+      const quotaAuthFailure = apiData.reason === 'OPENAI_QUOTA_UPSTREAM_ERROR' ||
+        apiData.reason === 'OPENAI_QUOTA_RESET_UPSTREAM_ERROR'
+      if (status === 401 && !quotaAuthFailure && !originalRequest._retry) {
         const refreshToken = safeLocalStorageGet('refresh_token')
         const isAuthEndpoint =
           url.includes('/auth/login') || url.includes('/auth/register') || url.includes('/auth/refresh')

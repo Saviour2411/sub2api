@@ -129,7 +129,7 @@ func TestSystemOneDisconnectKeepsUpstreamUsage(t *testing.T) {
 			if phase == "before_dispatch" {
 				cancel()
 			}
-			result, err := svc.ForwardSystemOne(ctx, newSystemOneTestContext(), account, []byte(`{"model":"jev-latest","state":{},"questions":{}}`))
+			result, err := svc.ForwardSystemOne(ctx, newSystemOneTestContext(), account, []byte(`{"model":"jev-latest","state":{},"questions":{}}`), "jev-latest")
 			if phase == "before_dispatch" {
 				require.Error(t, err)
 				require.Nil(t, result)
