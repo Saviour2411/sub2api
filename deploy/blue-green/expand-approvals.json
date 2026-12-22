@@ -852,6 +852,52 @@
         }
       ],
       "review": "2026-10-14按用户更新tag并自动蓝绿部署的要求完成固定兼容适配。仅v0.1.254及四条0.2.16原始SQL和分组Ent固定差异；旧分组Ent显式列名读写，旧Gemini路径不访问新缓存表。PostgreSQL18、16MiB分组表、固定既有触发器、NOWAIT和1/5/10秒预算。四条原文及账本同一事务，拒绝同名对象、部分账本和结构漂移；不重写分组表、不修改余额或价格，失败保留旧流量，回退保留新结构。"
+    },
+    {
+      "path": "backend/migrations/257_group_image_price_8k.sql",
+      "compatible_from": "e0f4be71c6933995988cc9bfbb0fdd8fa14dd261",
+      "checksum": "374502b6fb23349053fa71cb9ee73f51c6ea3f9d1544df1344cf5e374398579c",
+      "profile": "group-image-price-257-v1",
+      "schema_change": {
+        "path": "backend/ent/schema/group.go",
+        "from_checksum": "b9f8f7a526d57f223f5ad4edd4edc18e71b77d7d2b7736d9e8f24939a7830441",
+        "to_checksum": "4b18f0627f19b2b88551b5dd33d1831123781847f0aa3235258d65b7744185c3"
+      },
+      "legacy_contracts": [
+        {
+          "path": "backend/ent/group/group.go",
+          "checksum": "9004e1e2cc35a4ae4ca4dd754126ff7a917f876a53a0b02f0c1f1428f5774577"
+        },
+        {
+          "path": "backend/ent/group_query.go",
+          "checksum": "7ddebed10fd6e5408404b7e1dfb5cb169e473fd0421e96688fc67b619ee7de32"
+        },
+        {
+          "path": "backend/ent/group_create.go",
+          "checksum": "ee43dd16ddf5f3310cc03cb67ff94d10cb5b95f97595a5ef6ace82a6df743519"
+        },
+        {
+          "path": "backend/ent/group_update.go",
+          "checksum": "a69be7989b3d35f9a3e51039a2d1523178ae2d189d61d588a8c8e46a058a881e"
+        },
+        {
+          "path": "backend/internal/repository/group_repo.go",
+          "checksum": "d01c69a6d67befac37246d9efd74ce7987ec08cae2ec3d43cb8aae21e4fea22e"
+        },
+        {
+          "path": "backend/internal/service/group.go",
+          "checksum": "daa5e41986eab2388147e660f6024d4449ed318bbb9d177ab8566d323d5c2a6c"
+        },
+        {
+          "path": "backend/internal/service/billing_service.go",
+          "checksum": "d42af063990a992eec8f785822756d2969ad413d319177d2154b17082c27276f"
+        },
+        {
+          "path": "backend/internal/service/api_key_auth_cache_impl.go",
+          "checksum": "5ba6445b2f046897cd5abc92b7d318aaa6711b5f89e008bd227c582175b1009c"
+        }
+      ],
+      "review": "2026-12-23 经用户专项批准，仅适用于生产 v0.1.285 到迁移 257。旧版按列名读写分组，不读取或覆盖 8K 价格。新增可空 numeric(20,8) 列及其注释，不回填或改旧价。PostgreSQL 18 短事务核验旧账本、四个分组触发器、表类型和大小，NOWAIT 获锁，字段和账本同事务提交。回退保留列及数据，旧请求仍按旧版规则计价。"
     }
   ]
 }

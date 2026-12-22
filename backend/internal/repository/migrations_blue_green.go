@@ -67,6 +67,9 @@ func parseBlueGreenMigrationPolicy(raw string) (*blueGreenMigrationPolicy, error
 			return nil, fmt.Errorf("蓝绿迁移字段类型未经批准")
 		}
 	}
+	if err := validateBlueGreen257Policy(&policy); err != nil {
+		return nil, err
+	}
 	if err := validateBlueGreen216Policy(&policy); err != nil {
 		return nil, err
 	}
@@ -141,6 +144,9 @@ func validateBlueGreenSQL(entry blueGreenMigration, content string) error {
 
 func validateBlueGreenPendingMigrations(ctx context.Context, conn *sql.Conn, fsys fs.FS, policy *blueGreenMigrationPolicy) error {
 	// 先一次性核对完整清单，不能先执行获批文件再发现其他待执行迁移。
+	if err := validateBlueGreen257Policy(policy); err != nil {
+		return err
+	}
 	rows, err := conn.QueryContext(ctx, "SELECT filename, checksum FROM schema_migrations")
 	if err != nil {
 		return fmt.Errorf("蓝绿迁移基线不存在或不可读：%w", err)
@@ -189,6 +195,11 @@ func validateBlueGreenPendingMigrations(ctx context.Context, conn *sql.Conn, fsy
 			}
 		} else if _, ok := policy.find(name); !ok {
 			return fmt.Errorf("蓝绿待执行迁移未获批准：%s", name)
+		}
+	}
+	if entry, ok := policy.find(blueGreen257Migration.Filename); ok {
+		if _, exists := applied[entry.Filename]; exists {
+			return guardBlueGreen257(ctx, conn, entry, "", true)
 		}
 	}
 	if err := validateBlueGreen216Applied(ctx, conn, policy, applied); err != nil {
