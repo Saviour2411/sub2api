@@ -23,10 +23,7 @@ func (a *Account) CloneSchedulerSnapshot() Account {
 	cloned.ParentAccountID = cloneAccountValuePointer(a.ParentAccountID)
 	// 请求可原地修改映射，不能沿用共享母本的免签名缓存。
 	cloned.modelMappingCache = nil
-	cloned.modelMappingCacheReady = false
-	cloned.modelMappingCacheShared = false
 	cloned.headerOverrideCache = nil
-	cloned.headerOverrideCacheReady = false
 	return cloned
 }
 

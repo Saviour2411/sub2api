@@ -20,7 +20,7 @@ func TestProvidePluginHostInfo(t *testing.T) {
 	require.Equal(t, in.BuildType, out.BuildType)
 }
 
-func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
+func TestProvideAppLifecycle_WithMinimalDependencies_NoPanic(t *testing.T) {
 	cfg := &config.Config{}
 
 	oauthSvc := service.NewOAuthService(nil, nil)
@@ -51,7 +51,7 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 	schedulerSnapshotSvc := service.NewSchedulerSnapshotService(nil, nil, nil, nil, cfg)
 	opsSystemLogSinkSvc := service.NewOpsSystemLogSink(nil)
 
-	cleanup := provideCleanup(
+	appLifecycle := provideAppLifecycle(
 		nil, // entClient
 		nil, // redis
 		&service.OpsMetricsCollector{},
@@ -110,7 +110,12 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 		nil, // pluginManager
 	)
 
+	require.NotNil(t, appLifecycle)
+	require.NotNil(t, appLifecycle.StopBackground)
+	require.NotNil(t, appLifecycle.Cleanup)
 	require.NotPanics(t, func() {
-		cleanup()
+		appLifecycle.StopBackground()
+		appLifecycle.Cleanup()
+		appLifecycle.Cleanup() // 排空阶段和最终清理重复调用时应保持幂等
 	})
 }

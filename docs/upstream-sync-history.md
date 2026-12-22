@@ -16553,3 +16553,853 @@ frontend/src/views/admin/__tests__/ChannelsView.videoReadBridge.spec.ts
 frontend/src/views/user/KeysView.vue
 frontend/src/views/user/__tests__/KeysView.spec.ts
 ```
+
+## 2026-12-23 上游 0.2.32 本地同步
+
+### 范围与处置
+
+- 北京时间 `2026-12-23T01:28:02+08:00`，固定范围已完整合入同步分支并通过本地验收。用户批准集中方案，授权止于本地提交与快进。未推送、建 PR、打标签、部署、连接生产服务器或操作生产数据库。
+- 目标为本地 `main`，`LOCAL_PRE_SYNC_SHA=c9aad6bc4c4201f0e128c35f93b832fdd14a6981`。备份分支 `backup/pre-upstream-sync-20261222-205400-c9aad6bc4`，同步分支 `sync/upstream-20261222-998890b2d`。初始主线比跟踪分支领先 3 个提交，无落后、暂存或未暂存修改，未跟踪项为空。未使用 stash、子模块或 LFS。
+- [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) 的默认分支为 `main`。从 0.2.30 的 `UPSTREAM_OLD_SHA=bbdd6de93857a7c3c1a678488f9a963ba4406896`（不含）到 0.2.32 的 `UPSTREAM_NEW_SHA=998890b2d8841464191cea06a297b27d39adb2f6`（含）。`ACTUAL_MERGE_BASE=bbdd6de93857a7c3c1a678488f9a963ba4406896`。旧基线是双方祖先，实际引入范围与审批范围相同。
+- 执行 `git merge --no-ff --no-commit 998890b2d8841464191cea06a297b27d39adb2f6`，最终映射至双亲合并提交 `b0d130e72db2d06710537429139e53693fbaae46`。第一父为本地基线，第二父为固定的上游目标。`LAST_FULLY_INTEGRATED_UPSTREAM_SHA=998890b2d8841464191cea06a297b27d39adb2f6`。
+- 上游 136 个提交含 80 个普通提交、56 个合并节点。以第一父链上每一步新引入的提交集合分为 59 组，组内合并节点与其功能一起计入。短 SHA 在本次范围中唯一，已核对每个提交恰好出现一次。`Applied` 共 106 个，`Applied + Overridden` 共 30 个，`Already Applied`、`Skipped`、`Deferred` 与未解决的 `Conflict` 各 0 个。覆盖表示保留上游祖先关系并按本地契约调整行为。常规签名适配、等价实现及测试夹具调整归入直接合入。
+- 合并提交相对第一父新增 79 个文件、修改 375 个文件，无删除。共 454 个路径，含二开台账及新增的迁移回归。最后单独追加本同步记录，全轮共 455 个路径。完整变更可通过 `git diff c9aad6bc4c4201f0e128c35f93b832fdd14a6981 b0d130e72db2d06710537429139e53693fbaae46` 复核。
+
+| 上游提交及合并节点 | 最终状态 | 变更及处置依据 |
+|---|---|---|
+| `4728c4f8a` | Applied | 赞助信息。同步三语说明和引用的标识资源。 |
+| `28ea73e22`、`b7d59d5db`、`cf58a7d9e` | Applied | 视频读取。接入 OpenAI API Key 显式开关、中继和错误检查，默认关闭。 |
+| `aff181087`、`30861f26a`、`772147f52` | Applied | Grok 转换。为推理项补摘要数组，重试时移除清理后为空的推理项。 |
+| `e1f344e18` | Applied | 赞助信息。同步后续合作方说明与图片。 |
+| `0a6e46e98`、`08c10aeca` | Applied + Overridden | 请求体改写。合入 JSON 片段替换和出站层级提取，缓存时长仅补缺失值，保留显式 5 分钟与签名块。 |
+| `d8e314958`、`23fb8c773` | Applied | 账号并发。模型映射与请求头缓存支持并发读取，同步调整调度快照与测试用副本。 |
+| `fcfbe99cc`、`36bc1f4a5` | Applied | OAuth 缓存。缺少 Responses 缓存键时使用明确的会话头。 |
+| `656cff280`、`8abef0630` | Applied | 消息顺序。Anthropic 对话中途的系统消息保留原位置，兼容本地工具配对。 |
+| `dceb00f29`、`f614a88ee` | Applied | 管理表单。允许明确清空渠道、错误透传规则和 TLS 配置的描述。 |
+| `a460bba42`、`9326e924b` | Applied | 设置并发。旧页面只提交主动改动的安全开关，保留本地风险设置。 |
+| `5370e8d4c`、`78de140e8` | Applied | 大请求。减少大体积 WebSocket 消息的重复解析，保留逐轮归属。 |
+| `de886cab1`、`0010c05b0` | Applied + Overridden | Anthropic 透传。流内错误接入策略和首字前切号，保留本地安全重试、前导心跳与已提交响应边界。 |
+| `98f64fe9e`、`ef8fbb982` | Applied | 粘性会话。失败时按原值撤销试绑定，成功后续期，保留候选检查。 |
+| `539a9c6ce`、`06f16516d` | Applied | 异步图片。终态写入幂等，过期和迟到的任务不得重建结果，沿用本地模型参数。 |
+| `8a07418c4`、`ef50ba69e`、`0edd83f32` | Applied | 图片保留期。合入任务结果有效期设置与分支同步节点，保留本地任务所有者和查询范围。 |
+| `825886b38`、`fa05a3481` | Applied | 额度刷新。撤销的 OAuth 授权进入错误状态，区分临时上游失败。 |
+| `95b30750b`、`5f11c15b5` | Applied | 搜索。增加 SearchApi 配置、提供方及测试，本轮未调用真实服务。 |
+| `fb784d24c`、`27119a9db` | Applied | DeepSeek。对百炼承载的出站温度执行区间限制。 |
+| `4fd88284d`、`ffdfdcc80`、`ffd3e42a2`、`c28cd949d` | Applied + Overridden | 风控。合入 Claude Safeguard 和普通安全拒绝的识别、审计、错误优先级与脱敏，沿用本地开关、作用域、载荷摘要和去重。 |
+| `40ec6e966`、`f52293d3e`、`fd2cd2e02` | Applied + Overridden | 模型目录。使用渠道价格及分组白名单交集，历史来源按本地计费口径归一，组合路由按目标平台处理。 |
+| `6a6a9d2ee`、`c38d4846e` | Applied | 视频能力。合入动态预检、混合账号池切换及提示，沿用本地调度和利润门。 |
+| `13cf8bfc4`、`a982aba13`、`b18fdd773`、`3b2c6b041` | Applied | System One。拆分平台、允许模型及 Jev、Clef 兜底价格，断连收尾继续传递请求模型。 |
+| `0c20671e4`、`a9cdbe4ee`、`fac3daad9`、`dfbcf17e2` | Applied + Overridden | 进程监督。合入独立进程热升级、停机和就绪竞态修复，容器与生命周期托管模式关闭重复监督，网页更新服务继续移除。 |
+| `e56cc03fe`、`5d61dc724` | Applied + Overridden | 客户端错误。明确的 SSE 参数错误归为 400，普通上游拒绝保持本地 502 归因，已提交的流按协议结束。 |
+| `cc46dee39`、`26bdd3b51`、`d314cff46` | Applied + Overridden | Gemini。合入 Nano Banana 3、SVG、图层、Interactions 和 8K 计价。迁移移至 257，鉴权快照使用本地 v29，蓝绿门禁未放宽。 |
+| `6cee9380a`、`3c84ec85b` | Applied | 测试隔离。合入模型目录夹具隔离，冷却时间比较沿用本地已有的等价代次构造。 |
+| `36b4beb30`、`5df123928` | Applied | 侧栏。简洁模式遵守渠道入口可见性，同时保留二开导航。 |
+| `d18bb7a1f`、`59d805676` | Applied + Overridden | Claude 探测。合入 Beta 策略，保留本地标准、模拟、透传分流及请求头覆写顺序。 |
+| `2bcc29c42`、`cb2929e6b` | Applied + Overridden | 网页重启。合入提交历史，保留本地只读版本组件，重启轮询及其专属测试均不引入。 |
+| `3480cb1eb`、`c71e878e5`、`6c2da7df9` | Applied | Gemini 用量。多帧累计值按字段合并，缺失图片明细时记录告警，保留真实返回量。 |
+| `71351964e`、`675aeaaa4` | Applied | 图片计费。按 Token 计价时独立计算图片倍率，文本部分按原费率结算。 |
+| `74505a3ca`、`c9b68e7e5` | Applied | 搜索缓存。淘汰客户端时关闭空闲连接。 |
+| `9a0cd526d`、`6fb36b2b4`、`81c00bd60` | Applied | 计数接口。限制上游输入 Token 响应体读取并覆盖边界测试。 |
+| `5849542b0`、`fb91fb678`、`13e7b79e4`、`bc4b0432e` | Applied | OAuth 重试。等待支持取消，保留正常退避并补回归。 |
+| `ae1a087b7`、`d1d42f694` | Applied | Antigravity。识别 Google AI Plus 付费层级。 |
+| `4f60f1373`、`75b237a99`、`1f6631350` | Applied | OpenAI 流。JSON 解码前忽略空数据事件，检查测试写入错误。 |
+| `7241f8c37`、`a4aac3680` | Applied | 协议工具。向 Responses 转换时省略不支持的 Anthropic 服务端工具。 |
+| `f8afa3f83`、`495e15a92` | Applied | 订阅进度。从标准化订阅快照计算用量和窗口进度。 |
+| `67ec534f9`、`fe92dca55` | Applied | 异步视频。队列满或超时后保留已认领请求的计费责任。 |
+| `e30858848`、`71f4fbb27` | Applied | 定价目录。增加 GLM-5.4 和 GLM-5.3-FlashX 兜底，沿用严格缺价规则。 |
+| `a9c91bdb4`、`513d7422e` | Applied | Codex 请求。正常转发及 400 重试清理不支持的缓存断点字段。 |
+| `4d04236e1`、`e5222ce3e` | Applied | Claude OAuth。移除不适用的桌面第三方标记。 |
+| `5254e07a6`、`7e96c10f0` | Applied + Overridden | 输出上限。保留 Codex OAuth 输出上限，Chat 显式正数不提升到最低预算，测试精确校验 1 和 32。 |
+| `b34b484e0`、`25aca54d6` | Applied | 额度重置。读取与自动兑换解耦，保留窗口选择和手动重置。 |
+| `eb78a3370` | Applied + Overridden | 发布标记。保留 0.2.31 的祖先关系，本地产品版本保持 0.1.285。 |
+| `f0f511ca7`、`ecd938cde`、`82069ca8b`、`22a447a4b` | Applied | Claude 5.6。合入模型、价格、Bedrock、采样空值和层级定价，加入 parse5 安全覆盖并保留本地约束。 |
+| `72f0d0a8f`、`b84748236`、`40494c98d` | Applied | OAuth 合同。补充 PKCE、会话生命周期及外部常量测试。 |
+| `5a39721a0`、`3b902f3ff` | Applied | Codex 请求。正常转发及重试去除不支持的 max_tool_calls。 |
+| `4621b3ad3`、`83ea404c4` | Applied | 工具声明。过滤占位工具，保留有效的 Responses 工具。 |
+| `965c43034`、`b21ca7f0b` | Applied | 上游型号。HTTP 透传补记实际发送型号，计费仍区分请求名和上游名。 |
+| `5b41ffb16`、`c0341b526` | Applied | Antigravity。免费账号路由至日配额端点。 |
+| `ae094e9bb`、`29e4274c0`、`b51f443b5` | Applied | 模型价格。更新 Kimi、智谱、MiniMax 和 Ollama 对应断言，保留本地缺价保护。 |
+| `ba0675225`、`fc486d08d`、`9b5382177` | Applied | MiniMax 视觉。更新能力声明、远程图片转换与协议切换测试。 |
+| `18103d7b2`、`1c0df31b0` | Applied | MiniMax 额度。识别境内 M Plan 端点和已使用百分比。 |
+| `7de3ea9c9`、`ea99131ca` | Applied | 会话并发。阻止过期用户信息覆盖新余额和会话，保留本地登录存储容错。 |
+| `fc43323af`、`3f7884e9d` | Applied + Overridden | 用量分页。增加总数下界提示，保留精确总数、后续页标志、秒级区间、按需计数和空深页语义。 |
+| `26c547564`、`73289c4bb`、`5fc1e6f48` | Applied | 账号测试。Responses 和 Chat 文本探测必须收到可见文字，兼容本地测试提示词及失败归因。 |
+| `1f2569380`、`d383288d6` | Applied | 组合分组。允许按实际路由目标配置无账号错误，普通分组继续使用默认响应。 |
+| `998890b2d` | Applied + Overridden | 发布标记。记录上游 0.2.32 及固定提交，本地产品版本保持 0.1.285。 |
+
+### 冲突处理与本地约束
+
+Git 报告 54 个内容冲突、2 个本地已删除而上游修改的冲突。已按批准方案逐块处理，未整文件取任一侧。以下清单按 Git 合并记录保留原路径。另对自动合并的调用方、测试和构建配置进行了适配。
+
+- 服务启动与部署。保留生命周期登记、探测、会话归属、用量收尾和双入口切流。独立进程保留上游监督器，五个最终运行镜像设置 `SUB2API_NO_SUPERVISOR=1`，待命模式或已配置生命周期套接字时也不启动第二层监督器。重建 Wire 并复核清理顺序。CORS 在原暴露头上追加启动标识。两份生产 Compose 一致且未修改。
+- 版本与更新。保留 `VERSION=0.1.285`，`upstream-sync.json` 写入 0.2.32 和固定 SHA。`update_service.go` 及其测试延续删除状态。管理员系统接口、版本组件及相关前端调用均不恢复网页自更新、回滚、重启和轮询。上游新增的重启专属测试不适用，本地容器模式和现有版本契约另有回归。
+- 迁移与鉴权。上游 `253_group_image_price_8k.sql` 与本地 253 重号，已有迁移到 256。将同一 SQL 原文移至 `257_group_image_price_8k.sql`，核验两个 Git blob 相同。原有 253 至 256 和蓝绿审批清单保持不变。分组新增可空的 `DECIMAL(20,8)`，鉴权快照 v29 同时保留利润、隐私、RPM 和 Ultra Fast 设置。
+- 网关与计费。保留首字超时、心跳、断连收尾、切号判定及限流边界。明确的请求错误与上游故障分别归因。审核请求摘要、逐轮模型与渠道字段，长上下文保留风险分类，有部分用量时避免重复风控记账。普通分组按请求名计费，组合分组保留显式别名价例外。保留真实缓存、独立图片倍率、按用户串行扣费、5 秒用量任务、在途预留、代理归属和成本快照。
+- 账号与协议。保留自定义提示词、签名、透传、Beta 策略与请求头优先级，账号探测要区分标准请求和客户端模拟。视频读取默认关闭，API Key 仅按账号显式开通。明确 Chat 上限不抬升，旧的 Ollama 测试已按前次重置点加一秒生成独立代次。兼容本地调度快照、异步图片任务参数和定时检测锁。
+- 页面与依赖。`total_is_lower_bound` 与 `total_exact`、`has_more` 共存。额外一条只计入下界，空的深页不推断总数。保留秒级筛选、按需计数、跳页、清理范围、用户隐私和二开导航。保留会话隔离及本地依赖覆盖，新增 parse5 最低 8.1.1 约束。
+- 完整功能边界见 [二开台账](custom-development-history.md#2026-12-23-上游-0232-本地适配)。本次维护 19 个已有清单项，保留原 75 个编号。
+
+<details>
+<summary>56 个冲突路径</summary>
+
+```text
+backend/cmd/server/VERSION
+backend/cmd/server/main.go
+backend/cmd/server/wire.go
+backend/cmd/server/wire_gen.go
+backend/internal/handler/admin/system_handler.go
+backend/internal/handler/admin/system_handler_test.go
+backend/internal/handler/admin/usage_handler.go
+backend/internal/handler/gateway_handler.go
+backend/internal/handler/gemini_v1beta_handler.go
+backend/internal/handler/openai_gateway_handler.go
+backend/internal/handler/openai_gateway_messages_pre_content_failover_test.go
+backend/internal/pkg/apicompat/responses_to_anthropic_request.go
+backend/internal/pkg/pagination/pagination.go
+backend/internal/repository/usage_log_repo_query.go
+backend/internal/server/middleware/cors.go
+backend/internal/service/account_test_service.go
+backend/internal/service/account_test_service_anthropic_standard_test.go
+backend/internal/service/antigravity_gateway_upstream.go
+backend/internal/service/api_key_auth_cache_impl.go
+backend/internal/service/api_key_auth_cache_profit_test.go
+backend/internal/service/billing_service.go
+backend/internal/service/content_moderation.go
+backend/internal/service/gateway_anthropic_passthrough.go
+backend/internal/service/gateway_claude_oauth_body.go
+backend/internal/service/gateway_count_tokens.go
+backend/internal/service/gateway_upstream_request.go
+backend/internal/service/gateway_usage_billing.go
+backend/internal/service/gemini_messages_compat_service.go
+backend/internal/service/image_task.go
+backend/internal/service/openai_gateway_chat_completions.go
+backend/internal/service/openai_gateway_chat_completions_anthropic_native.go
+backend/internal/service/openai_gateway_messages.go
+backend/internal/service/openai_gateway_messages_anthropic_native.go
+backend/internal/service/openai_gateway_messages_failed_response_test.go
+backend/internal/service/openai_gateway_passthrough.go
+backend/internal/service/openai_gateway_response_handling.go
+backend/internal/service/openai_gateway_responses_anthropic_native.go
+backend/internal/service/openai_gateway_upstream_errors.go
+backend/internal/service/openai_ws_http_bridge.go
+backend/internal/service/openai_ws_v2_passthrough_adapter.go
+backend/internal/service/ratelimit_service_ollama_429_test.go
+backend/internal/service/scheduled_test_runner_service.go
+backend/internal/service/update_service.go
+backend/internal/service/update_service_test.go
+backend/internal/service/wire.go
+backend/internal/web/embed_on.go
+frontend/package.json
+frontend/pnpm-lock.yaml
+frontend/src/api/admin/system.ts
+frontend/src/api/client.ts
+frontend/src/components/account/AccountStatusIndicator.vue
+frontend/src/components/common/Pagination.vue
+frontend/src/components/common/VersionBadge.vue
+frontend/src/components/layout/AppSidebar.vue
+frontend/src/views/admin/RiskControlView.vue
+frontend/src/views/admin/UsageView.vue
+```
+
+</details>
+
+### 本地验收与限制
+
+基线使用 `c9aad6bc4`，候选使用上面的双亲合并提交所含源码。最初在合并前只做了环境和小范围探测，不能据此认定全部基线通过。后续从固定的旧提交单独导出源码补跑对照，未用合并后的工作树充当基线。Go 使用 WSL Ubuntu 24.04、Go 1.27.5 和 golangci-lint 2.14.0。前端在 Windows 隔离目录通过 Corepack 固定 pnpm 9.15.9。测试数据均来自临时环境。
+
+| 检查 | 同步前基线 | 合并结果及补验 |
+|---|---|---|
+| Go 全量 unit | 65 个包返回 ok | 67 个包返回 ok，含协议转换、计费、网关、监督器及路由。没有测试的包不计入 |
+| 静态与编译 | vet、lint、服务端构建退出 0 | 同项退出 0，lint 为 0 项问题。371 个改动 Go 文件的 gofmt 列表为空，安装脚本语法和 Compose 比较通过 |
+| 仓库集成 | 2,225 条通过，17 条跳过 | 2,244 条通过，17 条跳过。包含子用例，按名称比对无新增跳过。隔离 PostgreSQL 18.1、Redis 8.4 上验证 257 的普通升级、重复启动、4K 原价、8K 空值、读写清空、列定义及蓝绿拒绝 |
+| 补跑 | 初次缺少独立检测库和热点 Redis 配置 | 独立服务补齐 12 条检测库和 4 条 Redis 跳过记录，覆盖热点、断连、清理、双实例、降智检测重评和恢复。唯一余项为原有 `TestConcurrencyCacheSuite/TestGetAccountsLoadBatch` 显式跳过，未计通过 |
+| 竞态 | 未在旧提交单独跑 race | 流式、生命周期、用量和预留、账号快照并发、会话绑定、定时任务锁、排空、图片终态、代理资金及跨实例缓存均通过。代理集成包执行两轮。图片终态另按 integration 标签实际运行 |
+| 接口与页面 | 基线 unit 和关键 Vitest | 独立复跑 API 合约、容器禁用监督器、用量精确与快速查询，余额查询 Redis、限流过期、注册限流及本地 TLS 结构测试通过 |
+| 前端 | 冻结安装、类型检查、只读 lint 和构建退出 0。关键 77 文件 1,175 项，影响范围 21 文件 564 项 | 同项退出 0。关键 77 文件 1,191 项，影响范围 26 文件 608 项。两组存在重叠，不相加。真实构建产物的首屏版本注入及 Web 嵌入测试通过 |
+| Canvas | 冻结安装、类型检查、8 文件 34 项、构建均通过 | 同样通过，前端和 Canvas 构建存在包体积提示 |
+| 蓝绿 | 本地、证据、预检、发布器脚本分别为 3、29、3、81 项 | 分别为 4、29、3、81 项。隔离强退验证退出 137、清理 600 条旧归属及保留其他实例数据。仅涉及本地测试容器 |
+
+**实际二进制切流。** 复验报告绑定 `b0d130e72db2d06710537429139e53693fbaae46`。真实应用、Nginx、PostgreSQL、Redis 与本机模拟上游完成 HTTP/2、SSE 和 WebSocket 的 20 轮切换，普通探测 10,555 次，错误 0，平均切换约 0.380 秒，最长约 0.469 秒。128 次模拟上游请求对应 128 条用量，每条核对输入、输出和正费用。旧版 `cfd9afa871def9ebd457bb95fb4c2e8b4b02b34f` 续接保留旧进程，入口租约计数为 2。这里只验证隔离协议、启动和健康检查，未验证生产容量或真实资金流。
+
+**覆盖边界。** 本轮未运行真实模型、外部 TLS 指纹回显服务、线上 OAuth、真实付款或通知、生产数据库、生产发布、容器镜像全量构建、浏览器人工交互、GitHub CI 或安全工作流。未逐项遍历全部二开组合。迁移 257 须另行审查和批准，现有蓝绿门禁会拦截未经批准的升级。外部发布仍需独立授权。
+
+### 首轮失败及修正
+
+1. Windows 首轮 `go version`、`go env GOMOD` 返回 0。根目录缺少 Go 模块，`go test -tags=unit ./internal/pkg/pagination ./internal/pkg/response ./internal/service -run 'TestDoesNotExist'` 返回 1。`go -C backend env GOMOD` 返回 0，`go -C backend test -tags=unit ./internal/pkg/pagination ./internal/pkg/response` 因 Windows 工具链下载超时返回 1，后续根目录误跑同一包列表也返回 1。改用 WSL 固定工具链跑完整基线及候选。`python --version` 与 `python deploy/tests/blue-green-test.py` 在 Windows 返回 9009，`py -3 --version` 返回 0，部署脚本用 WSL Python 3 执行。
+2. 旧提交没有 `Pagination.lowerBound.spec.ts`。`pnpm --dir frontend exec vitest run src/components/common/__tests__/Pagination.lowerBound.spec.ts --passWithNoTests` 初次空集返回 0，随后两次探测返回 1。去除空集选项的同一路径返回 1，改跑旧有 `Pagination.jump.spec.ts` 的 10 项返回 0。空集不算通过。早期 pnpm 自动写入隔离工作树的锁与工作区文件已单独留存，未进入主工作区。首次嵌套构建因 pnpm 版本与覆盖规则不一致失败，后续一次候选构建因未复制 `docs/legal` 失败。补齐输入并固定内外层 pnpm 后，两个版本均构建成功。
+3. 合并过程的服务端编译暴露旧缓存字段、参数与返回值变化、局部声明、错误分支、Wire 依赖和清理测试等问题。逐处合并、生成 Wire 并对齐生命周期后，`merge-server11` 的 server 包测试返回 0。早期 `new-unit` 全包测试返回 1，涉及接口、用量下界、生命周期套接字、监督器和服务测试。短路径 Linux 文件系统、补全测试依赖及兼容修正后，两轮全量 unit 均有通过记录。这两次早期运行有结果文件，总命令日志未保留完整参数。
+4. 组件回归定位了账号探测、定价目录约束、鉴权快照版本、风控配置、流式错误、Chat 预算及异步图片契约不一致。补齐测试上下文和本地参数，分别断言请求 400 及上游 502，并增加 8K 与长上下文风险分类回归。初次仓库集成缺少本地图片模型参数，初次监督器测试漏写包限定，静态检查发现无效赋值，修正后复验。旧版编译首次缺少离线模块，改用两处本地模块缓存完成。首轮发布器测试缺少 `release.yml`，补齐后通过。
+5. 候选首轮网络命名空间创建受限、临时目录不可写，重建任务目录权限后定向测试通过。第二次 unit 链接时 tmpfs 空间不足，清理本任务 Go 缓存后重跑成功。蓝绿首轮完成切换和旧版续接，但导出目录无法解析 Git HEAD，生成报告返回 1。合并提交创建后，重新校验源码和二进制，使用真实仓库元数据重新跑完 20 轮，第二份报告退出 0。未更改断言、伪造提交号或手填报告。
+
+### 验证命令与退出码
+
+下列条目来自本地验收记录。方括号内为进程退出码，相同命令合并列出。`base-`、`pre-` 是旧提交，`new-`、`merge-` 等是中间候选，`final-` 是最终源码。不同轮次的失败保留，不把失败尝试算作验收通过。Go 命令在相应的 backend 目录执行，Wire 位于 cmd/server，部署脚本位于相应源码根目录。`$ROOT` 是仓库，`$B`、`$F` 分别为仓库内 `.tmp/s22fs` 和 `.tmp/s22v`，`$WSL_MODULES`、`$WIN_MODULES` 指两处模块下载缓存。配置仅指向本地隔离服务，省略连接串。`go-files` 取自本轮变更的 Go 文件。前端命令前标出工作目录，参数集合按下表展开。
+
+```text
+base-unit、merge-unit8 [0]  final-unit [1]  go test -count=1 -tags=unit ./...
+base-vet、merge-vet8、final-vet [0]  go vet -tags=unit ./...
+base-build [0]  env CGO_ENABLED=0 go build -trimpath -o $B/bin/base ./cmd/server
+merge-server、merge-server2、merge-server3、merge-server4、merge-server5、merge-server6、merge-server7、merge-server8、merge-server9、merge-server10 [1]  go test -tags=unit ./cmd/server
+wire-generate [0]  go run -tags=wireinject github.com/google/wire/cmd/wire
+focus2 [1]  unshare -n bash -c 'ip link set lo up && go test -count=1 -tags=unit ./internal/service ./internal/handler ./internal/handler/admin ./cmd/server'
+bg-local-test [0]  timeout 120 python3 deploy/tests/blue-green-local-test.py
+bg-evidence-test [0]  timeout 120 python3 deploy/tests/blue-green-evidence-test.py
+bg-preflight-test [0]  timeout 120 python3 deploy/tests/blue-green-preflight-test.py
+bg-test [1]  timeout 120 python3 deploy/tests/blue-green-test.py
+bg-force-integration [0]  timeout 120 python3 deploy/tests/blue-green-force-integration.py
+bg-test2 [0]  python3 deploy/tests/blue-green-test.py
+service3、service4、service6、service7 [1]  unshare -n bash -c 'ip link set lo up && go test -count=1 -tags=unit -v ./internal/service'
+focus5 [1]  unshare -n bash -c 'ip link set lo up && go test -count=1 -tags=unit -v ./internal/service ./internal/handler'
+database1 [1]  database2、final-database、pre-database [0]  env CI=true go test -v -count=1 -tags=integration -timeout 18m ./internal/repository
+base-lint-go、final-lint（Go）、final-go-lint [0]  merge-lint8 [1]  golangci-lint run --timeout=30m ./...
+legacy-build [1]  go build -o $F/bin/legacy ./cmd/server
+regression8 [1]  go test -count=1 -tags=unit -run 'TestAPIKeyAuthSnapshotProfitControlRoundtrip|TestChannelMonitorBodyOverrideEmptyMergeCreate|TestValidateCreateParams_CheckModeMatrix|TestAnthropicAPIKeyPassthrough_|TestForwardAsChatCompletions_CodexOAuthPreservesMaxOutputTokens|TestForwardAsChatCompletions_BufferedContextWindowResponseFailedReturnsErrorWithoutFailover|TestForwardAsAnthropic_BufferedResponseFailed_ReturnsError|TestContainerDisablesSupervisor|TestClaudeConnectionTestUsesBetaPolicy' ./internal/service ./internal/server/graceful
+legacy-build2 [0]  env GOMODCACHE=$F/legacy-mod GOPROXY=file://$WSL_MODULES,file://$WIN_MODULES go build -o $F/bin/legacy ./cmd/server
+merge-build8 [0]  env CGO_ENABLED=0 go build -trimpath -o $F/bin/server ./cmd/server
+final-regression [1]  unshare -n bash -c 'ip link set lo up && go test -count=1 -tags=unit -run "TestRecordUsageWithLongContextPreservesCyberBlocked|TestClaudeConnectionTestUsesBetaPolicy|TestAccountTestService_ClaudeConnectionTest_OfficialVsRelayEndToEnd|TestForwardAsAnthropic_BufferedResponseFailed_ReturnsError" ./internal/service'
+final-regression2 [0]  timeout 180 go test -count=1 -tags=unit -run 'TestRecordUsageWithLongContextPreservesCyberBlocked|TestClaudeConnectionTestUsesBetaPolicy|TestAccountTestService_ClaudeConnectionTest_OfficialVsRelayEndToEnd|TestForwardAsAnthropic_BufferedResponseFailed_ReturnsError' ./internal/service
+final-unit2 [1]  final-unit3 [0]  timeout 1200 go test -count=1 -tags=unit ./...
+final-cache-clean [0]  go clean -cache -testcache
+final-build [0]  env CGO_ENABLED=0 go build -trimpath -o $F/bin/sub2api-c5ac54f9 ./cmd/server
+final-bg-local-test、pre-bg-local-test [0]  timeout 180 python3 deploy/tests/blue-green-local-test.py
+final-bg-evidence-test、pre-bg-evidence-test [0]  timeout 180 python3 deploy/tests/blue-green-evidence-test.py
+final-bg-preflight-test、pre-bg-preflight-test [0]  timeout 180 python3 deploy/tests/blue-green-preflight-test.py
+final-bg-test、pre-bg-test [0]  timeout 180 python3 deploy/tests/blue-green-test.py
+final-bg-force-integration [0]  timeout 180 python3 deploy/tests/blue-green-force-integration.py
+final-bg-protocol [1]  final-bg-protocol2 [0]  timeout 1500 python3 deploy/tests/blue-green-integration.py --binary $F/bin/sub2api-c5ac54f9 --cycles 20 --legacy-binary $F/bin/legacy
+final-inflight [0]  go test -tags=unit ./internal/repository -run '^TestInflightRedis' -count=1 -v -timeout=5m
+final-race-stream [0]  timeout 1200 go test -race -tags=unit -count=1 -run 'TestKimi|TestOpsErrorLoggerMiddleware_Kimi|TestAnthropicStreamSafeRetry|TestFirstTokenCleanup|TestGatewayService_AnthropicAPIKeyPassthrough_StreamingIdleTimeout|TestDecompressResponseBodyStreamClose|TestDecompressedBodyClose|TestOpenAIStreamTransportEvent|TestOpsErrorLoggerMiddleware_StreamTransportCodesAreUpstream|TestOpenAIFailoverExhaustedPreservesStreamTransportCode|TestMonitorStream_' ./internal/service ./internal/handler ./internal/repository
+final-quality [0]  timeout 300 go test -count=1 -tags=unit -run '^TestModelQuality' -v ./internal/repository
+final-format [0]  xargs -a $F/go-files gofmt -l
+final-install-syntax [0]  bash -n $ROOT/deploy/install.sh
+final-compare-compose [0]  cmp deploy/docker-compose.yml deploy/docker-compose.sub2api.yml
+final-embed [0]  timeout 420 go test -tags=unit,embed ./internal/handler -run 'TestBuildVersion' -count=1
+final-web-embed [0]  timeout 420 go test -tags=unit,embed ./internal/web -count=1
+final-race-lifecycle [0]  timeout 900 go test -race -tags=unit ./internal/pkg/lifecycle ./internal/pkg/cleanupqueue ./internal/service ./internal/repository ./internal/handler -run 'TestPeer|TestAffinity|TestPublicPeer|TestLongSSE|TestHijacked|TestDetachedProducer|TestControl|TestDrain|TestNewInstance|TestLegacyWaits|TestRenewal|TestUsageRecordWorkerPool_StopRace|TestStoppedKeyed|TestOpenAIResponsesWebSocket_Ingress|TestUpstreamVersion|TestChannelMonitorRunnerRejected|TestInflight|TestCleanupQueue|TestConcurrencySlowWait|TestConcurrencyRenewal|TestSlotAcquire|TestBalanceInflight|TestSlotBackend'
+final-race-merge [0]  timeout 600 go test -race -tags=unit -count=2 -run 'TestConcurrentAccountMappingReaders|TestGatewayCacheCompareAnd|TestGatewayMessagesStickyRollbackOnFailure|TestImageTerminalIsolation|TestRunner_|TestScheduledTestRunner_|TestScheduledMonitor_|TestHealthReportsDraining|TestTrackWebSocketSessions' ./internal/server/drain ./internal/service ./internal/handler ./internal/repository
+final-race-reseller [0]  timeout 800 go test -race -tags=integration -count=2 -v ./internal/resellertest
+final-race-reseller-service [0]  timeout 600 go test -race -tags=integration -count=1 -v ./internal/service -run '^TestReseller'
+final-race-image [0]  env CI=true timeout 600 go test -race -tags=integration -count=1 -v ./internal/repository -run '^TestImageTerminalIsolation$'
+final-api-contract [0]  timeout 240 go test -count=1 -tags=unit -v -run '^TestAPIContracts$|^TestContainerDisablesSupervisor$|^TestAdminUsageListDistinguishesIdenticalFastAndExactTotals$' ./internal/server ./internal/server/graceful ./internal/handler/admin
+final-integration-api [0]  env CI=true timeout 420 go test -v -tags=integration -count=1 -run '^(TestBalanceQueryRedisLimitsAndFailure|TestRateLimiterSetsTTLAndDoesNotRefresh|TestRateLimiterFixesMissingTTL|TestAuthRegisterRateLimitThresholdHitReturns429|TestBuildClientHelloSpecNewFields)$' ./internal/handler ./internal/middleware ./internal/server/routes ./internal/pkg/tlsfingerprint
+base-deps、new-deps、new-deps2、base-deps3、new-deps3、final-deps [0]  frontend  corepack pnpm@9.15.9 install --frozen-lockfile --prefer-offline
+base-types、new-types、new--2、final-types [0]  frontend  corepack pnpm@9.15.9 run typecheck
+base-lint、new-lint、new--2、final-lint（前端） [0]  frontend  corepack pnpm@9.15.9 run lint:check
+base-critical、new-critical、new--2、final-critical [0]  frontend  corepack pnpm@9.15.9 exec vitest run --maxWorkers=5 --minWorkers=1 $S1
+base-affected [0]  frontend  corepack pnpm@9.15.9 exec vitest run --maxWorkers=5 --minWorkers=1 $S2
+base-vuebuild、new-vuebuild、new-vuebuild2 [1]  base-vuebuild3、new-vuebuild3、final-vuebuild [0]  frontend  corepack pnpm@9.15.9 run build
+base-canvasdeps、new-canvasdeps、final-canvasdeps [0]  canvas  corepack pnpm@9.15.9 install --frozen-lockfile --prefer-offline
+base-canvastypes、new-canvastypes、final-canvastypes [0]  canvas  corepack pnpm@9.15.9 run typecheck
+base-canvastest、new-canvastest、final-canvastest [0]  canvas  corepack pnpm@9.15.9 run test
+new-affected、new--2、final-affected [0]  frontend  corepack pnpm@9.15.9 exec vitest run --maxWorkers=5 --minWorkers=1 $S3
+base-canvasbuild、new-canvasbuild、final-canvasbuild [0]  canvas  corepack pnpm@9.15.9 run build
+```
+
+<details>
+<summary>Vitest 文件参数集合</summary>
+
+```text
+S1（77 个参数）
+  src/__tests__/featureFlags.spec.ts
+  src/i18n/__tests__/localeKeyCompleteness.spec.ts
+  src/api/__tests__/client.spec.ts
+  src/api/__tests__/tokenRefresh.spec.ts
+  src/api/__tests__/keys.bulkUpdate.spec.ts
+  src/composables/__tests__/useModelWhitelist.spec.ts
+  src/components/account/__tests__/OpenAIReferralCell.spec.ts
+  src/components/account/__tests__/OpenAIReferralCell.transport.spec.ts
+  src/components/account/__tests__/OpenAIQuotaResetCell.spark_shadow.spec.ts
+  src/constants/__tests__/platforms.spec.ts
+  src/components/account/__tests__/credentialsBuilder.platformCatalog.spec.ts
+  src/components/account/__tests__/CNProviderQuotaCell.spec.ts
+  src/components/account/__tests__/CreateAccountModal.spec.ts
+  src/components/account/__tests__/EditAccountModal.spec.ts
+  src/components/account/__tests__/credentialsBuilder.spec.ts
+  src/components/account/__tests__/OpenCodeGoProtocolRulesEditor.spec.ts
+  src/components/keys/__tests__/BulkEditKeysModal.spec.ts
+  src/components/admin/user/__tests__/UserBalanceHistoryModal.spec.ts
+  src/components/admin/user/__tests__/UserPlatformQuotaModal.spec.ts
+  src/views/user/__tests__/KeysView.spec.ts
+  src/utils/__tests__/embedded-url.spec.ts
+  src/views/user/__tests__/CustomPageView.spec.ts
+  src/views/user/__tests__/CustomPageView.race.spec.ts
+  src/api/__tests__/channelMonitorV2.spec.ts
+  src/views/auth/__tests__/RegisterView.spec.ts
+  src/views/auth/__tests__/EmailVerifyView.spec.ts
+  src/views/reseller/ResellerSignupLink.spec.ts
+  src/views/auth/__tests__/LinuxDoCallbackView.spec.ts
+  src/views/auth/__tests__/WechatCallbackView.spec.ts
+  src/views/user/__tests__/PaymentView.spec.ts
+  src/views/user/__tests__/PaymentResultView.spec.ts
+  src/views/user/__tests__/ChannelStatusView.mode.spec.ts
+  src/components/user/profile/__tests__/ProfileInfoCard.spec.ts
+  src/components/user/profile/__tests__/ProfileIdentityBindingsSection.spec.ts
+  src/views/admin/__tests__/SettingsView.spec.ts
+  src/features/channel-monitor-v2/__tests__/designSystem.structure.spec.ts
+  src/features/channel-monitor-v2/__tests__/monitorFormat.spec.ts
+  src/features/channel-monitor-v2/__tests__/monitorZoom.spec.ts
+  src/router/__tests__/feature-access.spec.ts
+  src/components/admin/account/__tests__/AccountTestModal.spec.ts
+  src/utils/__tests__/accountTestModels.spec.ts
+  src/views/admin/__tests__/CustomFeaturesView.spec.ts
+  src/components/admin/model-quality/__tests__/ModelQualitySettings.spec.ts
+  src/components/model-quality/__tests__/QualityPreview.spec.ts
+  src/views/user/__tests__/ModelQualityView.spec.ts
+  src/utils/__tests__/modelQualityLoader.spec.ts
+  src/stores/__tests__/modelQuality.spec.ts
+  src/utils/__tests__/featureFlags.spec.ts
+  src/router/__tests__/custom-features-route.spec.ts
+  src/api/__tests__/admin.customFeatures.gateway.spec.ts
+  src/utils/__tests__/anthropicStreamDiagnostic.spec.ts
+  src/views/admin/ops/components/__tests__/OpsErrorDetailModal.spec.ts
+  src/utils/__tests__/usageOutputRate.spec.ts
+  src/utils/__tests__/usageExport.spec.ts
+  src/views/user/__tests__/UsageView.spec.ts
+  src/views/admin/__tests__/UsageView.spec.ts
+  src/views/user/__tests__/ChannelStatusV1View.refresh.spec.ts
+  src/components/user/monitor/__tests__/MonitorCard.freshness.spec.ts
+  src/components/user/monitor/__tests__/MonitorCardGrid.imageSuccessRate.spec.ts
+  src/components/user/__tests__/MonitorCard.quota.spec.ts
+  src/components/admin/monitor/__tests__/MonitorPrimaryModelCell.spec.ts
+  src/components/admin/monitor/__tests__/MonitorRequestBody.spec.ts
+  src/views/admin/__tests__/MonitorFormDialog.accountSelector.spec.ts
+  src/components/admin/upstream/__tests__/UpstreamManagementPanel.spec.ts
+  src/components/admin/usage/__tests__/UsageTable.spec.ts
+  src/api/__tests__/balanceQuery.spec.ts
+  src/api/__tests__/admin.userCustomizations.spec.ts
+  src/api/__tests__/admin.system.spec.ts
+  src/components/common/__tests__/VersionBadge.spec.ts
+  src/composables/__tests__/useVersionInfo.spec.ts
+  src/stores/__tests__/app.spec.ts
+  src/components/layout/__tests__/AppSidebar.spec.ts
+  src/components/common/__tests__/ConfirmDialog.spec.ts
+  src/components/admin/user/__tests__/UserCustomizationsPanel.spec.ts
+  src/views/public/__tests__/BalanceQueryView.spec.ts
+  src/utils/__tests__/canvasBridge.spec.ts
+  src/components/admin/channel/__tests__/PricingEntryCard.modelDefaultPrice.spec.ts
+S2（21 个参数）
+  src/api/__tests__/client.spec.ts
+  src/components/account/__tests__/AccountStatusIndicator.spec.ts
+  src/components/account/__tests__/BulkEditAccountModal.spec.ts
+  src/components/account/__tests__/CreateAccountModal.spec.ts
+  src/components/account/__tests__/EditAccountModal.spec.ts
+  src/components/account/__tests__/OpenAIQuotaResetCell.spark_shadow.spec.ts
+  src/components/keys/__tests__/UseKeyModal.spec.ts
+  src/composables/__tests__/useModelWhitelist.spec.ts
+  src/stores/__tests__/auth.spec.ts
+  src/views/admin/__tests__/AccountsView.lite.spec.ts
+  src/views/admin/__tests__/GroupsView.codexManifest.spec.ts
+  src/views/admin/__tests__/GroupsView.columnSettings.spec.ts
+  src/views/admin/__tests__/GroupsView.duplicate.spec.ts
+  src/views/admin/__tests__/GroupsView.openaiForcedTier.spec.ts
+  src/views/admin/__tests__/RiskControlView.spec.ts
+  src/views/admin/__tests__/SettingsView.spec.ts
+  src/views/admin/__tests__/UsageView.spec.ts
+  src/views/admin/__tests__/groupsImagePricing.spec.ts
+  src/views/admin/orders/__tests__/PlanEditDialog.spec.ts
+  src/components/common/__tests__/Pagination.jump.spec.ts
+  src/views/reseller/ResellerActionDialog.spec.ts
+S3（26 个参数）
+  src/api/__tests__/client.spec.ts
+  src/components/account/__tests__/AccountStatusIndicator.spec.ts
+  src/components/account/__tests__/BulkEditAccountModal.spec.ts
+  src/components/account/__tests__/CreateAccountModal.spec.ts
+  src/components/account/__tests__/EditAccountModal.spec.ts
+  src/components/account/__tests__/OpenAIQuotaResetCell.spark_shadow.spec.ts
+  src/components/admin/__tests__/ErrorPassthroughRulesModal.description.spec.ts
+  src/components/admin/__tests__/TLSFingerprintProfilesModal.description.spec.ts
+  src/components/common/__tests__/Pagination.lowerBound.spec.ts
+  src/components/keys/__tests__/UseKeyModal.spec.ts
+  src/components/layout/__tests__/AppSidebar.channels.spec.ts
+  src/composables/__tests__/useModelWhitelist.spec.ts
+  src/stores/__tests__/auth.spec.ts
+  src/views/admin/__tests__/AccountsView.lite.spec.ts
+  src/views/admin/__tests__/ChannelsView.clearDescription.spec.ts
+  src/views/admin/__tests__/GroupsView.codexManifest.spec.ts
+  src/views/admin/__tests__/GroupsView.columnSettings.spec.ts
+  src/views/admin/__tests__/GroupsView.duplicate.spec.ts
+  src/views/admin/__tests__/GroupsView.openaiForcedTier.spec.ts
+  src/views/admin/__tests__/RiskControlView.spec.ts
+  src/views/admin/__tests__/SettingsView.spec.ts
+  src/views/admin/__tests__/UsageView.spec.ts
+  src/views/admin/__tests__/groupsImagePricing.spec.ts
+  src/views/admin/orders/__tests__/PlanEditDialog.spec.ts
+  src/components/common/__tests__/Pagination.jump.spec.ts
+  src/views/reseller/ResellerActionDialog.spec.ts
+```
+
+</details>
+
+### 可追溯性与路径
+
+- 本地证据目录为 `.tmp/upstream-sync-20261222-205400-c9aad6bc4/`，含命令、退出码、原始测试日志、`final-protocol.json` 和校验索引。早期 `new--2` 复用了日志名，退出码以 `front.log` 为准。Go 与前端曾共用 `final-lint` 名称，已另跑 `final-go-lint` 保留独立结果。验收包与运行时文件均不入库。
+- 后端及部署输入按文件名和内容计算的汇总 SHA-256 为 `da71a377c0f0fb8892d0b334f852dad1ebe915d4d303e64524a8b56b79333b6f`。4,450 个归档项含新增迁移测试，逐项匹配索引。工具脚本 `tools/check_pnpm_audit_exceptions.py` 只存在归档时换行归一。前端归档 1,259 项对照一致。非嵌入式服务端二进制 SHA-256 为 `035537b079c7865c5628de25c411affbd6462057795b2038a13393bef5e23a01`。该二进制用于本地验收，未制作发布镜像。
+- `git diff --cached --check`、冲突阶段与标记检查、删除和无关路径检查通过。新增文本的敏感模式仅命中上游脱敏测试中的输入和否定断言，已对照原测试。执行过程中出现一份与同步无关的未跟踪账务 CSV，保持原位，未读取内容或暂存。同步的受控文件和临时验证数据分开核验。
+
+<details>
+<summary>合并提交相对第一父的 454 条路径，A 为新增，M 为修改</summary>
+
+```text
+M	Dockerfile
+M	Dockerfile.goreleaser
+M	README.md
+M	README_CN.md
+M	README_JA.md
+A	assets/partners/logos/flewip.jpg
+A	assets/partners/logos/modelflare.png
+M	backend/Dockerfile
+M	backend/cmd/server/main.go
+A	backend/cmd/server/shutdown_test.go
+M	backend/cmd/server/wire.go
+M	backend/cmd/server/wire_gen.go
+M	backend/cmd/server/wire_gen_test.go
+M	backend/ent/group.go
+M	backend/ent/group/group.go
+M	backend/ent/group/where.go
+M	backend/ent/group_create.go
+M	backend/ent/group_update.go
+M	backend/ent/migrate/schema.go
+M	backend/ent/mutation.go
+M	backend/ent/runtime/runtime.go
+M	backend/ent/schema/group.go
+M	backend/internal/config/config.go
+M	backend/internal/config/config_test.go
+M	backend/internal/domain/constants.go
+M	backend/internal/domain/constants_test.go
+M	backend/internal/handler/admin/account_handler.go
+M	backend/internal/handler/admin/account_handler_available_models_test.go
+M	backend/internal/handler/admin/group_handler.go
+M	backend/internal/handler/admin/openai_oauth_handler.go
+M	backend/internal/handler/admin/openai_oauth_handler_reset_quota_test.go
+M	backend/internal/handler/admin/setting_handler_stepup_switch_test.go
+M	backend/internal/handler/admin/setting_handler_update.go
+M	backend/internal/handler/admin/usage_handler.go
+M	backend/internal/handler/admin/usage_handler_request_type_test.go
+A	backend/internal/handler/async_video_billing_test.go
+M	backend/internal/handler/composite_platform_test.go
+M	backend/internal/handler/composite_pool_attempt_policy.go
+M	backend/internal/handler/dto/mappers.go
+M	backend/internal/handler/dto/types.go
+A	backend/internal/handler/gateway_claude_safeguard.go
+A	backend/internal/handler/gateway_claude_safeguard_test.go
+M	backend/internal/handler/gateway_handler.go
+M	backend/internal/handler/gateway_handler_chat_completions.go
+M	backend/internal/handler/gateway_handler_ollama_cloud_models_test.go
+M	backend/internal/handler/gateway_handler_responses.go
+M	backend/internal/handler/gateway_inflight_reservation.go
+A	backend/internal/handler/gateway_models_channel_test.go
+M	backend/internal/handler/gateway_models_test.go
+A	backend/internal/handler/gateway_sticky_rollback_test.go
+M	backend/internal/handler/gateway_systemone.go
+M	backend/internal/handler/gateway_systemone_test.go
+A	backend/internal/handler/gemini_interactions_handler.go
+A	backend/internal/handler/gemini_interactions_handler_test.go
+M	backend/internal/handler/gemini_v1beta_handler.go
+M	backend/internal/handler/grok_media.go
+M	backend/internal/handler/image_task_handler_test.go
+M	backend/internal/handler/no_account_error.go
+M	backend/internal/handler/no_account_error_test.go
+M	backend/internal/handler/openai_chat_completions.go
+A	backend/internal/handler/openai_deterministic_client_error_test.go
+M	backend/internal/handler/openai_embeddings.go
+M	backend/internal/handler/openai_gateway_count_tokens.go
+M	backend/internal/handler/openai_gateway_handler.go
+M	backend/internal/handler/openai_gateway_messages_pre_content_failover_test.go
+M	backend/internal/handler/openai_video_files.go
+M	backend/internal/handler/ops_error_logger.go
+A	backend/internal/handler/sticky_session_guard.go
+M	backend/internal/handler/subscription_handler.go
+A	backend/internal/handler/subscription_progress_test.go
+M	backend/internal/pkg/anthropicfp/dateline.go
+M	backend/internal/pkg/anthropicfp/dateline_test.go
+M	backend/internal/pkg/antigravity/client.go
+M	backend/internal/pkg/antigravity/client_test.go
+M	backend/internal/pkg/apicompat/anthropic_responses_test.go
+M	backend/internal/pkg/apicompat/anthropic_to_responses.go
+M	backend/internal/pkg/apicompat/anthropic_to_responses_response.go
+M	backend/internal/pkg/apicompat/anthropic_tool_search.go
+M	backend/internal/pkg/apicompat/anthropic_tool_search_test.go
+M	backend/internal/pkg/apicompat/chatcompletions_anthropic_bridge.go
+A	backend/internal/pkg/apicompat/responses_to_anthropic_midturn_system_test.go
+M	backend/internal/pkg/apicompat/responses_to_anthropic_request.go
+M	backend/internal/pkg/apicompat/responses_to_anthropic_tool_pairing_test.go
+M	backend/internal/pkg/apicompat/types.go
+M	backend/internal/pkg/buildmeta/upstream-sync.json
+M	backend/internal/pkg/claude/constants.go
+M	backend/internal/pkg/claude/constants_model_test.go
+M	backend/internal/pkg/claude/effort_catalog.go
+M	backend/internal/pkg/claude/effort_catalog_test.go
+M	backend/internal/pkg/claude/sampling.go
+M	backend/internal/pkg/claude/sampling_test.go
+M	backend/internal/pkg/gemini/models.go
+M	backend/internal/pkg/geminicli/models.go
+A	backend/internal/pkg/oauth/pkce_test.go
+A	backend/internal/pkg/oauth/session_store_test.go
+M	backend/internal/pkg/openaivideo/errors.go
+M	backend/internal/pkg/openaivideo/files.go
+M	backend/internal/pkg/openaivideo/remote.go
+M	backend/internal/pkg/openaivideo/remote_test.go
+M	backend/internal/pkg/openaivideo/turn.go
+M	backend/internal/pkg/openaivideo/turn_test.go
+M	backend/internal/pkg/pagination/pagination.go
+M	backend/internal/pkg/response/response.go
+A	backend/internal/pkg/sysutil/binary_verify.go
+A	backend/internal/pkg/sysutil/binary_verify_test.go
+A	backend/internal/pkg/sysutil/boot_id.go
+A	backend/internal/pkg/sysutil/executable.go
+A	backend/internal/pkg/sysutil/executable_test.go
+M	backend/internal/pkg/sysutil/memory_test.go
+M	backend/internal/pkg/sysutil/restart.go
+A	backend/internal/pkg/sysutil/restart_other.go
+A	backend/internal/pkg/sysutil/restart_test.go
+A	backend/internal/pkg/sysutil/restart_unix.go
+M	backend/internal/pkg/timezone/timezone.go
+M	backend/internal/pkg/timezone/timezone_test.go
+M	backend/internal/pkg/typesafe/systemone.go
+M	backend/internal/pkg/typesafe/systemone_test.go
+M	backend/internal/pkg/websearch/manager.go
+A	backend/internal/pkg/websearch/manager_client_cache_test.go
+M	backend/internal/pkg/websearch/provider.go
+A	backend/internal/pkg/websearch/searchapi.go
+A	backend/internal/pkg/websearch/searchapi_test.go
+M	backend/internal/pkg/websearch/types.go
+M	backend/internal/repository/account_repo.go
+M	backend/internal/repository/account_repo_temp_unsched_test.go
+M	backend/internal/repository/api_key_repo.go
+M	backend/internal/repository/content_moderation_repo.go
+M	backend/internal/repository/content_moderation_repo_test.go
+M	backend/internal/repository/gateway_cache.go
+M	backend/internal/repository/gateway_cache_sticky_cas_test.go
+M	backend/internal/repository/group_repo.go
+M	backend/internal/repository/image_task_store.go
+A	backend/internal/repository/image_task_terminal_test.go
+A	backend/internal/repository/migrations_image_price_8k_integration_test.go
+M	backend/internal/repository/scheduler_cache.go
+M	backend/internal/repository/scheduler_cache_ollama_cloud_test.go
+M	backend/internal/repository/scheduler_cache_test.go
+M	backend/internal/repository/usage_log_repo_query.go
+M	backend/internal/repository/usage_log_repo_request_type_test.go
+M	backend/internal/server/api_contract_test.go
+A	backend/internal/server/drain/drain.go
+A	backend/internal/server/drain/drain_test.go
+A	backend/internal/server/drain/export_test.go
+A	backend/internal/server/graceful/graceful_other.go
+A	backend/internal/server/graceful/graceful_unix_test.go
+A	backend/internal/server/graceful/listener_unix.go
+A	backend/internal/server/graceful/protocol.go
+A	backend/internal/server/graceful/supervisor_unix.go
+A	backend/internal/server/graceful/worker_unix.go
+M	backend/internal/server/middleware/cors.go
+M	backend/internal/server/middleware/cors_test.go
+M	backend/internal/server/router.go
+M	backend/internal/server/routes/common.go
+A	backend/internal/server/routes/common_test.go
+M	backend/internal/server/routes/composite_platform_test.go
+M	backend/internal/server/routes/gateway.go
+M	backend/internal/server/routes/gateway_video_read_test.go
+M	backend/internal/server/routes/prompt_audit_route_coverage_test.go
+M	backend/internal/service/account.go
+M	backend/internal/service/account_header_override.go
+A	backend/internal/service/account_mapping_concurrent_test.go
+M	backend/internal/service/account_ollama_cloud_pricing_gate.go
+M	backend/internal/service/account_ollama_cloud_whitelist_test.go
+M	backend/internal/service/account_scheduler_snapshot.go
+A	backend/internal/service/account_systemone.go
+A	backend/internal/service/account_systemone_test.go
+M	backend/internal/service/account_test_models.go
+M	backend/internal/service/account_test_service.go
+M	backend/internal/service/account_test_service_anthropic_mimicry_test.go
+M	backend/internal/service/account_test_service_anthropic_standard_test.go
+M	backend/internal/service/account_test_service_openai_test.go
+M	backend/internal/service/account_test_service_payload_test.go
+M	backend/internal/service/account_usage_service.go
+M	backend/internal/service/account_usage_service_test.go
+M	backend/internal/service/admin_group.go
+M	backend/internal/service/admin_group_duplicate.go
+M	backend/internal/service/admin_service.go
+M	backend/internal/service/admin_service_composite_group_test.go
+M	backend/internal/service/antigravity_gateway_compat.go
+M	backend/internal/service/antigravity_gateway_compat_stream.go
+M	backend/internal/service/antigravity_gateway_retry.go
+M	backend/internal/service/antigravity_gateway_streaming.go
+M	backend/internal/service/antigravity_gateway_upstream.go
+M	backend/internal/service/antigravity_image_test.go
+M	backend/internal/service/antigravity_oauth_service.go
+M	backend/internal/service/antigravity_quota_fetcher.go
+M	backend/internal/service/antigravity_quota_fetcher_test.go
+M	backend/internal/service/antigravity_rate_limit_test.go
+M	backend/internal/service/antigravity_subscription_test.go
+M	backend/internal/service/api_key_auth_cache.go
+M	backend/internal/service/api_key_auth_cache_impl.go
+M	backend/internal/service/api_key_auth_cache_profit_test.go
+M	backend/internal/service/batch_image_public.go
+M	backend/internal/service/bedrock_request.go
+A	backend/internal/service/bedrock_request_equivalence_test.go
+M	backend/internal/service/bedrock_request_test.go
+M	backend/internal/service/bedrock_stream.go
+M	backend/internal/service/billing_inflight_reservation.go
+M	backend/internal/service/billing_service.go
+M	backend/internal/service/billing_service_image_test.go
+M	backend/internal/service/billing_service_test.go
+A	backend/internal/service/channel_model_listing.go
+A	backend/internal/service/channel_model_listing_test.go
+M	backend/internal/service/channel_monitor_runner.go
+A	backend/internal/service/channel_monitor_runner_lock_test.go
+M	backend/internal/service/channel_service.go
+A	backend/internal/service/claude_safeguard.go
+A	backend/internal/service/claude_safeguard_audit_test.go
+A	backend/internal/service/cn_provider_minimax_quota_test.go
+M	backend/internal/service/cn_provider_quota_service.go
+A	backend/internal/service/codex_video_read_apikey_relay.go
+A	backend/internal/service/codex_video_read_apikey_relay_test.go
+M	backend/internal/service/codex_video_read_bridge.go
+M	backend/internal/service/codex_video_read_bridge_test.go
+M	backend/internal/service/composite_account_claims.go
+M	backend/internal/service/composite_account_claims_test.go
+M	backend/internal/service/concurrency_service_test.go
+M	backend/internal/service/content_moderation.go
+M	backend/internal/service/content_moderation_image_safety.go
+M	backend/internal/service/content_moderation_input.go
+A	backend/internal/service/content_moderation_openai_safety.go
+M	backend/internal/service/content_moderation_redact.go
+M	backend/internal/service/content_moderation_test.go
+M	backend/internal/service/error_passthrough_runtime.go
+M	backend/internal/service/error_passthrough_service.go
+M	backend/internal/service/error_passthrough_service_test.go
+M	backend/internal/service/force_cache_billing_test.go
+M	backend/internal/service/gateway_anthropic_apikey_passthrough_test.go
+M	backend/internal/service/gateway_anthropic_passthrough.go
+A	backend/internal/service/gateway_anthropic_passthrough_stream_error_test.go
+M	backend/internal/service/gateway_bedrock.go
+M	backend/internal/service/gateway_billing_header.go
+M	backend/internal/service/gateway_billing_header_test.go
+M	backend/internal/service/gateway_cache_creation_usage_test.go
+M	backend/internal/service/gateway_claude_oauth_body.go
+M	backend/internal/service/gateway_count_tokens.go
+M	backend/internal/service/gateway_forward.go
+M	backend/internal/service/gateway_forward_as_chat_completions.go
+M	backend/internal/service/gateway_forward_as_responses.go
+M	backend/internal/service/gateway_forward_compat_stream.go
+A	backend/internal/service/gateway_image_token_rate_test.go
+M	backend/internal/service/gateway_messages_cache.go
+M	backend/internal/service/gateway_request.go
+M	backend/internal/service/gateway_request_json_equivalence_test.go
+M	backend/internal/service/gateway_request_json_legacy_test.go
+A	backend/internal/service/gateway_request_span_edit_test.go
+M	backend/internal/service/gateway_request_test.go
+M	backend/internal/service/gateway_scheduling.go
+M	backend/internal/service/gateway_service.go
+M	backend/internal/service/gateway_sonnet55_toolset_beta_test.go
+M	backend/internal/service/gateway_systemone.go
+M	backend/internal/service/gateway_systemone_test.go
+M	backend/internal/service/gateway_tool_rewrite.go
+M	backend/internal/service/gateway_upstream_request.go
+M	backend/internal/service/gateway_upstream_response.go
+M	backend/internal/service/gateway_usage_billing.go
+M	backend/internal/service/gemini_chat_completions_compat_service.go
+M	backend/internal/service/gemini_image_generation_gate.go
+M	backend/internal/service/gemini_image_generation_gate_test.go
+M	backend/internal/service/gemini_image_output_accounting.go
+M	backend/internal/service/gemini_image_output_accounting_test.go
+A	backend/internal/service/gemini_interactions_service.go
+A	backend/internal/service/gemini_interactions_service_test.go
+M	backend/internal/service/gemini_messages_compat_service.go
+M	backend/internal/service/gemini_messages_compat_service_test.go
+M	backend/internal/service/gemini_oauth_service.go
+M	backend/internal/service/grok_media.go
+M	backend/internal/service/grok_response_model_audit_test.go
+M	backend/internal/service/group.go
+M	backend/internal/service/hot_path_zero_copy_test.go
+M	backend/internal/service/identity_service.go
+M	backend/internal/service/identity_service_user_agent_validation_test.go
+M	backend/internal/service/identity_service_version_floor_test.go
+M	backend/internal/service/image_billing_multiplier.go
+M	backend/internal/service/image_billing_size.go
+M	backend/internal/service/image_billing_size_test.go
+M	backend/internal/service/image_storage_settings_test.go
+M	backend/internal/service/image_task.go
+M	backend/internal/service/image_task_test.go
+A	backend/internal/service/json_span_edit.go
+M	backend/internal/service/media_price_config.go
+M	backend/internal/service/model_plaza_service.go
+M	backend/internal/service/model_plaza_service_test.go
+M	backend/internal/service/model_protocol_catalog_test.go
+M	backend/internal/service/nonstream_tools_disconnect_test.go
+A	backend/internal/service/oauth_retry_cancel_test.go
+A	backend/internal/service/oauth_retry_wait.go
+M	backend/internal/service/ollama_cloud_pricing_test.go
+A	backend/internal/service/openai_codex_max_output_tokens_test.go
+A	backend/internal/service/openai_codex_minimax_image_test.go
+M	backend/internal/service/openai_codex_models_fallback.go
+M	backend/internal/service/openai_codex_models_service.go
+M	backend/internal/service/openai_codex_models_service_test.go
+M	backend/internal/service/openai_codex_transform.go
+M	backend/internal/service/openai_codex_transform_test.go
+M	backend/internal/service/openai_compact_stream_bridge.go
+M	backend/internal/service/openai_cyber_policy.go
+M	backend/internal/service/openai_cyber_session_block.go
+M	backend/internal/service/openai_embeddings.go
+M	backend/internal/service/openai_endpoint_url.go
+M	backend/internal/service/openai_gateway_buffered_hosted_items_test.go
+M	backend/internal/service/openai_gateway_cc_pipeline.go
+M	backend/internal/service/openai_gateway_cc_tool_call_identity.go
+M	backend/internal/service/openai_gateway_chat_completions.go
+M	backend/internal/service/openai_gateway_chat_completions_anthropic_native.go
+M	backend/internal/service/openai_gateway_chat_completions_raw.go
+M	backend/internal/service/openai_gateway_chat_completions_test.go
+M	backend/internal/service/openai_gateway_count_tokens.go
+A	backend/internal/service/openai_gateway_count_tokens_limit_test.go
+M	backend/internal/service/openai_gateway_deepseek_anthropic_thinking.go
+A	backend/internal/service/openai_gateway_deepseek_temperature_test.go
+M	backend/internal/service/openai_gateway_forward.go
+M	backend/internal/service/openai_gateway_gemini_thought_signature.go
+M	backend/internal/service/openai_gateway_grok.go
+M	backend/internal/service/openai_gateway_grok_model_input.go
+M	backend/internal/service/openai_gateway_grok_model_input_test.go
+M	backend/internal/service/openai_gateway_grok_test.go
+M	backend/internal/service/openai_gateway_messages.go
+M	backend/internal/service/openai_gateway_messages_anthropic_native.go
+M	backend/internal/service/openai_gateway_messages_chat_fallback.go
+M	backend/internal/service/openai_gateway_messages_chat_fallback_test.go
+M	backend/internal/service/openai_gateway_messages_failed_response_test.go
+M	backend/internal/service/openai_gateway_ollama_cloud_cc_reasoning.go
+M	backend/internal/service/openai_gateway_passthrough.go
+M	backend/internal/service/openai_gateway_request_body.go
+M	backend/internal/service/openai_gateway_response_failed_passthrough_test.go
+M	backend/internal/service/openai_gateway_response_handling.go
+M	backend/internal/service/openai_gateway_responses_anthropic_native.go
+M	backend/internal/service/openai_gateway_responses_chat_fallback.go
+M	backend/internal/service/openai_gateway_service.go
+M	backend/internal/service/openai_gateway_upstream_errors.go
+M	backend/internal/service/openai_gateway_usage.go
+M	backend/internal/service/openai_images.go
+M	backend/internal/service/openai_images_responses.go
+M	backend/internal/service/openai_kimi_k31_compat_test.go
+M	backend/internal/service/openai_model_mapping.go
+M	backend/internal/service/openai_models_list.go
+M	backend/internal/service/openai_nonstreaming_terminal_failure_failover_test.go
+M	backend/internal/service/openai_oauth_input_metadata_test.go
+M	backend/internal/service/openai_oauth_passthrough_test.go
+M	backend/internal/service/openai_passthrough_normalization_test.go
+A	backend/internal/service/openai_quota_auth_test.go
+M	backend/internal/service/openai_quota_auto_reset.go
+M	backend/internal/service/openai_quota_auto_reset_config.go
+M	backend/internal/service/openai_quota_auto_reset_test.go
+M	backend/internal/service/openai_quota_service.go
+M	backend/internal/service/openai_quota_spark_window_test.go
+A	backend/internal/service/openai_responses_header_cache_test.go
+A	backend/internal/service/openai_responses_placeholder_test.go
+M	backend/internal/service/openai_responses_rejected_field_retry.go
+M	backend/internal/service/openai_responses_rejected_field_retry_test.go
+A	backend/internal/service/openai_sse_empty_data_test.go
+M	backend/internal/service/openai_sse_json_documents.go
+M	backend/internal/service/openai_stream_failed_temp_unsched_rule_test.go
+M	backend/internal/service/openai_token_provider.go
+M	backend/internal/service/openai_upstream_client_error.go
+M	backend/internal/service/openai_ws_forwarder_ingress.go
+M	backend/internal/service/openai_ws_forwarder_payload.go
+M	backend/internal/service/openai_ws_forwarder_v2.go
+M	backend/internal/service/openai_ws_http_bridge.go
+A	backend/internal/service/openai_ws_large_request_benchmark_test.go
+A	backend/internal/service/openai_ws_large_request_fastpath_test.go
+M	backend/internal/service/openai_ws_v2_passthrough_adapter.go
+M	backend/internal/service/ops_user_error.go
+M	backend/internal/service/ops_user_error_cyber_test.go
+M	backend/internal/service/pricing_service.go
+M	backend/internal/service/pricing_service_test.go
+A	backend/internal/service/scheduled_test_runner_lock_test.go
+M	backend/internal/service/scheduled_test_runner_service.go
+M	backend/internal/service/subscription_service.go
+A	backend/internal/service/systemone_platform.go
+M	backend/internal/service/upstream_models_antigravity_test.go
+M	backend/internal/service/websearch_config.go
+A	backend/internal/service/websearch_config_searchapi_test.go
+M	backend/internal/service/wire.go
+M	backend/internal/setup/handler.go
+M	backend/internal/setup/setup_test.go
+M	backend/internal/web/embed_on.go
+M	backend/internal/web/embed_test.go
+M	backend/internal/web/static_cache.go
+A	backend/migrations/257_group_image_price_8k.sql
+M	backend/resources/model-pricing/model_prices_and_context_window.json
+M	deploy/Dockerfile
+M	deploy/Dockerfile.local-verified
+M	deploy/config.example.yaml
+M	deploy/install.sh
+M	deploy/sub2api.service
+M	deploy/tests/blue-green-local-test.py
+M	docs/ASYNC_IMAGE_TASKS.md
+M	docs/COMPOSITE_GROUPS.md
+M	docs/custom-development-history.md
+M	frontend/package.json
+M	frontend/pnpm-lock.yaml
+M	frontend/src/api/__tests__/client.spec.ts
+M	frontend/src/api/admin/settings.ts
+M	frontend/src/api/client.ts
+M	frontend/src/api/subscriptions.ts
+M	frontend/src/api/tokenRefresh.ts
+M	frontend/src/components/account/AccountStatusIndicator.vue
+M	frontend/src/components/account/AccountUsageCell.vue
+M	frontend/src/components/account/BulkEditAccountModal.vue
+M	frontend/src/components/account/CreateAccountModal.vue
+M	frontend/src/components/account/EditAccountModal.vue
+M	frontend/src/components/account/OpenAIQuotaResetCell.vue
+M	frontend/src/components/account/__tests__/AccountStatusIndicator.spec.ts
+M	frontend/src/components/account/__tests__/BulkEditAccountModal.spec.ts
+M	frontend/src/components/account/__tests__/CreateAccountModal.spec.ts
+M	frontend/src/components/account/__tests__/EditAccountModal.spec.ts
+M	frontend/src/components/account/__tests__/OpenAIQuotaResetCell.spark_shadow.spec.ts
+M	frontend/src/components/admin/ErrorPassthroughRulesModal.vue
+M	frontend/src/components/admin/TLSFingerprintProfilesModal.vue
+A	frontend/src/components/admin/__tests__/ErrorPassthroughRulesModal.description.spec.ts
+A	frontend/src/components/admin/__tests__/TLSFingerprintProfilesModal.description.spec.ts
+M	frontend/src/components/admin/channel/IntervalRow.vue
+M	frontend/src/components/admin/channel/PricingEntryCard.vue
+M	frontend/src/components/common/Pagination.vue
+A	frontend/src/components/common/__tests__/Pagination.lowerBound.spec.ts
+M	frontend/src/components/keys/UseKeyModal.vue
+M	frontend/src/components/keys/__tests__/UseKeyModal.spec.ts
+M	frontend/src/components/layout/AppSidebar.vue
+A	frontend/src/components/layout/__tests__/AppSidebar.channels.spec.ts
+M	frontend/src/composables/__tests__/useModelWhitelist.spec.ts
+M	frontend/src/composables/useModelWhitelist.ts
+M	frontend/src/i18n/locales/en/admin/accounts.ts
+M	frontend/src/i18n/locales/en/admin/channels.ts
+M	frontend/src/i18n/locales/en/admin/settings.ts
+M	frontend/src/i18n/locales/en/dashboard.ts
+M	frontend/src/i18n/locales/zh/admin/accounts.ts
+M	frontend/src/i18n/locales/zh/admin/channels.ts
+M	frontend/src/i18n/locales/zh/admin/settings.ts
+M	frontend/src/i18n/locales/zh/dashboard.ts
+M	frontend/src/main.ts
+M	frontend/src/stores/__tests__/auth.spec.ts
+M	frontend/src/stores/auth.ts
+M	frontend/src/types/index.ts
+M	frontend/src/utils/errorCategory.ts
+M	frontend/src/views/admin/AccountsView.vue
+M	frontend/src/views/admin/ChannelsView.vue
+M	frontend/src/views/admin/GroupsView.vue
+M	frontend/src/views/admin/RiskControlView.vue
+M	frontend/src/views/admin/SettingsView.vue
+M	frontend/src/views/admin/UsageView.vue
+M	frontend/src/views/admin/__tests__/AccountsView.lite.spec.ts
+A	frontend/src/views/admin/__tests__/ChannelsView.clearDescription.spec.ts
+M	frontend/src/views/admin/__tests__/GroupsView.codexManifest.spec.ts
+M	frontend/src/views/admin/__tests__/GroupsView.columnSettings.spec.ts
+M	frontend/src/views/admin/__tests__/GroupsView.duplicate.spec.ts
+M	frontend/src/views/admin/__tests__/GroupsView.openaiForcedTier.spec.ts
+M	frontend/src/views/admin/__tests__/RiskControlView.spec.ts
+M	frontend/src/views/admin/__tests__/SettingsView.spec.ts
+M	frontend/src/views/admin/__tests__/UsageView.spec.ts
+M	frontend/src/views/admin/__tests__/groupsImagePricing.spec.ts
+M	frontend/src/views/admin/groupsImagePricing.ts
+M	frontend/src/views/admin/orders/__tests__/PlanEditDialog.spec.ts
+```
+
+</details>
+
+## 2026-12-23 上游 0.2.32 提交主线检查
+
+用户在本地同步后授权推送并在检查通过后合入主线，明确同意将同步之前的三个独立支付网关提交一并归档。PR [#85](https://github.com/Saviour2411/sub2api/pull/85) 的首次提交为 `407c66578046e6112e70801b0de1fcfc8728d253`，远端起点为 `1733ae36ca6399622854ab56c54d12de81020712`。上游基线与 136 个提交的处置保持不变。
+
+[首轮安全扫描](https://github.com/Saviour2411/sub2api/actions/runs/51125216944) 发现上游 parse5 依赖覆盖只作用于主站。对本地 Canvas 补齐相同的修复版本，未修改工作流或豁免。隔离目录执行 `pnpm install --frozen-lockfile --prefer-offline`、`pnpm run typecheck`、`pnpm run test` 和 `pnpm run build` 均返回 0。`pnpm audit --prod --audit-level=high --json` 返回 1，剩余中危和低危各 1 项，`tools/check_pnpm_audit_exceptions.py` 返回 0。最终检查与合并状态以 PR 为准，本次不创建发布标签。

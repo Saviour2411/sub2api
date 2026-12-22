@@ -256,16 +256,15 @@ func (h *UsageHandler) list(c *gin.Context, mode usageQueryMode) {
 		return
 	}
 
+	pageData := response.NewPaginatedData(adminUsageLogResponses(c, records), result.Total, page, pageSize)
+	pageData.TotalIsLowerBound = result.TotalIsLowerBound
 	response.Success(c, struct {
 		response.PaginatedData
 		TotalExact bool `json:"total_exact"`
 		HasMore    bool `json:"has_more"`
 	}{
-		PaginatedData: response.PaginatedData{
-			Items: adminUsageLogResponses(c, records), Total: result.Total,
-			Page: page, PageSize: pageSize, Pages: result.Pages,
-		},
-		TotalExact: result.TotalExact, HasMore: result.HasMore,
+		PaginatedData: pageData,
+		TotalExact:    result.TotalExact, HasMore: result.HasMore,
 	})
 }
 

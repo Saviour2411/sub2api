@@ -15,6 +15,17 @@ def module(name, path):
 e = module("local_evidence", "deploy/blue-green/evidence.py")
 bg = module("local_deploy", "deploy/blue-green/deploy.py")
 class LocalEvidenceTests(unittest.TestCase):
+    def test_container_uses_external_lifecycle(self):
+        # 所有镜像都在最终运行阶段禁用进程监督器，防止与容器级蓝绿切流叠加。
+        for filename in ("Dockerfile", "Dockerfile.goreleaser", "backend/Dockerfile",
+                         "deploy/Dockerfile", "deploy/Dockerfile.local-verified"):
+            with self.subTest(filename=filename):
+                runtime = (ROOT / filename).read_text(encoding="utf-8").rsplit("\nFROM ", 1)[-1]
+                self.assertIn("ENV SUB2API_NO_SUPERVISOR=1", runtime.splitlines())
+        compose = (ROOT / "deploy/docker-compose.yml").read_bytes()
+        self.assertEqual(compose, (ROOT / "deploy/docker-compose.sub2api.yml").read_bytes())
+        self.assertNotIn(b"SUB2API_NO_SUPERVISOR=0", compose)
+
     def release(self):
         sha = "a"*40
         report = {"version":1,"sha":sha,"checks":{name:{"exit_code":0,"command":["test",name],"log_sha256":"b"*64} for name in e.LOCAL_CHECKS}}

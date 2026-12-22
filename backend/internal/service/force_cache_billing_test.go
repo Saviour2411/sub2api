@@ -110,3 +110,27 @@ func TestForceCacheBillingRetiredPreservesActualUsageAndPrice(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordUsageWithLongContextPreservesCyberBlocked(t *testing.T) {
+	logs := &openAIRecordUsageLogRepoStub{}
+	billing := &openAIRecordUsageBillingRepoStub{}
+	svc := newGatewayRecordUsageServiceWithBillingRepoForTest(logs, billing, nil, nil)
+	result := &ForwardResult{
+		RequestID: "long-context-cyber",
+		Model:     "claude-sonnet-4",
+		Usage:     ClaudeUsage{InputTokens: 250000, OutputTokens: 1},
+		Duration:  time.Second,
+	}
+
+	err := svc.RecordUsageWithLongContext(context.Background(), &RecordUsageLongContextInput{
+		Result:                result,
+		APIKey:                &APIKey{ID: 1},
+		User:                  &User{ID: 2},
+		Account:               &Account{ID: 3},
+		CyberBlocked:          true,
+		LongContextThreshold:  200000,
+		LongContextMultiplier: 2,
+	})
+	require.NoError(t, err)
+	require.Equal(t, RequestTypeCyberBlocked, logs.lastLog.RequestType)
+}

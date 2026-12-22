@@ -133,10 +133,12 @@ func TestAccountTestService_AnthropicSamplingParameterFilterUsesMappedModel(t *t
 	account.Credentials["model_mapping"] = map[string]any{"claude-opus-latest": "claude-opus-4-8"}
 	repo := &mockAccountRepoForGemini{accountsByID: map[int64]*Account{account.ID: account}}
 	upstream := &queuedHTTPUpstream{responses: []*http.Response{newAnthropicAccountTestSuccessResponse("过滤成功")}}
-	settingService := NewSettingService(&customFeatureSettingsRepoStub{values: map[string]string{
+	settings := &anthropicMimicSettingRepo{}
+	settings.values = map[string]string{
 		SettingKeyGatewayAnthropicSamplingParameterFilterEnabled: "true",
 		SettingKeyGatewayAnthropicSamplingParameterFilterModels:  `["claude-opus-4-8"]`,
-	}}, &config.Config{})
+	}
+	settingService := NewSettingService(settings, &config.Config{})
 	svc := &AccountTestService{
 		accountRepo:    repo,
 		httpUpstream:   upstream,
@@ -172,10 +174,25 @@ func newAnthropicMimicAccountTestAccount(id int64, passthrough bool) *Account {
 	}
 }
 
+type anthropicMimicSettingRepo struct {
+	customFeatureSettingsRepoStub
+}
+
+func (r *anthropicMimicSettingRepo) GetValue(ctx context.Context, key string) (string, error) {
+	if key == SettingKeyBetaPolicySettings || key == SettingKeyScheduledTestDefaultPrompt {
+		if value, ok := r.values[key]; ok {
+			return value, nil
+		}
+		return "", ErrSettingNotFound
+	}
+	return r.customFeatureSettingsRepoStub.GetValue(ctx, key)
+}
+
 func newAnthropicMimicAccountTestSettingService(enabled bool) *SettingService {
-	repo := &customFeatureSettingsRepoStub{values: map[string]string{
+	repo := &anthropicMimicSettingRepo{}
+	repo.values = map[string]string{
 		SettingKeyGatewayAnthropicClaudeCodeMimicryEnabled: strconv.FormatBool(enabled),
-	}}
+	}
 	return NewSettingService(repo, &config.Config{})
 }
 

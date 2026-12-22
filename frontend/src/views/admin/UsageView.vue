@@ -141,6 +141,7 @@
             :total="pagination.total"
             :page-size="pagination.page_size"
             :total-known="pagination.totalKnown"
+            :total-is-lower-bound="pagination.totalIsLowerBound"
             :has-more="pagination.hasMore"
             :item-count="usageLogs.length"
             :loading="loading"
@@ -304,7 +305,7 @@ const getGranularityForRange = (start: string, end: string): 'day' | 'hour' => {
 const defaultRange = getTodayRange()
 const startDate = ref(defaultRange.start); const endDate = ref(defaultRange.end)
 const filters = ref<AdminUsageQueryParams>({ user_id: undefined, model: undefined, group_id: undefined, request_type: undefined, native_compaction_v2: null, billing_type: null, start_date: startDate.value, end_date: endDate.value })
-const pagination = reactive({ page: 1, page_size: getPersistedPageSize(), total: 0, totalKnown: false, hasMore: false })
+const pagination = reactive({ page: 1, page_size: getPersistedPageSize(), total: 0, totalKnown: false, totalIsLowerBound: false, hasMore: false })
 const sortState = reactive({
   sort_by: 'created_at',
   sort_order: 'desc' as 'asc' | 'desc'
@@ -398,6 +399,7 @@ const invalidateTotal = () => {
   countAbortController = null
   countLoading.value = false
   pagination.totalKnown = false
+  pagination.totalIsLowerBound = false
   pagination.total = 0
 }
 
@@ -428,8 +430,10 @@ const loadLogs = async (page = pagination.page, pageSize = pagination.page_size,
       countLoading.value = false
       pagination.total = res.total
       pagination.totalKnown = true
+      pagination.totalIsLowerBound = false
     } else if (!pagination.totalKnown || res.total > pagination.total) {
       pagination.totalKnown = false
+      pagination.totalIsLowerBound = res.total_is_lower_bound === true
       pagination.total = res.total
     }
   } catch (error: any) {
@@ -453,6 +457,7 @@ const loadTotal = async () => {
       return
     }
     pagination.total = result.total
+    pagination.totalIsLowerBound = false
     pagination.totalKnown = true
   } catch (error: any) {
     if (!c.signal.aborted) showQueryError(error)

@@ -153,6 +153,8 @@ func accountWithExactTestModel(account *Account, model string) *Account {
 	}
 	mapping[model] = model
 	copy.Credentials["model_mapping"] = mapping
-	copy.modelMappingCacheReady = false
+	copy.modelMappingCache = nil
+	copy.headerOverrideCache = nil
+	copy.preparedMapping = nil
 	return &copy
 }

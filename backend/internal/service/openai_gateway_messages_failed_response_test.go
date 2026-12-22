@@ -24,6 +24,16 @@ func buildResponsesFailedSSEStream(errType, errorMessage string) string {
 
 func TestForwardAsAnthropic_BufferedResponseFailed_ReturnsError(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	t.Run("普通上游拒绝保留故障归属", func(t *testing.T) {
+		checkBufferedAnthropicFailure(t, "request_error", "Request not allowed", http.StatusBadGateway)
+	})
+	t.Run("明确的客户端请求错误不记为账号故障", func(t *testing.T) {
+		checkBufferedAnthropicFailure(t, "invalid_request_error", "Content policy violation", http.StatusBadRequest)
+	})
+}
+
+func checkBufferedAnthropicFailure(t *testing.T, errType, message string, status int) {
+	t.Helper()
 
 	body := []byte(`{"model":"gpt-5.4","max_tokens":32,"messages":[{"role":"user","content":"hello"}],"stream":false}`)
 	rec := httptest.NewRecorder()
@@ -31,7 +41,7 @@ func TestForwardAsAnthropic_BufferedResponseFailed_ReturnsError(t *testing.T) {
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", bytes.NewReader(body))
 	c.Request.Header.Set("Content-Type", "application/json")
 
-	ssePayload := buildResponsesFailedSSEStream("request_error", "Request not allowed")
+	ssePayload := buildResponsesFailedSSEStream(errType, message)
 	upstream := &httpUpstreamRecorder{resp: &http.Response{
 		StatusCode: http.StatusOK,
 		Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
@@ -47,11 +57,12 @@ func TestForwardAsAnthropic_BufferedResponseFailed_ReturnsError(t *testing.T) {
 
 	require.Error(t, err, "non-cyber response.failed must return an error, not swallow as 200")
 	require.Contains(t, err.Error(), "upstream response failed")
-	var outcomeErr *UpstreamOutcomeError
-	require.ErrorAs(t, err, &outcomeErr)
-	require.Equal(t, http.StatusBadGateway, outcomeErr.StatusCode)
-	require.Contains(t, string(outcomeErr.ResponseBody), `"type":"response.failed"`)
-	require.Equal(t, http.StatusBadGateway, rec.Code, "should write 502 for non-failover failed response")
+	var outcome *UpstreamOutcomeError
+	require.ErrorAs(t, err, &outcome)
+	require.Equal(t, status, outcome.StatusCode)
+	require.Contains(t, string(outcome.ResponseBody), `"type":"response.failed"`)
+	require.Equal(t, status, rec.Code)
+	require.Equal(t, status == http.StatusBadRequest, IsOpsRequestScopedError(c))
 }
 
 func TestForwardAsAnthropic_StreamingResponseFailed_ReturnsError(t *testing.T) {

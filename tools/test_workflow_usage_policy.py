@@ -47,7 +47,10 @@ class WorkflowUsagePolicyTests(unittest.TestCase):
             "shell", "test", "stream-race", "frontend", "golangci-lint",
             "lifecycle-race", "redis-inflight", "bluegreen-protocol", "release-helpers",
         })
-        self.assertEqual(ci["jobs"]["shell"]["runs-on"], "macos-15-intel")
+        self.assertEqual(
+            ci["jobs"]["shell"]["runs-on"],
+            "${{ github.run_attempt == '1' && 'macos-15-intel' || 'macos-15' }}",
+        )
         self.assertEqual(set(load_workflow("security-scan.yml")["jobs"]), {
             "backend-security", "frontend-security",
         })

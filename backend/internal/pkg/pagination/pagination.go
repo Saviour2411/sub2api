@@ -25,9 +25,10 @@ type PaginationResult struct {
 	Page     int
 	PageSize int
 	Pages    int
-	// 以下元信息由支持免计数分页的仓储显式填写。
-	TotalExact bool
-	HasMore    bool
+	// 多查一行只能证明总数下界，精确总数与是否有下一页单独返回。
+	TotalExact        bool
+	HasMore           bool
+	TotalIsLowerBound bool `json:"-"`
 }
 
 // DefaultPagination 默认分页参数

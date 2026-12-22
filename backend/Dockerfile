@@ -22,4 +22,5 @@ RUN VERSION_VALUE="$(./scripts/resolve-version.sh)" && \
 EXPOSE 8080
 
 # 运行应用
+ENV SUB2API_NO_SUPERVISOR=1
 CMD ["./main"]

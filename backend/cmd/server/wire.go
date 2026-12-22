@@ -25,6 +25,11 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+type AppLifecycle struct {
+	StopBackground func()
+	Cleanup        func()
+}
+
 type Application struct {
 	Config        *config.Config
 	DB            *sql.DB
@@ -32,6 +37,7 @@ type Application struct {
 	Server        *http.Server
 	PromptAudit   *securityaudit.PromptService
 	PluginManager *service.PluginManager
+	Lifecycle     *AppLifecycle
 	Cleanup       func()
 }
 
@@ -58,12 +64,20 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 		providePluginHostInfo,
 
 		// Cleanup function provider
-		provideCleanup,
+		provideAppLifecycle,
+		provideCleanupFromLifecycle,
 
 		// Application struct
-		wire.Struct(new(Application), "Server", "PromptAudit", "PluginManager", "Cleanup", "DB", "Redis", "Config"),
+		wire.Struct(new(Application), "Server", "PromptAudit", "PluginManager", "Lifecycle", "Cleanup", "DB", "Redis", "Config"),
 	)
 	return nil, nil
+}
+
+func provideCleanupFromLifecycle(appLifecycle *AppLifecycle) func() {
+	if appLifecycle == nil || appLifecycle.Cleanup == nil {
+		return func() {}
+	}
+	return appLifecycle.Cleanup
 }
 
 func providePrivacyClientFactory() service.PrivacyClientFactory {
@@ -77,7 +91,7 @@ func providePluginHostInfo(buildInfo handler.BuildInfo) service.PluginHostInfo {
 	}
 }
 
-func provideCleanup(
+func provideAppLifecycle(
 	entClient *ent.Client,
 	rdb *redis.Client,
 	opsMetricsCollector *service.OpsMetricsCollector,
@@ -134,7 +148,7 @@ func provideCleanup(
 	openAIAutoReset *service.OpenAIQuotaAutoResetService,
 	promptAudit *securityaudit.PromptService,
 	pluginManager *service.PluginManager,
-) func() {
+) *AppLifecycle {
 	ctx := context.Background()
 	{
 
@@ -510,7 +524,7 @@ func provideCleanup(
 			}
 		}
 		stopProducers := sync.OnceFunc(func() { runParallel(producerSteps) })
-		return sync.OnceFunc(func() {
+		cleanup := sync.OnceFunc(func() {
 			lifecycle.Process.Drain()
 			// Drain 已原子禁止新的共享任务；运行中生产者先自然结束。
 			// 到最终退役才销毁调度器，保留排空观察期间的回滚能力。
@@ -523,5 +537,6 @@ func provideCleanup(
 			runSequential(infraSteps)
 			log.Printf("[Cleanup] All cleanup steps completed")
 		})
+		return &AppLifecycle{StopBackground: stopProducers, Cleanup: cleanup}
 	}
 }
