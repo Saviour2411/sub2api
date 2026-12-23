@@ -37,7 +37,7 @@ func (s *BackupService) lockBackupRecordUpdates(ctx context.Context) (context.Co
 		var ok bool
 		if s.lockCache != nil {
 			var err error
-			ok, err = s.lockCache.TryAcquireLeaderLock(waitCtx, key, s.instanceID, backupScheduledLeaderLockTTL)
+			ok, err = s.lockCache.TryAcquireLeaderLock(waitCtx, key, s.instanceID, backupRecordWriteLockTTL)
 			if err != nil {
 				cancel()
 				s.recordsMu.Unlock()

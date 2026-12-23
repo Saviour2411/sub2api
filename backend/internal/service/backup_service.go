@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/lifecycle"
 	"io"
 	"os"
 	"sort"
@@ -23,6 +22,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/lifecycle"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 )
 
@@ -31,7 +31,10 @@ const (
 	settingKeyBackupSchedule = "backup_schedule"
 	settingKeyBackupRecords  = "backup_records"
 
+	backupExecutionTimeout     = 2 * time.Hour
+	backupRecordSaveTimeout    = 30 * time.Second
 	backupObjectCleanupTimeout = 2 * time.Minute
+	backupRecordWriteLockTTL   = 35 * time.Minute
 
 	// backupScheduledLeaderLockKey gates the scheduled full-database backup so
 	// that only one instance in a clustered deployment performs the
@@ -42,11 +45,9 @@ const (
 	// package is already gated the same way; the scheduled backup was the last
 	// one that still fanned out across every instance.
 	backupScheduledLeaderLockKey = "backup:scheduled:leader"
-	// backupScheduledLeaderLockTTL bounds crash recovery only; the lock is
-	// released as soon as the backup finishes. It must exceed the job's
-	// worst-case runtime (the scheduled backup context is bounded at 30m) so the
-	// lock cannot expire mid-dump and let a peer start a second backup.
-	backupScheduledLeaderLockTTL = 35 * time.Minute
+	// 任务锁覆盖完整执行期限、失败对象清理和最终状态写入，完成后立即释放。
+	// 记录数组写锁保留独立的原有期限，避免扩大其故障恢复等待时间。
+	backupScheduledLeaderLockTTL = backupExecutionTimeout + 5*time.Minute
 )
 
 var (
@@ -535,7 +536,7 @@ func (s *BackupService) runScheduledBackup() {
 	s.wg.Add(1)
 	defer s.wg.Done()
 
-	ctx, cancel := context.WithTimeout(s.bgCtx, 30*time.Minute)
+	ctx, cancel := context.WithTimeout(s.bgCtx, backupExecutionTimeout)
 	defer cancel()
 
 	// 多实例保护: 集群部署时只让 leader 执行定时备份, 避免每个实例各自对同一个
@@ -646,8 +647,7 @@ func (s *BackupService) createBackup(ctx context.Context, triggeredBy string, ex
 		record.Status = "failed"
 		record.ErrorMsg = err.Error()
 		record.FinishedAt = time.Now().Format(time.RFC3339)
-		_ = s.saveRecord(ctx, record)
-		return record, err
+		return record, errors.Join(err, s.saveBackupResult(ctx, record, nil))
 	}
 	defer func() { _ = cleanupBackupFiles(archivePath) }()
 	record.SizeBytes = sizeBytes
@@ -658,13 +658,12 @@ func (s *BackupService) createBackup(ctx context.Context, triggeredBy string, ex
 		record.Status = "failed"
 		record.ErrorMsg = err.Error()
 		record.FinishedAt = time.Now().Format(time.RFC3339)
-		_ = s.saveRecord(ctx, record)
-		return record, err
+		return record, errors.Join(err, s.saveBackupResult(ctx, record, nil))
 	}
 
 	record.Status = "completed"
 	record.FinishedAt = time.Now().Format(time.RFC3339)
-	if err := s.saveRecordWithArchive(ctx, record, schedule); err != nil {
+	if err := s.saveBackupResult(ctx, record, schedule); err != nil {
 		return record, fmt.Errorf("save completed backup: %w", err)
 	}
 
@@ -767,7 +766,7 @@ func (s *BackupService) StartBackup(ctx context.Context, triggeredBy string, exp
 				record.ErrorMsg = fmt.Sprintf("internal panic: %v", r)
 				record.Progress = ""
 				record.FinishedAt = time.Now().Format(time.RFC3339)
-				_ = s.saveRecord(context.Background(), record)
+				_ = s.saveBackupResult(s.bgCtx, record, nil)
 			}
 		}()
 		s.executeBackup(record, objectStore, s3Cfg)
@@ -778,7 +777,7 @@ func (s *BackupService) StartBackup(ctx context.Context, triggeredBy string, exp
 
 // executeBackup 后台执行备份（独立于 HTTP context）
 func (s *BackupService) executeBackup(record *BackupRecord, objectStore BackupObjectStore, s3Cfg *BackupS3Config) {
-	ctx, cancel := context.WithTimeout(s.bgCtx, 30*time.Minute)
+	ctx, cancel := context.WithTimeout(s.bgCtx, backupExecutionTimeout)
 	defer cancel()
 
 	// 阶段1: pg_dump -> gzip 临时文件
@@ -790,7 +789,7 @@ func (s *BackupService) executeBackup(record *BackupRecord, objectStore BackupOb
 		record.ErrorMsg = err.Error()
 		record.Progress = ""
 		record.FinishedAt = time.Now().Format(time.RFC3339)
-		_ = s.saveRecord(context.Background(), record)
+		_ = s.saveBackupResult(ctx, record, nil)
 		return
 	}
 	defer func() { _ = cleanupBackupFiles(archivePath) }()
@@ -804,7 +803,7 @@ func (s *BackupService) executeBackup(record *BackupRecord, objectStore BackupOb
 		record.ErrorMsg = err.Error()
 		record.Progress = ""
 		record.FinishedAt = time.Now().Format(time.RFC3339)
-		_ = s.saveRecord(context.Background(), record)
+		_ = s.saveBackupResult(ctx, record, nil)
 		return
 	}
 
@@ -812,9 +811,18 @@ func (s *BackupService) executeBackup(record *BackupRecord, objectStore BackupOb
 	record.Status = "completed"
 	record.Progress = ""
 	record.FinishedAt = time.Now().Format(time.RFC3339)
-	if err := s.saveRecord(context.Background(), record); err != nil {
-		logger.LegacyPrintf("service.backup", "[Backup] 保存备份记录失败: %v", err)
+	_ = s.saveBackupResult(ctx, record, nil)
+}
+
+// 最终状态独立于已取消的执行上下文，写入仍有期限且沿用记录锁及归档原子提交。
+func (s *BackupService) saveBackupResult(ctx context.Context, record *BackupRecord, schedule *BackupScheduleConfig) error {
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), backupRecordSaveTimeout)
+	defer cancel()
+	if err := s.saveRecordWithArchive(writeCtx, record, schedule); err != nil {
+		logger.LegacyPrintf("service.backup", "[Backup] 保存备份最终状态失败: id=%s status=%s error=%v", record.ID, record.Status, err)
+		return fmt.Errorf("保存备份最终状态失败: %w", err)
 	}
+	return nil
 }
 
 func (s *BackupService) createCompressedBackupFile(ctx context.Context) (string, int64, error) {
