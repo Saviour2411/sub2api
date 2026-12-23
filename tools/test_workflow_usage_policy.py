@@ -49,7 +49,7 @@ class WorkflowUsagePolicyTests(unittest.TestCase):
         })
         self.assertEqual(
             ci["jobs"]["shell"]["runs-on"],
-            "${{ github.run_attempt == '1' && 'macos-26-intel' || 'macos-26' }}",
+            "${{ github.run_attempt == '1' && 'macos-15-intel' || 'macos-15' }}",
         )
         self.assertEqual(set(load_workflow("security-scan.yml")["jobs"]), {
             "backend-security", "frontend-security",
