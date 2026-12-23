@@ -65,6 +65,12 @@ class WorkflowUsagePolicyTests(unittest.TestCase):
                 self.assertEqual(set(workflow["on"]), {"workflow_dispatch"})
                 self.assertNotEqual(workflow.get("concurrency", {}).get("cancel-in-progress"), "true")
 
+    def test_backup_recovery_keeps_race_coverage(self):
+        steps = load_workflow("backend-ci.yml")["jobs"]["lifecycle-race"]["steps"]
+        commands = "\n".join(step.get("run", "") for step in steps)
+        self.assertIn("go test -race -tags=unit", commands)
+        self.assertIn("|TestBackup|TestStartBackup'", commands)
+
     def test_model_quality_database_matches_guarded_migration_version(self):
         jobs = load_workflow("backend-ci.yml")["jobs"]
         job = jobs["test"]
