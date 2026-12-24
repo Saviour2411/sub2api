@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/stretchr/testify/require"
 )
 
@@ -41,6 +42,24 @@ func TestUsageRecordWorkerPool_SubmitKeyedSerializesSameKey(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("同一用户的第二条任务未在前一条完成后执行")
 	}
+}
+
+func TestUsageRecordWorkerPool_SameUserBacklog(t *testing.T) {
+	pool := NewUsageRecordWorkerPoolWithOptions(UsageRecordWorkerPoolOptions{WorkerCount: 1, QueueSize: 8})
+	start := make(chan struct{})
+	pool.SubmitKeyed(1, func(context.Context) { <-start })
+	flags := make(chan bool, 3)
+	for _, key := range []int64{1, 1, 2} {
+		pool.SubmitKeyed(key, func(ctx context.Context) {
+			flags <- ctx.Value(ctxkey.UsageRecordBacklog) == true
+		})
+	}
+	close(start)
+	pool.Stop()
+	require.Len(t, flags, 3)
+	require.True(t, <-flags)
+	require.False(t, <-flags, "本用户最后一笔不应受其他用户排队影响")
+	require.False(t, <-flags)
 }
 
 func TestUsageRecordWorkerPool_SubmitKeyedKeepsDifferentKeysParallel(t *testing.T) {

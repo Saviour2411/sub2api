@@ -12,6 +12,7 @@ import (
 	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
@@ -118,6 +119,7 @@ type usageLogBestEffortRequest struct {
 	prepared usageLogInsertPrepared
 	apiKeyID int64
 	resultCh chan error
+	flushNow bool
 }
 
 type usageLogInsertPrepared struct {
@@ -188,10 +190,12 @@ func (r *usageLogRepository) CreateBestEffort(ctx context.Context, log *service.
 		return err
 	}
 
+	flushNow, _ := ctx.Value(ctxkey.UsageRecordBacklog).(bool)
 	req := usageLogBestEffortRequest{
 		prepared: prepareUsageLogInsert(log),
 		apiKeyID: log.APIKeyID,
 		resultCh: make(chan error, 1),
+		flushNow: flushNow,
 	}
 	if key, ok := r.bestEffortRecentKey(req.prepared.requestID, req.apiKeyID); ok {
 		if _, exists := r.bestEffortRecent.Get(key); exists {
@@ -434,6 +438,13 @@ func (r *usageLogRepository) runBestEffortBatcher(db *sql.DB) {
 		timer := time.NewTimer(usageLogBestEffortBatchWindow)
 	bestEffortLoop:
 		for len(batch) < usageLogBestEffortBatchMaxSize {
+			if batch[len(batch)-1].flushNow {
+				// 只有这个 goroutine 消费队列。合并已到达的请求，不再等待新请求。
+				for range min(len(r.bestEffortBatchCh), usageLogBestEffortBatchMaxSize-len(batch)) {
+					batch = append(batch, <-r.bestEffortBatchCh)
+				}
+				break
+			}
 			select {
 			case req, ok := <-r.bestEffortBatchCh:
 				if !ok {

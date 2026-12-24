@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/lifecycle"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/alitto/pond/v2"
@@ -263,7 +264,14 @@ func (p *UsageRecordWorkerPool) drainKeyedQueue(key int64) {
 		task := queue[0]
 		p.keyedMu.Unlock()
 
-		p.execute(task)
+		// 同一用户的下一笔必须等当前任务完成，不能参与本次凑批。
+		if len(queue) > 1 {
+			p.execute(func(ctx context.Context) {
+				task(context.WithValue(ctx, ctxkey.UsageRecordBacklog, true))
+			})
+		} else {
+			p.execute(task)
+		}
 
 		p.keyedMu.Lock()
 		queue = p.keyedQueues[key]
