@@ -899,5 +899,27 @@
       ],
       "review": "2026-12-23 经用户专项批准，仅适用于生产 v0.1.285 到迁移 257。旧版按列名读写分组，不读取或覆盖 8K 价格。新增可空 numeric(20,8) 列及其注释，不回填或改旧价。PostgreSQL 18 短事务核验旧账本、四个分组触发器、表类型和大小，NOWAIT 获锁，字段和账本同事务提交。回退保留列及数据，旧请求仍按旧版规则计价。"
     }
+,
+    {
+      "compatible_from": "07b6c8c81bc1230211b049e988c0b1952b241fbb",
+      "path": "backend/migrations/258_allow_8k_usage_log_image_size.sql",
+      "checksum": "ebd5b1ec2e90adb323e6979e74d5ea62d34066f98274c7cf2e9fee3a3ba0c89e",
+      "profile": "usage-log-image-size-258-v1",
+      "legacy_contracts": [
+        {
+          "path": "backend/internal/service/image_billing_size.go",
+          "checksum": "4ae84683a990c6619f3bdcff21d33faa2b4235d0f75ee2c53cdb51ea82563ca5"
+        },
+        {
+          "path": "backend/internal/service/billing_service.go",
+          "checksum": "2975f6e4c83711a0cdc0f1657babfb9fb3d9c4a6d031a855ba52f26441320116"
+        },
+        {
+          "path": "backend/internal/repository/usage_log_repo_insert.go",
+          "checksum": "6e005058c6c491d168bd67334de0befbba3ba140d900a6213806616afa44e416"
+        }
+      ],
+      "review": "2026-12-25按生产蓝槽v0.1.287实际提交专项审查。固定SQL仅扩展usage_logs图片尺寸约束以接受8K，保留1K、2K、4K、mixed、无图片及视频豁免，沿用NOT VALID避免扫描历史记录。ACCESS EXCLUSIVE NOWAIT锁冲突时迁移失败并保留旧流量。绑定旧版尺寸解析、计价和用量日志入库代码，确认回退版本已支持8K尺寸并能在约束扩展后继续写入。无回填、余额或价格表更改。"
+    }
   ]
 }

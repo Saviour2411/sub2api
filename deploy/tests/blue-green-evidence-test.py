@@ -86,6 +86,51 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             e.migration_evidence(base, sha, git)
 
+    def test_image258_only_accepts_fixed_constraint_upgrade(self):
+        approvals = json.loads((ROOT/e.APPROVALS_PATH).read_text(encoding="utf-8"))["approvals"]
+        approval, = [item for item in approvals if item.get("profile") == e.IMAGE258_PROFILE]
+        base, sha = e.IMAGE258_BASE, "b"*40
+        path = approval["path"]
+        values = {"diff": "A\t"+path, sha+":"+path: (ROOT/path).read_text(encoding="utf-8")}
+        for contract in approval["legacy_contracts"]:
+            key = base+":"+contract["path"]
+            values[key] = "production v0.1.287 contract: "+contract["path"]
+            contract["checksum"] = e.checksum(values[key])
+
+        def git(*args):
+            if args[0] == "diff":
+                return values["diff"]
+            if args[0] == "show" and args[1] == sha+":"+e.APPROVALS_PATH:
+                return json.dumps({"version":1, "approvals":[approval]})
+            return values[args[1]] if args[0] == "show" else ""
+
+        result = e.migration_evidence(base, sha, git)
+        self.assertEqual("expand", result["migration_class"])
+        self.assertTrue(result["rollback_compatible"])
+        self.assertEqual([{"filename":e.IMAGE258_FILE, "profile":e.IMAGE258_PROFILE,
+                           "checksum":approval["checksum"]}], result["migration_policy"]["migrations"])
+        with self.assertRaises(RuntimeError):
+            e.migration_evidence("c"*40, sha, git)
+        for diff in ("A\t"+path+"\nA\tbackend/migrations/999_extra.sql", "M\t"+path):
+            original, values["diff"] = values["diff"], diff
+            with self.subTest(diff=diff), self.assertRaises(RuntimeError):
+                e.migration_evidence(base, sha, git)
+            values["diff"] = original
+        original_profile = approval["profile"]
+        approval["profile"] = "unknown-profile"
+        with self.assertRaises(RuntimeError):
+            e.migration_evidence(base, sha, git)
+        approval["profile"] = original_profile
+        removed_contract = approval["legacy_contracts"].pop()
+        with self.assertRaises(RuntimeError):
+            e.migration_evidence(base, sha, git)
+        approval["legacy_contracts"].append(removed_contract)
+        original_sql = values[sha+":"+path]
+        values[sha+":"+path] = original_sql+"\n-- changed"
+        with self.assertRaises(RuntimeError):
+            e.migration_evidence(base, sha, git)
+        values[sha+":"+path] = original_sql
+
     def test_reseller254_only_accepts_reviewed_upgrade(self):
         approval = copy.deepcopy(next(a for a in json.loads((ROOT/e.APPROVALS_PATH).read_text())["approvals"]
                                       if a.get("profile") == e.RESELLER254_PROFILE))
@@ -360,7 +405,11 @@ class EvidenceTests(unittest.TestCase):
         for approval in approvals["approvals"]:
             if "profile" not in approval:
                 continue
-            if approval["profile"] in ("platform-guarded-242-v1", e.UPSTREAM216_PROFILE, e.RELEASE260_PROFILE, e.IMAGE248_PROFILE, e.CACHE250_PROFILE, e.ROLLUP251_PROFILE, e.MONITOR243_PROFILE, e.IMAGE257_PROFILE):
+            if approval["profile"] in (
+                "platform-guarded-242-v1", e.UPSTREAM216_PROFILE, e.RELEASE260_PROFILE,
+                e.IMAGE248_PROFILE, e.CACHE250_PROFILE, e.ROLLUP251_PROFILE, e.MONITOR243_PROFILE,
+                e.IMAGE257_PROFILE, e.IMAGE258_PROFILE,
+            ):
                 # 关联多个结构或迁移的审批边界在专用夹具中验证。
                 continue
             for contract in approval["legacy_contracts"]:

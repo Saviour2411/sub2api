@@ -19,6 +19,14 @@ APPROVALS_PATH = "deploy/blue-green/expand-approvals.json"
 IMAGE257_BASE = "e0f4be71c6933995988cc9bfbb0fdd8fa14dd261"
 IMAGE257_PROFILE = "group-image-price-257-v1"
 IMAGE257_FILE = "257_group_image_price_8k.sql"
+IMAGE258_BASE = "07b6c8c81bc1230211b049e988c0b1952b241fbb"
+IMAGE258_PROFILE = "usage-log-image-size-258-v1"
+IMAGE258_FILE = "258_allow_8k_usage_log_image_size.sql"
+IMAGE258_LEGACY_PATHS = {
+    "backend/internal/service/image_billing_size.go",
+    "backend/internal/service/billing_service.go",
+    "backend/internal/repository/usage_log_repo_insert.go",
+}
 IMAGE257_SCHEMA = {
     "path": "backend/ent/schema/group.go",
     "from_checksum": "b9f8f7a526d57f223f5ad4edd4edc18e71b77d7d2b7736d9e8f24939a7830441",
@@ -149,6 +157,7 @@ RESELLER255_LEGACY_PATHS = {
 }
 SPECIAL_MIGRATIONS = {
     IMAGE257_FILE: (IMAGE257_PROFILE, "374502b6fb23349053fa71cb9ee73f51c6ea3f9d1544df1344cf5e374398579c"),
+    IMAGE258_FILE: (IMAGE258_PROFILE, "ebd5b1ec2e90adb323e6979e74d5ea62d34066f98274c7cf2e9fee3a3ba0c89e"),
     RESELLER255_FILE: (RESELLER255_PROFILE, "a0e991ef146b95eb12ca41aa13a038c6d9f323494440d34b0012e20671aec82c"),
     RESELLER254_FILE: (RESELLER254_PROFILE, "b3c10907295b0ada3442622ebde05abaf76e3ffcabd1f13e5a7b0c124b3ec4e5"),
     MONITOR243_FILE: (MONITOR243_PROFILE, "6d5c11e66f256cda8bd9faa0ae57cf30f06f62beb9341490a54e81e93c81cf5c"),
@@ -360,6 +369,11 @@ def migration_evidence(base, sha, git):
         if special:
             require(checksum(content) == special[1], "专项迁移固定 SQL 摘要不符")
             contract = {"profile": special[0]}
+            if special[0] == IMAGE258_PROFILE:
+                migration_lines = {item for item in changed.splitlines()
+                                   if not re.fullmatch(r"[AM]\tbackend/migrations/[a-zA-Z0-9_]+_test\.go", item)}
+                require(base == IMAGE258_BASE and migration_lines == {"A\t" + path},
+                        "258专项仅覆盖生产v0.1.287及固定8K用量约束迁移")
             if special[0] == MONITOR243_PROFILE:
                 reviewed_monitor243_schemas(base, sha, changed, git)
             if special[0] == RESELLER255_PROFILE:
@@ -420,6 +434,10 @@ def migration_evidence(base, sha, git):
             require(approval.get("column") == contract and "profile" not in approval, "新增字段与兼容审批不符")
         contracts = approval.get("legacy_contracts", [])
         require(isinstance(contracts, list) and contracts, "缺少旧版读写契约审查")
+        if special and special[0] == IMAGE258_PROFILE:
+            require(len(contracts) == len(IMAGE258_LEGACY_PATHS) and
+                    {item.get("path") for item in contracts} == IMAGE258_LEGACY_PATHS,
+                    "258旧版尺寸解析、计价和用量入库契约不完整")
         if special and special[0] == IMAGE257_PROFILE:
             require(approval.get("schema_change") == IMAGE257_SCHEMA, "257 审批缺少固定分组 Ent 差异")
             require(len(contracts) == len(IMAGE257_LEGACY_PATHS) and
