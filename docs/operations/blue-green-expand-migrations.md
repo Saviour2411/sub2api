@@ -145,3 +145,7 @@
 - 旧版契约固定 `image_billing_size.go`、`billing_service.go` 和 `usage_log_repo_insert.go` 的摘要，覆盖尺寸识别、计价和用量日志写入。生产 v0.1.287 已支持 8K 请求及价格计算，约束扩展后可继续写入，应用回退不需反向迁移。
 - 原 SQL 仅把 `8K` 加入既有图片尺寸约束，保留 `1K`、`2K`、`4K`、`mixed`、无图片及视频豁免，并保留 `NOT VALID`。事务使用 `ACCESS EXCLUSIVE NOWAIT`；拿不到锁时迁移失败，发布器保留旧流量。没有历史回填、余额变更或价格变更。
 - 迁移清单将此项标记为 `expand` 并声明应用回退兼容。隔离 PostgreSQL 18.1 集成回归覆盖旧约束拒绝 8K、升级后 8K 批量写入与读回、4K 数据保留、视频豁免、非法尺寸拒绝及重复启动。生产应用结果以 v0.1.288 发布记录为准。
+
+### 2026-12-25 发布门禁记录
+
+迁移 258 的审批已写入 `deploy/blue-green/expand-approvals.json`，发布证据必须绑定生产活动提交、固定 SQL 摘要、旧版契约及同一提交的 `push` 事件 CI 与安全扫描。手动 workflow dispatch 结果不能替代该门禁。
