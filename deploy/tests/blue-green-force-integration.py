@@ -77,6 +77,21 @@ def main():
         assert run("docker","exec",redis_name,"redis-cli","--raw","GET","unrelated:key").stdout.strip() == "old"
         assert run("docker","exec",redis_name,"redis-cli","--raw","GET","lifecycle:known:old").stdout.strip() == "known"
         assert run("docker","exec",redis_name,"redis-cli","--raw","GET","lifecycle:affinity:1:1:response:active1").stdout.strip() == "active"
+        # 在隔离 Redis 验证同一交接可重试，过期的发布状态不能覆盖外部变更。
+        owner = deployment.state["slots"]["green"]["instance_id"]
+        current = deployment.set_inflight_mode("aggregate", owner)
+        handoff = deployment.set_inflight_mode("aggregate", "next", preserve=True)
+        assert handoff == dict(current, owner="next")
+        assert deployment.set_inflight_mode("aggregate", "next", preserve=True) == handoff
+        key = "billing:inflight:accounting"
+        for field, value in (("owner","unknown"), ("generation","other"), ("mode","compat")):
+            run("docker","exec",redis_name,"redis-cli","HSET",key,field,value)
+            with case.assertRaisesRegex(state_tests.bg.Refused, "无法确认"):
+                deployment.set_inflight_mode("aggregate", "next", preserve=True)
+            assert run("docker","exec",redis_name,"redis-cli","--raw","HGET",key,field).stdout.strip() == value
+            run("docker","exec",redis_name,"redis-cli","HSET",key,field,handoff[field])
+        deployment.set_inflight_mode("compat")
+        assert deployment.set_inflight_mode("aggregate", owner)["generation"] != current["generation"]
         print("隔离强制退役通过：实际Docker退出137、600条旧归属清理、活动及其他实例数据保留")
     finally:
         for container in reversed(containers):

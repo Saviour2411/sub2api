@@ -23,6 +23,7 @@ LEGACY_ACCESS_LOG = Path("/var/log/nginx/sub2api-legacy.access.log")
 NGINX_ROOT = Path("/etc/nginx")
 VHOSTS = {"api": ("api.saviour.cc.cd", 2503), "direct": ("direct.saviour.cc.cd", 443)}
 FORCED_STOP_GRACE = 60
+INFLIGHT_V1 = "billing_inflight_aggregate_v1"
 
 
 def probe_tls(host):
@@ -69,9 +70,17 @@ def require_matching_runtime(slot, expected, actual_entries):
 
 
 def same_release(left, right):
-    # 重跑时 CI run/attempt 可能变化；恢复身份只由不可变镜像、提交及迁移基线决定。
+    # 重跑时 CI run/attempt 可能变化；镜像、提交、迁移基线和预留协议必须一致。
     return all(left.get(key) == right.get(key) for key in
-               ("sha","image","compatible_from","migration_class","rollback_compatible","migration_policy"))
+               ("sha","image","compatible_from","migration_class","rollback_compatible","migration_policy","inflight_protocol"))
+
+
+def inflight_protocol(release):
+    proof = release.get("inflight_protocol")
+    if proof is not None:
+        require(proof == {"name": INFLIGHT_V1, "base": release["compatible_from"],
+                          "sha": release["sha"], "image": release["image"]}, "预留协议证据与发布清单不符")
+    return proof
 
 
 def resource_check(sample, config):
@@ -415,29 +424,91 @@ class Deployment:
                           'exec psql -X -qAt -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-sub2api}" -c "$1"', "guard", sql)
         return json.loads(result.stdout) if mode == "check" else None
 
-    def set_inflight_mode(self, mode, owner=""):
+    def set_inflight_mode(self, mode, owner="", *, preserve=False):
         require(mode in ("compat", "aggregate"), "非法预留统计模式")
-        generation = uuid.uuid4().hex
+        previous = self.state.get("inflight_accounting", {})
+        expected = ""
+        if preserve:
+            expected = self.state["slots"][self.state["active"]]["instance_id"]
+            require(mode == previous.get("mode") == "aggregate" and previous.get("generation")
+                    and previous.get("owner") == expected, "累计统计基线不匹配")
+        generation = previous["generation"] if preserve else uuid.uuid4().hex
         script = """
 local key=KEYS[1]
 local generation=ARGV[3]
-if redis.call('HGET',key,'mode')==ARGV[1] and redis.call('HGET',key,'owner')==ARGV[2] then
- generation=redis.call('HGET',key,'generation') or generation
+local current=redis.call('HMGET',key,'mode','owner','generation')
+if ARGV[4]~='' then
+ if current[1]~='aggregate' or current[3]~=generation or (current[2]~=ARGV[4] and current[2]~=ARGV[2]) then
+  return '{}'
+ end
+elseif current[1]==ARGV[1] and current[2]==ARGV[2] and current[3] and current[3]~='' then
+ generation=current[3]
 end
 redis.call('HSET',key,'mode',ARGV[1],'owner',ARGV[2],'generation',generation)
 return cjson.encode({mode=redis.call('HGET',key,'mode'),owner=redis.call('HGET',key,'owner'),generation=redis.call('HGET',key,'generation')})
 """
         result = self.run("docker", "exec", "sub2api-redis", "redis-cli", "--raw", "EVAL", script,
-                          "1", "billing:inflight:accounting", mode, owner, generation)
+                          "1", "billing:inflight:accounting", mode, owner, generation, expected)
         confirmed = json.loads(result.stdout)
-        require(confirmed.get("mode") == mode and confirmed.get("owner") == owner and confirmed.get("generation"),
+        require(confirmed.get("mode") == mode and confirmed.get("owner") == owner and confirmed.get("generation")
+                and (not preserve or confirmed["generation"] == generation),
                 "无法确认预留统计切换，停止发布或回滚")
-        self.save(inflight_accounting=confirmed)
+        # 保代次交接与 active 一次落盘。若中断，允许按相同目标和代次重试。
+        if not preserve:
+            self.save(inflight_accounting=confirmed)
+        return confirmed
+
+    def prepare_inflight(self, target, *, starting=False, rollback=False):
+        """启动前检查已有写入者，激活前复核双槽。只有同协议连续累计时允许换归属。"""
+        release = self.state.get("release", {})
+        slots = self.state["slots"]
+        active = self.state["active"]
+        proof = inflight_protocol(release)
+        if (not proof or self.state.get("inflight_accounting", {}).get("mode") != "aggregate"
+                or slots[active].get("legacy") or INFLIGHT_V1 not in slots[active].get("capabilities", [])):
+            self.set_inflight_mode("compat")
+            return False
+        base, candidate = (target, active) if rollback else (active, target)
+        require(slots[base]["sha"] == proof["base"] and not self.inspect("sub2api"),
+                "预留协议活动基线不符或仍有历史实例")
+        if not starting:
+            require(slots[candidate]["sha"] == proof["sha"] and slots[candidate]["image"] == proof["image"],
+                    "预留协议候选身份不符")
+        for slot in ([active] if starting else [active, target]):
+            info = slots[slot]
+            container = self.inspect("sub2api-" + slot)
+            require(container and container["Id"] == info["container_id"] and container["State"]["Running"]
+                    and container["Config"]["Image"] == info["image"]
+                    and container["Config"].get("Labels", {}).get("org.opencontainers.image.revision") == info["sha"],
+                    "预留统计容器身份不匹配")
+            env = dict(item.split("=", 1) for item in container["Config"]["Env"] if "=" in item)
+            self.check_inflight_redis(env)
+            snapshot = self.control(slot)
+            require(snapshot["instance_id"] == info["instance_id"] and not snapshot.get("sealed")
+                    and (slot != active or (snapshot["state"] == "active" and snapshot.get("ready"))),
+                    "预留统计实例身份或状态不匹配")
+            if INFLIGHT_V1 not in snapshot.get("capabilities", []) or INFLIGHT_V1 not in info.get("capabilities", []):
+                self.set_inflight_mode("compat")
+                raise Refused("预留统计能力与证据不符，已转兼容模式，停止切流")
+            self.control(slot, "check")
+        owner = slots[active]["instance_id"]
+        if not starting and self.state["phase"] in ("switching", "rolling_back"):
+            # 仅已切到目标的双入口允许恢复一次中断的归属交接。
+            if self.probe(slots[target]["instance_id"]):
+                owner = slots[target]["instance_id"]
+        self.set_inflight_mode("aggregate", owner, preserve=True)
+        return True
+
+    @staticmethod
+    def check_inflight_redis(env):
+        # 发布器通过 sub2api-redis 的 redis-cli 操作默认逻辑库。
+        require(env.get("REDIS_HOST") == "redis" and str(env.get("REDIS_PORT")) == "6379"
+                and str(env.get("REDIS_DB")) == "0", "预留统计 Redis 地址或逻辑库不匹配")
 
     def finish_inflight_accounting(self):
         active = self.state.get("active")
         serving = self.state.get("slots", {}).get(active, {})
-        if "billing_inflight_aggregate_v1" not in serving.get("capabilities", []):
+        if INFLIGHT_V1 not in serving.get("capabilities", []):
             return
         require(self.state["phase"] == "stable" and not self.state.get("pending") and set(self.state["slots"]) == {active},
                 "旧实例尚未退出，禁止启用累计统计")
@@ -450,9 +521,10 @@ return cjson.encode({mode=redis.call('HGET',key,'mode'),owner=redis.call('HGET',
         require(self.inspect("sub2api") is None, "历史旧实例仍存在，禁止启用累计统计")
         snapshot = self.control(active)
         require(snapshot["instance_id"] == serving["instance_id"] and snapshot.get("ready") and
-                "billing_inflight_aggregate_v1" in snapshot.get("capabilities", []), "无法确认活动实例支持累计统计")
+                INFLIGHT_V1 in snapshot.get("capabilities", []), "无法确认活动实例支持累计统计")
         self.control(active, "check")
-        self.set_inflight_mode("aggregate", serving["instance_id"])
+        shared = self.state.get("inflight_accounting", {}).get("mode") == "aggregate"
+        self.set_inflight_mode("aggregate", serving["instance_id"], preserve=shared)
 
     def finish_migration_guard(self, release, database, result_key):
         # 旧槽仍存在或身份、配置、健康异常时，必须保留新旧版本的写入兼容保护。
@@ -819,7 +891,7 @@ return cjson.encode({mode=redis.call('HGET',key,'mode'),owner=redis.call('HGET',
         return result
 
     def switch(self, slot):
-        self.set_inflight_mode("compat")
+        shared = self.prepare_inflight(slot)
         instance = self.control(slot)
         expected = self.state["slots"][slot]["instance_id"]
         require(instance["instance_id"] == expected and instance["state"] in ("standby", "active"), "候选实例身份/状态发生变化")
@@ -851,10 +923,11 @@ return cjson.encode({mode=redis.call('HGET',key,'mode'),owner=redis.call('HGET',
                 self.run("nginx", "-s", "reload")
                 raise
         old = self.state["active"]
-        self.save(active=slot, pending=old, phase="switched", switched_at=time.time(), drain_started_at=time.time(), switch_seconds=time.monotonic()-switch_started, verified_instance=expected)
+        accounting = self.set_inflight_mode("aggregate", expected, preserve=True) if shared else self.state["inflight_accounting"]
+        self.save(active=slot, pending=old, phase="switched", switched_at=time.time(), drain_started_at=time.time(), switch_seconds=time.monotonic()-switch_started, verified_instance=expected,
+                  inflight_accounting=accounting, last_error=None)
 
     def rollback(self, window=3600):
-        self.set_inflight_mode("compat")
         self.verify_migration_guards(self.state.get("release", {}))
         # 只能回到尚未封闭接入的保留实例；不是重新创建旧镜像。
         if self.state.get("rollback"):
@@ -868,9 +941,12 @@ return cjson.encode({mode=redis.call('HGET',key,'mode'),owner=redis.call('HGET',
             release = self.state.get("release", {})
             require(release.get("rollback_compatible") is True and release.get("compatible_from") == self.state["slots"][target]["sha"], "缺少精确版本的数据库回滚兼容审查")
             operation = {"from": self.state["active"], "to": target}
-            self.save(rollback=operation, phase="rolling_back", old_workers=self.nginx_workers())
         target = operation["to"]
         previous = operation["from"]
+        require(target == self.state.get("pending") and previous == self.state["active"], "回滚目标与原发布不一致")
+        shared = self.prepare_inflight(target, rollback=True)
+        if not self.state.get("rollback"):
+            self.save(rollback=operation, phase="rolling_back", old_workers=self.nginx_workers())
         expected = self.state["slots"][target]["instance_id"]
         instance = self.control(target)
         require(instance["instance_id"] == expected and not instance.get("sealed") and instance["state"] in ("active", "draining", "drained"), "旧实例不可恢复；保留当前流量")
@@ -891,7 +967,9 @@ return cjson.encode({mode=redis.call('HGET',key,'mode'),owner=redis.call('HGET',
             while not self.probe(expected):
                 require(time.monotonic() < deadline, "回滚切流未确认，保留两个实例")
                 time.sleep(0.1)
-        self.save(active=target, pending=previous, phase="draining", rollback_at=time.time(), drain_started_at=time.time(), verified_instance=expected)
+        accounting = self.set_inflight_mode("aggregate", expected, preserve=True) if shared else self.state["inflight_accounting"]
+        self.save(active=target, pending=previous, phase="draining", rollback_at=time.time(), drain_started_at=time.time(), verified_instance=expected,
+                  inflight_accounting=accounting, last_error=None)
         self.drain(window)
 
     def clear_retired_affinity(self, instance_id):
@@ -1063,6 +1141,7 @@ return cjson.encode({mode=redis.call('HGET',key,'mode'),owner=redis.call('HGET',
             time.sleep(1)
 
     def deploy(self, release, window=3600, legacy_window=1200, legacy_quiet=900):
+        proof = inflight_protocol(release)
         # 首次代理切流仅自然排空。超时保留保护，必要时按实例另行授权 --retire-pending。
         if self.reseller254_guard(release) or self.reseller255_guard(release):
             self.force_after_window = False
@@ -1112,14 +1191,16 @@ return cjson.encode({mode=redis.call('HGET',key,'mode'),owner=redis.call('HGET',
         require(self.state["phase"] == "stable" or same_release(current_release, release), "另一个发布未完成，必须先恢复同一发布")
         existing = self.inspect("sub2api-"+slot)
         compose = prepared_compose or self.preflight(release, needs_capacity=existing is None)
+        if proof:
+            self.check_inflight_redis(compose["services"]["sub2api"]["environment"])
         if self.state["phase"] == "stable":
             require(existing is None and slot not in self.state["slots"], "候选槽被占用")
             self.save(phase="preparing", generation=self.state.get("generation",0)+1, release=release, rollback=None)
         if existing is None:
-            self.set_inflight_mode("compat")
-            path = self.render(slot, release, compose)
             if not prepared_image:
                 self.pull_release_image(release)
+            path = self.render(slot, release, compose)
+            self.prepare_inflight(slot, starting=True)
             self.run("docker", "compose", "-p", "sub2api-bg-"+slot, "-f", str(path), "up", "-d", "--no-build", "--no-deps", slot)
         else:
             require(existing["Config"]["Image"] == release["image"], "槽位镜像与发布不一致；拒绝重建")
@@ -1142,8 +1223,9 @@ return cjson.encode({mode=redis.call('HGET',key,'mode'),owner=redis.call('HGET',
             time.sleep(1)
         slots = dict(self.state["slots"])
         known = slots.get(slot)
-        require(not known or known["instance_id"] == candidate["instance_id"], "候选意外重启，停止自动恢复")
-        slots[slot] = dict(container_id=self.inspect("sub2api-"+slot)["Id"], instance_id=candidate["instance_id"], image=release["image"], sha=release["sha"], version=candidate["version"], capabilities=candidate.get("capabilities", []))
+        container_id = self.inspect("sub2api-"+slot)["Id"]
+        require(not known or (known["instance_id"] == candidate["instance_id"] and known["container_id"] == container_id), "候选意外重启，停止自动恢复")
+        slots[slot] = dict(container_id=container_id, instance_id=candidate["instance_id"], image=release["image"], sha=release["sha"], version=candidate["version"], capabilities=candidate.get("capabilities", []))
         self.save(slots=slots)
         if release["migration_class"] == "expand":
             self.run("docker", "update", "--restart=on-failure", "sub2api-"+slot)

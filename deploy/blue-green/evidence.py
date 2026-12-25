@@ -462,6 +462,28 @@ def migration_evidence(base, sha, git):
 
 LOCAL_CHECKS = {"backend", "database", "race", "frontend", "bluegreen"}
 
+# 已审查的 v1 写入协议。按 Git blob 核对两端源码，避免两个同样改变过的版本被误认成 v1。
+INFLIGHT_V1 = {
+    "backend/internal/repository/billing_inflight.lua": "74f78308f09c0abffd31c97a4934d8e21ae80622",
+    "backend/internal/repository/billing_inflight_cache.go": "f794961d95bf5f66df74a49603540dec83b9df23",
+    "backend/internal/service/billing_inflight_reservation.go": "45fdfca2efe20d8a130107fa5750b521b9387401",
+}
+
+
+def inflight_evidence(base, sha, image, git):
+    for commit in (base, sha):
+        tree = git("ls-tree", commit, "--", *INFLIGHT_V1)
+        expected = {f"100644 blob {blob}\t{path}" for path, blob in INFLIGHT_V1.items()}
+        if set(tree.splitlines()) != expected:
+            return {}
+        # 额外直接写入明细的路径必须重新审查，不能仅凭生命周期能力声明放行。
+        writers = git("grep", "-l", "-E", r"billing:inflight|billingInflight(Keys|ScopeKeys|Script|Lua|AccountingKey)|\.inflightOperation\(",
+                      commit, "--", "backend", ":!**/*_test.go", ":!**/dist/**")
+        if writers != commit + ":backend/internal/repository/billing_inflight_cache.go":
+            return {}
+    return {"inflight_protocol": {"name": "billing_inflight_aggregate_v1", "base": base, "sha": sha, "image": image}}
+
+
 def checked_local_report(report, sha):
     require(report.get("sha") == sha and report.get("version") == 1, "本地验收提交不一致")
     checks = report.get("checks", {})
@@ -488,9 +510,13 @@ def local_evidence(args):
     state = json.loads(Path(args.state).read_text(encoding="utf-8"))
     require(state.get("schema") == 1 and state.get("active") in ("blue", "green"), "活动实例基线无效")
     base = state["slots"][state["active"]]["sha"]
+    prior = state.get("release", {})
+    if prior.get("sha") == args.sha and prior.get("image") == args.image:
+        base = prior["compatible_from"]
     release = {"validation_mode":"local", "sha":args.sha, "image":args.image,
                "local_validation":{"version":1,"sha":args.sha,"checks":checks},
-               "ci":"not_run", "security":"not_run", **migration_evidence(base,args.sha,git)}
+               "ci":"not_run", "security":"not_run", **migration_evidence(base,args.sha,git),
+               **inflight_evidence(base, args.sha, args.image, git)}
     Path(args.output).write_text(json.dumps(release,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     print("已绑定本地验收、固定提交、不可变镜像ID和迁移证据；CI未运行")
 
@@ -535,7 +561,8 @@ def main():
     prior = state.get("release", {})
     if prior.get("sha") == args.sha and prior.get("image") == args.image:
         base = prior["compatible_from"]
-    result = {"sha": args.sha, "image": args.image, "ci_sha": args.sha, "ci": "success", "security": "success", "checks": checks, **migration_evidence(base, args.sha, git)}
+    result = {"sha": args.sha, "image": args.image, "ci_sha": args.sha, "ci": "success", "security": "success", "checks": checks,
+              **migration_evidence(base, args.sha, git), **inflight_evidence(base, args.sha, args.image, git)}
     path = Path(args.output)
     path.write_text(json.dumps(result, ensure_ascii=False, indent=2)+"\n")
     path.chmod(0o600)

@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
+REDIS_ENV = {"REDIS_HOST": "redis", "REDIS_PORT": "6379", "REDIS_DB": "0"}
 spec = importlib.util.spec_from_file_location("bluegreen", ROOT/"deploy/blue-green/deploy.py")
 bg = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bg)
@@ -26,6 +27,7 @@ class FakeDeployment(bg.Deployment):
         self.fail = None
         self.busy = set()
         self.legacy_gate_ready = False
+        self.accounting = self.state.get("inflight_accounting", {})
         self.routed = self.state["active"]
         self.states = {slot: {"state":"active", "instance_id":entry["instance_id"], "version":"test"} for slot,entry in self.state["slots"].items()}
         self.containers = {"sub2api-"+slot: {"Id":entry["container_id"], "Config":{"Image":entry["image"]}} for slot,entry in self.state["slots"].items()}
@@ -38,7 +40,16 @@ class FakeDeployment(bg.Deployment):
             output = json.dumps([{"Config":{"Labels":{"org.opencontainers.image.revision": self.state["release"]["sha"]}}}])
         elif args[:5] == ("docker","exec","sub2api-redis","redis-cli","--raw"):
             if len(args) > 8 and args[8] == "billing:inflight:accounting":
-                output = json.dumps({"mode":args[9], "owner":args[10], "generation":args[11]})
+                mode, owner, generation, expected = args[9:]
+                current = self.accounting
+                if expected and (current.get("mode") != "aggregate" or current.get("owner") not in (expected, owner)
+                                 or current.get("generation") != generation):
+                    output = "{}"
+                else:
+                    if current.get("mode") == mode and current.get("owner") == owner:
+                        generation = current["generation"]
+                    self.accounting = dict(mode=mode, owner=owner, generation=generation)
+                    output = json.dumps(self.accounting)
             else:
                 output = "0\n5\n" if args[5] == "EVAL" else "1\n"
         elif args == ("nginx","-T"):
@@ -48,6 +59,9 @@ class FakeDeployment(bg.Deployment):
         if args[:2] == ("docker","compose"):
             slot = args[-1]
             self.containers["sub2api-"+slot] = {"Id":"container-"+self.state["release"]["sha"],"Config":{"Image":self.state["release"]["image"]},"State":{"Running":True}}
+            self.containers["sub2api-"+slot]["Config"].update(
+                Labels={"org.opencontainers.image.revision": self.state["release"]["sha"]},
+                Env=[k+"="+v for k, v in REDIS_ENV.items()])
             self.states[slot] = {"state":"standby","instance_id":"instance-"+self.state["release"]["sha"],"version":"test"}
         if args[:3] == ("nginx","-s","reload"):
             self.routed = "blue" if "server 127.0.0.1:18080; }" in Path(self.config["upstream_file"]).read_text().split("\n")[1 if Path(self.config["upstream_file"]).read_text().startswith("#") else 0] else "green"
@@ -91,7 +105,7 @@ class FakeDeployment(bg.Deployment):
 
     def preflight(self, release, needs_capacity=True):
         self.calls.append(("preflight",release["sha"]))
-        return {}
+        return {"services": {"sub2api": {"environment": REDIS_ENV.copy()}}}
 
     def pull_release_image(self, release):
         self.calls.append(("pull",release["sha"]))
@@ -195,6 +209,138 @@ class BlueGreenTests(unittest.TestCase):
             return result
         return execute
 
+    def shared_release(self):
+        d = self.deployment
+        d.config["machine_id"] = "test-machine"
+        d.busy.add("blue")
+        old = d.state["slots"]["blue"]
+        old["capabilities"] = [bg.INFLIGHT_V1]
+        d.states["blue"].update(capabilities=[bg.INFLIGHT_V1], ready=True)
+        container = d.containers["sub2api-blue"]
+        container["State"] = {"Running": True}
+        container["Config"].update(Labels={"org.opencontainers.image.revision": old["sha"]},
+                                   Env=[k+"="+v for k, v in REDIS_ENV.items()])
+        d.accounting = dict(mode="aggregate", owner="old", generation="shared")
+        d.save(inflight_accounting=d.accounting.copy())
+        r = dict(self.release(1), rollback_compatible=True)
+        r["inflight_protocol"] = dict(name=bg.INFLIGHT_V1, base=old["sha"], sha=r["sha"], image=r["image"])
+        return r
+
+    def test_shared_generation_through_switch_and_rollback(self):
+        d, release = self.deployment, self.shared_release()
+        with patch.object(d, "run", side_effect=self.modern_candidate()):
+            d.deploy(release, window=0)
+        self.assertEqual("drain_pending", d.state["phase"])
+        self.assertEqual(d.accounting["owner"], d.states["green"]["instance_id"])
+        self.assertEqual(d.state["inflight_accounting"], d.accounting)
+        d.busy.add("green")
+        d.rollback(window=0)
+        self.assertEqual("blue", d.state["active"])
+        d.busy.clear()
+        d.rollback(window=0)
+        self.assertEqual("stable", d.state["phase"])
+        self.assertEqual(dict(mode="aggregate", owner="old", generation="shared"), d.accounting)
+        self.assertTrue(all(call[9] == "aggregate" for call in d.calls if len(call)>8 and call[8]=="billing:inflight:accounting"))
+
+    def test_shared_redis_handoff_interrupted_before_state_save(self):
+        d, release = self.deployment, self.shared_release()
+        original = d.save
+        def interrupt(**changes):
+            if changes.get("active") == "green":
+                raise OSError("模拟落盘前中断")
+            original(**changes)
+        with patch.object(d, "run", side_effect=self.modern_candidate()), patch.object(d, "save", side_effect=interrupt):
+            with self.assertRaises(OSError):
+                d.deploy(release, window=0)
+        self.assertEqual("switching", d.state["phase"])
+        self.assertEqual(d.states["green"]["instance_id"], d.accounting["owner"])
+        self.assertEqual("old", d.state["inflight_accounting"]["owner"])
+        d.deploy(release, window=0)
+        self.assertEqual("shared", d.accounting["generation"])
+        self.assertEqual(d.accounting, d.state["inflight_accounting"])
+        self.assertEqual(1, d.calls.count(("nginx", "-s", "reload")))
+
+    def test_shared_generation_survives_forced_cleanup_resume(self):
+        d, release = self.deployment, self.shared_release()
+        with patch.object(d, "run", side_effect=self.modern_candidate()):
+            d.deploy(release, window=0)
+        d.force_after_window = True
+        d.state["drain_started_at"] = time.time()-3601
+        with patch.object(d, "clear_retired_affinity", side_effect=bg.Refused("超时")):
+            with self.assertRaisesRegex(bg.Refused, "超时"):
+                d.drain(3600)
+        self.assertEqual("force_retiring", d.state["phase"])
+        self.assertEqual("aggregate", d.accounting["mode"])
+        d.drain(3600)
+        self.assertEqual("stable", d.state["phase"])
+        self.assertEqual("shared", d.accounting["generation"])
+
+    def test_shared_same_image_switch_and_failed_rollback(self):
+        d, release = self.deployment, self.shared_release()
+        base = d.state["slots"]["blue"]
+        release.update(sha=base["sha"], image=base["image"], ci_sha=base["sha"])
+        release["inflight_protocol"].update(sha=base["sha"], image=base["image"])
+        # 配置更新复用同一个镜像，已在独立预检后登记为 preparing。
+        d.save(phase="preparing", release=release)
+        with patch.object(d, "run", side_effect=self.modern_candidate()):
+            d.deploy(release, window=0)
+        self.assertEqual("shared", d.accounting["generation"])
+        current = d.accounting.copy()
+        d.fail = ("nginx", "-s", "reload")
+        with self.assertRaises(bg.Refused):
+            d.rollback(window=0)
+        self.assertEqual(current, d.accounting)
+        self.assertEqual("green", d.routed)
+        d.fail = None
+        d.rollback(window=0)
+        self.assertEqual("blue", d.routed)
+        self.assertEqual(dict(mode="aggregate", owner="old", generation="shared"), d.accounting)
+
+    def test_shared_protocol_missing_or_conflicting_capabilities(self):
+        d, release = self.deployment, self.shared_release()
+        with self.assertRaisesRegex(bg.Refused, "能力"):
+            d.deploy(release, window=0)
+        self.assertEqual("compat", d.accounting["mode"])
+        self.assertNotIn(("control", "green", "activate"), d.calls)
+        self.assertEqual("blue", d.routed)
+
+    def test_shared_mode_rejects_redis_drift_before_start(self):
+        d, release = self.deployment, self.shared_release()
+        for name, value in (("owner", "other"), ("mode", "compat"), ("generation", "other")):
+            d.accounting = dict(d.state["inflight_accounting"], **{name:value})
+            with self.assertRaisesRegex(bg.Refused, "无法确认"):
+                d.deploy(release, window=0)
+            self.assertEqual(value, d.accounting[name])
+        self.assertFalse(any(c[:2] == ("docker","compose") for c in d.calls))
+
+    def test_shared_proof_and_writer_identity(self):
+        d, release = self.deployment, self.shared_release()
+        bad = dict(release, inflight_protocol=dict(release["inflight_protocol"], image="other"))
+        self.assertFalse(bg.same_release(release, bad))
+        with self.assertRaisesRegex(bg.Refused, "证据"):
+            d.deploy(bad, window=0)
+        self.assertEqual("stable", d.state["phase"])
+        d.containers["sub2api-blue"]["Config"]["Env"].append("REDIS_DB=1")
+        with self.assertRaisesRegex(bg.Refused, "逻辑库"):
+            d.deploy(release, window=0)
+        self.assertFalse(any(c[:2] == ("docker","compose") for c in d.calls))
+
+    def test_no_proof_falls_back_after_pull_and_rebuilds_once(self):
+        d, release = self.deployment, self.shared_release()
+        del release["inflight_protocol"]
+        with patch.object(d, "run", side_effect=self.modern_candidate()):
+            d.deploy(release, window=0)
+        change = next(i for i, c in enumerate(d.calls) if len(c)>8 and c[8]=="billing:inflight:accounting")
+        self.assertLess(d.calls.index(("pull", release["sha"])), change)
+        self.assertEqual("compat", d.accounting["mode"])
+        d.busy.clear()
+        d.drain(0)
+        self.assertEqual("aggregate", d.accounting["mode"])
+        self.assertNotEqual("shared", d.accounting["generation"])
+        confirmed = d.accounting.copy()
+        d.finish_inflight_accounting()
+        self.assertEqual(confirmed, d.accounting)
+
     def test_inflight_aggregate_waits_for_old_container_removal(self):
         deployment = self.deployment
         with patch.object(deployment, "run", side_effect=self.modern_candidate()):
@@ -224,12 +370,18 @@ class BlueGreenTests(unittest.TestCase):
 
     def test_inflight_mode_failure_stops_start_and_rollback(self):
         deployment = self.deployment
+        release = dict(self.release(1), rollback_compatible=True)
         with patch.object(deployment, "set_inflight_mode", side_effect=bg.Refused("切换未确认")):
             with self.assertRaisesRegex(bg.Refused, "切换未确认"):
-                deployment.deploy(self.release(1), window=0)
+                deployment.deploy(release, window=0)
             self.assertFalse(any(call[:2]==("docker","compose") for call in deployment.calls))
+        # 先建立真实可回滚状态，再验证 Redis 未确认时不能激活旧槽。
+        deployment.busy.add("blue")
+        deployment.deploy(release, window=0)
+        with patch.object(deployment, "set_inflight_mode", side_effect=bg.Refused("切换未确认")):
             with self.assertRaisesRegex(bg.Refused, "切换未确认"):
                 deployment.rollback(window=0)
+            self.assertEqual("green", deployment.routed)
             self.assertNotIn(("control","blue","activate"), deployment.calls)
 
     def test_inflight_unconfirmed_redis_reply_is_rejected(self):
