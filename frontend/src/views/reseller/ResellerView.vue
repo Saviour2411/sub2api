@@ -178,7 +178,7 @@ const fields: Partial<Record<Resource,string>> = {
   usage: 'booked_at user_id group_id group_name model amount earning base_rate cost share input_tokens output_tokens cache_read cache_write images videos video_seconds quota overdraft below_cost settlement_id',
   funds: 'created_at kind user_id amount before_amount after_amount note',
   settlements: 'id confirmed_at scope user_id member first_day last_day amount spend users_count groups_count requests',
-  audit: 'created_at actor_id action payload'
+  audit: 'created_at actor_id action status payload'
 }
 const summary = ref<ReportRow>({})
 const rows = ref<ReportRow[]>([])
@@ -218,7 +218,12 @@ const chart = computed(() => {
   ]}
 })
 const money = new Set('balance available today_spend today pending cumulative recoverable spend profit earning paid amount quota before_amount after_amount'.split(' '))
-const actionLabels: Record<string,string> = { signup_bind:'注册自动绑定',signup:'注册链接',manual:'管理员操作',grant:'发放',recover:'回收',allocate:'管理员调额',settlement:'收益结算',bind:'绑定',transfer:'转移',unbind:'解绑',balance:'调整余额',notes:'修改用户备注',rate:'调整倍率',configure:'修改配置',preview:'结算预览',settle:'结算入账',active:'启用',disabled:'停用' }
+const actionLabels: Record<string,string> = {
+  signup_bind:'注册自动绑定',signup:'注册链接',manual:'管理员操作',grant:'发放',recover:'回收',allocate:'管理员调额',settlement:'收益结算',
+  bind:'绑定',transfer:'转移',unbind:'解绑',balance:'调整余额',notes:'修改用户备注',rate:'调整倍率',configure:'修改配置',
+  preview:'结算预览',settle:'结算入账','member-preview':'单独结算预览','member-settle':'单独结算入账',
+  active:'启用',disabled:'停用',pending:'处理中',succeeded:'已完成',failed:'失败'
+}
 function format(k:string,v:ReportRow[string]) {
   if (v == null || v === '') return '—'
   if (money.has(k)) return usd(v)
