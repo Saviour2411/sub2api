@@ -436,6 +436,132 @@ class BlueGreenTests(unittest.TestCase):
         self.assertLess(calls.index(("docker","update","--restart=on-failure","sub2api-green")),calls.index(("control","green","activate")))
         self.assertFalse(bg.same_release(release,dict(release,migration_policy={"version":1,"migrations":[]})))
 
+    def prepare_failed258(self, reason="蓝绿专项迁移未经批准"):
+        d = self.deployment
+        release = dict(self.release(1),migration_class="expand",migration_policy={"version":1,"migrations":[{
+            "filename":"258_allow_8k_usage_log_image_size.sql",
+            "checksum":"ebd5b1ec2e90adb323e6979e74d5ea62d34066f98274c7cf2e9fee3a3ba0c89e",
+            "profile":"usage-log-image-size-258-v1"}]})
+        d.save(phase="preparing",release=release)
+        d.containers["sub2api-blue"]["State"] = {"Running":True}
+        failed_id = "f"*64
+        d.containers["sub2api-green"] = {
+            "Id":failed_id,"RestartCount":0,"State":{"Running":False,"Status":"exited","ExitCode":1,"OOMKilled":False},
+            "HostConfig":{"RestartPolicy":{"Name":"no"}},"Config":{"Image":release["image"],
+            "Labels":{"org.opencontainers.image.revision":release["sha"]},"Env":[
+                "LIFECYCLE_MODE=standby","LIFECYCLE_SOCKET=/run/sub2api/green.sock",
+                "SUB2API_BLUE_GREEN_MIGRATIONS="+json.dumps(release["migration_policy"])]}}
+        Path(d.config["upstream_file"]).write_text(d.proxy_config("blue"))
+        d.failed_reason = reason
+        return release,failed_id
+
+    def failed258_run(self):
+        original = self.deployment.run
+        def execute(*args, **kwargs):
+            if args[:2] == ("docker","logs"):
+                return subprocess.CompletedProcess(args,0,stdout="初始化失败："+self.deployment.failed_reason,stderr="")
+            if args[:3] == ("docker","exec","sub2api-postgres"):
+                self.deployment.calls.append(args)
+                return subprocess.CompletedProcess(args,0,stdout='{"valid":true}',stderr="")
+            return original(*args,**kwargs)
+        return execute
+
+    def test_discard_failed258_preserves_active_and_records_exact_candidate(self):
+        release,failed_id = self.prepare_failed258()
+        d = self.deployment
+        with patch.object(d,"run",side_effect=self.failed258_run()):
+            d.discard_failed_candidate(release,failed_id)
+        self.assertEqual("stable",d.state["phase"])
+        self.assertEqual("blue",d.state["active"])
+        self.assertNotIn("sub2api-green",d.containers)
+        self.assertEqual(failed_id,d.state["failed_candidate_discard"]["container_id"])
+        self.assertIn("completed_at",d.state["failed_candidate_discard"])
+        self.assertIn(("docker","rm",failed_id),d.calls)
+        self.assertFalse(any(call[:2] in (("docker","stop"),("docker","restart"),("docker","compose")) for call in d.calls))
+        self.assertNotIn(("control","blue","drain"),d.calls)
+
+    def test_discard_failed258_rejects_unsafe_or_unbound_state(self):
+        changes = [
+            lambda d: d.state.update(phase="switching"),
+            lambda d: d.state.update(pending="green"),
+            lambda d: d.state["slots"].update(green={}),
+            lambda d: d.containers["sub2api-blue"].update(Id="replaced"),
+            lambda d: d.containers["sub2api-green"].update(Id="e"*64),
+            lambda d: d.containers["sub2api-green"]["State"].update(Running=True),
+            lambda d: d.containers["sub2api-green"]["State"].update(ExitCode=0),
+            lambda d: d.containers["sub2api-green"]["State"].update(OOMKilled=True),
+            lambda d: d.containers["sub2api-green"].update(RestartCount=1),
+            lambda d: d.containers["sub2api-green"]["Config"].update(Image="other"),
+            lambda d: d.containers["sub2api-green"]["Config"]["Labels"].clear(),
+            lambda d: d.containers["sub2api-green"]["Config"].update(Env=[]),
+            lambda d: d.containers["sub2api-green"]["HostConfig"]["RestartPolicy"].update(Name="always"),
+            lambda d: Path(d.config["upstream_file"]).write_text(d.proxy_config("green")),
+            lambda d: (d.root/"run/green.sock").touch(),
+            lambda d: d.containers.pop("sub2api-green"),
+        ]
+        for index,change in enumerate(changes):
+            with self.subTest(index=index):
+                self.deployment = FakeDeployment(self.directory)
+                (self.deployment.root/"run/green.sock").unlink(missing_ok=True)
+                self.deployment.state.update(slots={"blue":{"sha":"0"*40,"image":"app@sha256:"+"0"*64,"instance_id":"old","container_id":"old-container"}},pending=None)
+                release,failed_id = self.prepare_failed258()
+                d = self.deployment
+                change(d)
+                with patch.object(d,"run",side_effect=self.failed258_run()):
+                    with self.assertRaises(bg.Refused):
+                        d.discard_failed_candidate(release,failed_id)
+                self.assertFalse(any(call[:2] == ("docker","rm") for call in d.calls))
+                # 恢复磁盘基线，下一场景独立运行。
+                (self.directory/"blue-green/state.json").write_text(json.dumps({"schema":1,"generation":0,"active":"blue","phase":"stable","slots":{"blue":{"sha":"0"*40,"image":"app@sha256:"+"0"*64,"instance_id":"old","container_id":"old-container"}}}))
+
+    def test_discard_failed258_requires_unapplied_database_and_healthy_entries(self):
+        release,failed_id = self.prepare_failed258()
+        d = self.deployment
+        for failure in ("database","logs","health","release"):
+            with self.subTest(failure=failure):
+                execute = self.failed258_run()
+                def run(*args,**kwargs):
+                    if failure == "database" and args[:3] == ("docker","exec","sub2api-postgres"):
+                        return subprocess.CompletedProcess(args,0,stdout='{"valid":false}',stderr="")
+                    if failure == "logs" and args[:2] == ("docker","logs"):
+                        return subprocess.CompletedProcess(args,0,stdout="未知退出原因",stderr="")
+                    return execute(*args,**kwargs)
+                d.fail = ("candidate_probe",) if failure == "health" else None
+                supplied = dict(release,image="other") if failure == "release" else release
+                with patch.object(d,"run",side_effect=run):
+                    with self.assertRaises(bg.Refused):
+                        d.discard_failed_candidate(supplied,failed_id)
+                self.assertNotIn(("docker","rm",failed_id),d.calls)
+
+    def test_discard_failed258_resumes_after_exact_container_removed(self):
+        release,failed_id = self.prepare_failed258()
+        d = self.deployment
+        execute = self.failed258_run()
+        def interrupted(*args,**kwargs):
+            result = execute(*args,**kwargs)
+            if args == ("docker","rm",failed_id):
+                raise bg.Refused("模拟移除后连接中断")
+            return result
+        with patch.object(d,"run",side_effect=interrupted):
+            with self.assertRaises(bg.Refused):
+                d.discard_failed_candidate(release,failed_id)
+        self.assertEqual("preparing",d.state["phase"])
+        self.assertNotIn("sub2api-green",d.containers)
+        with patch.object(d,"run",side_effect=self.failed258_run()):
+            d.discard_failed_candidate(release,failed_id)
+        self.assertEqual("stable",d.state["phase"])
+
+    def test_discard_failed258_lock_conflict_only_after_old_database_check(self):
+        release,failed_id = self.prepare_failed258("蓝绿 258 无法立即获锁，保留旧实例")
+        d = self.deployment
+        previous = {"container_id":"a"*64,"completed_at":1}
+        d.state["failed_candidate_discard"] = previous
+        with patch.object(d,"run",side_effect=self.failed258_run()):
+            d.discard_failed_candidate(release,failed_id)
+        self.assertEqual("stable",d.state["phase"])
+        self.assertIn(("docker","rm",failed_id),d.calls)
+        self.assertEqual([previous],d.state["failed_candidate_discards"])
+
     def test_expansion_render_disables_restart_and_binds_policy(self):
         release = dict(self.release(1),migration_class="expand",migration_policy={"version":1,"migrations":[{"filename":"999_test.sql"}]})
         compose = {"services":{"sub2api":{"environment":{},"volumes":[]}},"networks":{}}

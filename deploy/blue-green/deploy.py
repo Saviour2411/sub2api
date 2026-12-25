@@ -1234,6 +1234,95 @@ return cjson.encode({mode=redis.call('HGET',key,'mode'),owner=redis.call('HGET',
         if self.drain(window):
             self.finish_migration_guards()
 
+    def verify_failed_candidate_database(self, release):
+        # 仅处理本次 258 在启动解析阶段失败的候选。未知迁移必须单独审查恢复方式。
+        entry = {"filename":"258_allow_8k_usage_log_image_size.sql",
+                 "checksum":"ebd5b1ec2e90adb323e6979e74d5ea62d34066f98274c7cf2e9fee3a3ba0c89e",
+                 "profile":"usage-log-image-size-258-v1"}
+        require(release.get("migration_class") == "expand" and release.get("migration_policy") ==
+                {"version":1,"migrations":[entry]}, "失败候选恢复仅批准未执行的迁移 258")
+        old_check = "CHECK (((image_count <= 0) OR ((billing_mode)::text = 'video'::text) OR (COALESCE(video_count, 0) > 0) OR ((image_size IS NOT NULL) AND ((image_size)::text = ANY ((ARRAY['1K'::character varying, '2K'::character varying, '4K'::character varying, 'mixed'::character varying])::text[]))))) NOT VALID"
+        sql = """BEGIN READ ONLY; SET LOCAL statement_timeout='5s';
+SELECT json_build_object('valid',
+    current_setting('server_version_num')::int/10000=18
+    AND (SELECT encode(sha256(convert_to(string_agg(filename||':'||checksum,',' ORDER BY filename COLLATE "C"),'UTF8')),'hex')
+         FROM public.schema_migrations)='4b60b0deb9be43e8763b72825c03e9e5e7ff8b87ad963696e33f4ab3b44b54f3'
+    AND NOT EXISTS(SELECT 1 FROM public.schema_migrations WHERE filename='258_allow_8k_usage_log_image_size.sql')
+    AND (SELECT count(*)=1 AND bool_and(NOT convalidated AND pg_get_constraintdef(oid)=%s)
+         FROM pg_constraint WHERE conrelid='public.usage_logs'::regclass AND conname='usage_logs_image_billing_size_check'));
+COMMIT;""" % ("'"+old_check.replace("'", "''")+"'")
+        result = self.run("docker","exec","sub2api-postgres","sh","-c",
+                          'exec psql -X -qAt -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-sub2api}" -c "$1"',
+                          "failed-candidate",sql)
+        require(json.loads(result.stdout).get("valid") is True, "失败候选已执行迁移或旧约束/账本漂移，禁止自动清理")
+
+    def discard_failed_candidate(self, release, container_id):
+        require(re.fullmatch(r"[a-f0-9]{64}",container_id or ""), "必须显式提供已核对的失败候选容器 ID")
+        require(self.state["phase"] == "preparing" and not self.state.get("pending")
+                and not self.state.get("rollback"), "仅允许恢复尚未切流的失败候选")
+        require(same_release(self.state.get("release",{}),release), "恢复清单与原失败发布不符")
+        active = self.state["active"]
+        serving = self.state["slots"][active]
+        slot = "green" if active == "blue" else "blue"
+        require(set(self.state["slots"]) == {active}, "候选已登记就绪或存在旧槽，禁止清理")
+        self.preflight(release,needs_capacity=False)
+        live = self.inspect(self.container_name(active))
+        require(live and live["Id"] == serving["container_id"] and live["State"]["Running"], "活动容器身份不符")
+        snapshot = self.control(active)
+        require(snapshot["instance_id"] == serving["instance_id"] and snapshot["state"] == "active"
+                and not snapshot.get("sealed"), "活动实例身份或状态不符")
+        self.control(active,"check")
+        require(self.candidate_probe(active,serving["instance_id"]) and self.probe(serving["instance_id"]), "活动双入口不健康，禁止清理候选")
+        require(Path(self.config["upstream_file"]).read_text() == self.proxy_config(active), "代理配置已改变，禁止清理候选")
+        require(not os.path.lexists(self.root/"run"/(slot+".sock")), "候选管理 socket 存在，需单独核对生命周期")
+        self.verify_failed_candidate_database(release)
+        operation = self.state.get("failed_candidate_discard")
+        previous = operation if operation and operation.get("completed_at") else None
+        if previous:
+            operation = None
+        existing = self.inspect("sub2api-"+slot)
+        if existing is not None:
+            state = existing["State"]
+            require(existing["Id"] == container_id and state.get("Status") == "exited" and not state.get("Running")
+                    and state.get("ExitCode",0) != 0 and not state.get("OOMKilled") and existing.get("RestartCount") == 0,
+                    "候选 ID、停止状态或退出原因不符，禁止清理")
+            config = existing["Config"]
+            env = dict(item.split("=",1) for item in config["Env"] if "=" in item)
+            require(config["Image"] == release["image"] and config.get("Labels",{}).get("org.opencontainers.image.revision") == release["sha"]
+                    and env.get("LIFECYCLE_MODE") == "standby" and env.get("LIFECYCLE_SOCKET") == "/run/sub2api/"+slot+".sock"
+                    and json.loads(env.get("SUB2API_BLUE_GREEN_MIGRATIONS","null")) == release["migration_policy"]
+                    and existing["HostConfig"]["RestartPolicy"]["Name"] == "no", "失败候选镜像、启动策略或迁移清单不符")
+            self.mount("sub2api-"+slot,self.directory/"data","/app/data")
+            logged = self.run("docker","logs",container_id)
+            logs = logged.stdout+logged.stderr
+            known_migration_failures = (
+                "蓝绿专项迁移未经批准", "蓝绿 258 无法立即获锁", "蓝绿 258 原始迁移失败",
+                "蓝绿 258 旧账本、用量表结构或触发器不符", "蓝绿 258 图片尺寸约束漂移",
+                "蓝绿 258 已有迁移记录，拒绝覆盖", "蓝绿 258 无法确认用量表未重写",
+                "蓝绿 258 新约束不符", "蓝绿 258 迁移账本漂移",
+            )
+            require(any(reason in logs for reason in known_migration_failures), "失败原因不属于已审查的迁移 258，禁止清理候选")
+            if operation is None:
+                operation = dict(container_id=container_id,slot=slot,release_sha=release["sha"],image=release["image"],
+                                 active_container_id=serving["container_id"],active_instance_id=serving["instance_id"],
+                                 exit_code=state["ExitCode"],oom_killed=False,logs_sha256=hashlib.sha256(logs.encode()).hexdigest(),
+                                 prepared_at=time.time())
+                history = list(self.state.get("failed_candidate_discards",[]))
+                if previous:
+                    history.append(previous)
+                self.save(failed_candidate_discard=operation,failed_candidate_discards=history)
+        require(operation and operation["container_id"] == container_id and operation["slot"] == slot
+                and operation["release_sha"] == release["sha"] and operation["image"] == release["image"]
+                and operation["active_container_id"] == serving["container_id"]
+                and operation["active_instance_id"] == serving["instance_id"], "失败候选恢复记录不符")
+        if existing is not None:
+            # 只移除已停止且已核验的精确 ID，不停止容器，不触碰数据目录。
+            self.run("docker","rm",container_id)
+        require(self.inspect("sub2api-"+slot) is None, "失败候选尚未释放")
+        require(self.candidate_probe(active,serving["instance_id"]) and self.probe(serving["instance_id"]), "清理后活动双入口不健康")
+        self.save(phase="stable",release={},prepared_release=None,last_error=None,
+                  failed_candidate_discard=dict(operation,completed_at=time.time()))
+
 
 class HealthObserver:
     """无付费调用的双入口连续探针；错误如实记录，不重放客户请求。"""
@@ -1284,6 +1373,8 @@ def main():
     action.add_argument("--rollback", action="store_true", help="回切尚未退役的保留实例并排空新实例")
     action.add_argument("--legacy-retire-check", action="store_true", help="观察一次性旧版退役门禁，不停止容器")
     action.add_argument("--retire-pending", action="store_true", help="仅处理已切流的待退役槽，不发布或切流")
+    action.add_argument("--discard-failed-candidate", help="原失败清单，仅清理迁移 258 未执行且未就绪的已停止候选")
+    parser.add_argument("--candidate-container", help="经核对的失败候选完整容器 ID")
     parser.add_argument("--window", type=int, default=3600, help="排空观察秒数；强制策略按首次切流时间累计")
     parser.add_argument("--force-after-window", action="store_true", help="观察超时后强制停止旧实例，可能中断请求及用量收尾")
     parser.add_argument("--legacy-window", type=int, default=1200, help="旧版退役门禁最长观察秒数")
@@ -1310,7 +1401,10 @@ def main():
         observer.thread.start()
         try:
             require(args.window >= 0, "观察窗口不能为负数")
-            if args.retire_pending:
+            if args.discard_failed_candidate:
+                require(not args.force_after_window, "失败候选清理不接受强退参数")
+                deployment.discard_failed_candidate(json.loads(Path(args.discard_failed_candidate).read_text()),args.candidate_container)
+            elif args.retire_pending:
                 if deployment.drain(args.window):
                     deployment.finish_migration_guards()
             elif args.rollback:
