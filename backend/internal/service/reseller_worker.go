@@ -19,13 +19,14 @@ func ProvideResellerService(db *sql.DB, cfg *config.Config, auth *APIKeyService,
 }
 
 func NewResellerService(db *sql.DB, billing *BillingCacheService) *ResellerService {
-	return &ResellerService{db: db, billing: billing}
+	return &ResellerService{db: db, billing: billing, settlementWake: make(chan struct{}, 1)}
 }
 
 func (s *ResellerService) Start(dsn string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
-	s.wg.Add(2)
+	s.wg.Add(3)
+	go s.settlementWorker(ctx)
 	go func() {
 		defer s.wg.Done()
 		listener := pq.NewListener(dsn, time.Second, 30*time.Second, nil)

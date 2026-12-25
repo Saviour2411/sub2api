@@ -1,7 +1,7 @@
 <template>
   <BaseDialog :show="true" :title="titles[action]" :width="editingCosts || action === 'bind' ? 'wide' : 'normal'" @close="close">
     <form class="space-y-4 text-sm" @submit.prevent="submit">
-      <div v-if="action !== 'global-costs'" class="rounded-xl bg-gray-50 px-4 py-3 dark:bg-dark-800">
+      <div v-if="action !== 'global-costs' && !pending" class="rounded-xl bg-gray-50 px-4 py-3 dark:bg-dark-800">
         <div class="break-all font-medium">{{ row.email || ('代理 #' + agent) }}</div>
         <div v-if="action === 'member-preview' || action === 'member-settle'" class="mt-1 text-gray-500">代理 #{{ agent }} · 用户 ID {{ row.user_id }}</div>
         <div v-if="action === 'balance'" class="mt-1 text-gray-500">
@@ -11,6 +11,13 @@
         <div v-else-if="action === 'member-preview'" class="mt-1 text-amber-600">当前待结算收益 {{ usd(row.pending) }}</div>
       </div>
       <p v-if="loading">正在加载…</p>
+      <div v-else-if="pending" role="status" class="space-y-2">
+        <template v-if="pending.settlement_id">
+          <p>代理 #{{ agent }} 的结算单 #{{ pending.settlement_id }} 正在入账，请勿重复提交。</p>
+          <p class="text-gray-500">关闭窗口后任务会继续处理。可在操作审计中查看状态，入账后可查看结算记录。</p>
+        </template>
+        <p v-else>正在统计待结算收益，预览完成后仍需确认入账。</p>
+      </div>
       <template v-else-if="ready">
         <ResellerCostEditor v-if="editingCosts" ref="editor" :global="action === 'global-costs'" :rows="options" :initial-share="row.share" />
         <template v-else-if="action === 'bind'">
@@ -100,8 +107,9 @@
       </template>
       <p v-if="error" role="alert" class="break-words text-red-600">{{ error }}</p>
       <div class="flex justify-end gap-2 border-t border-gray-100 pt-4 dark:border-dark-700">
-        <button type="button" class="btn btn-secondary" :disabled="saving" @click="close">取消</button>
-        <button class="btn btn-primary" :disabled="loading || !ready || saving || (action === 'rate' && !current)">
+        <button type="button" class="btn btn-secondary" :disabled="saving" @click="close">{{ pending ? '关闭' : '取消' }}</button>
+        <button v-if="pending && error" type="button" class="btn btn-primary" @click="pollSettlement">重新查询</button>
+        <button v-if="!pending" class="btn btn-primary" :disabled="loading || !ready || saving || (action === 'rate' && !current)">
           {{ saving ? '处理中…' : editingCosts ? '保存配置' : action === 'notes' ? '保存备注' : action === 'preview' || action === 'member-preview' ? '预览结算' : '确认' + titles[action] }}
         </button>
       </div>
@@ -111,7 +119,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { beijingDate, resellerAPI, usd, type ReportRow, type Operation } from '@/api/reseller'
 import { useStepUp, isStepUpCancelled } from '@/composables/useStepUp'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
@@ -143,6 +151,52 @@ const editor = ref<InstanceType<typeof ResellerCostEditor> | null>(null)
 const group = ref(0)
 const rate = ref('')
 const preview = ref<ReportRow>({})
+const pending = ref<ReportRow | null>(null)
+const settlement = computed(() => props.mode === 'preview' || props.mode === 'member-preview')
+let pollTimer: number | undefined
+let disposed = false
+onBeforeUnmount(() => {
+  disposed = true
+  window.clearTimeout(pollTimer)
+})
+
+function showSettlement(result: ReportRow) {
+  if (disposed) return
+  if (pending.value && result.operation_id !== pending.value.operation_id) {
+    error.value = '未能匹配结算任务，请重新查询。'
+    return
+  }
+  if (result.status === 'pending' && result.operation_id) {
+    pending.value = result
+    pollTimer = window.setTimeout(pollSettlement, 1500)
+    return
+  }
+  const confirming = pending.value?.settlement_id || action.value === 'settle' || action.value === 'member-settle'
+  if (result.status === 'failed') {
+    error.value = result.message || '结算处理失败，请重新预览'
+    action.value = props.mode
+    lastBody = ''
+  } else if (result.status !== 'succeeded' || !(confirming ? result.operation_id : result.id)) {
+    error.value = '未能确认结算状态，请查看操作审计。'
+    return
+  } else if (confirming) {
+    emit('done', '结算已入账')
+  } else {
+    preview.value = result
+    action.value = props.mode === 'preview' ? 'settle' : 'member-settle'
+  }
+  pending.value = null
+}
+
+async function pollSettlement() {
+  if (!pending.value) return
+  error.value = ''
+  try {
+    showSettlement(await api.settlementStatus(pending.value.operation_id))
+  } catch {
+    error.value = '暂时无法查询处理结果，请重新查询，无需重复提交。'
+  }
+}
 const byDay = ref(false)
 const cutoff = ref(beijingDate(-1))
 const current = computed(() => options.value.find(g => g.group_id === group.value))
@@ -163,7 +217,10 @@ async function candidates(n: number) {
 }
 onMounted(async () => {
   try {
-    if (action.value === 'rate') {
+    if (settlement.value) {
+      const currentTask = await api.settlementStatus()
+      if (currentTask.status === 'pending') showSettlement(currentTask)
+    } else if (action.value === 'rate') {
       options.value = await api.all('rates', { user_id: props.row.user_id })
       group.value = options.value[0]?.group_id ?? 0
       chooseRate()
@@ -174,14 +231,18 @@ onMounted(async () => {
       options.value = (await resellerAPI(0).all('agents')).filter(u => u.reseller_id !== (props.row.reseller_id || props.agent))
     }
     ready.value = true
-  } catch (e) { error.value = (e as Error).message }
+  } catch (e) {
+    error.value = settlement.value && (e as { status?: number }).status === 0
+      ? '暂时无法查询结算状态，请关闭窗口后重试。'
+      : (e as Error).message
+  }
   finally { loading.value = false }
 })
 
 let lastBody = ''
 let operationKey = ''
 async function submit() {
-  if (saving.value || !ready.value) return
+  if (saving.value || pending.value || !ready.value) return
   const row = props.row
   const op: Operation = action.value === 'assign' ? (row.binding_id ? 'transfer' : 'bind') : action.value
   let target = props.agent
@@ -211,6 +272,7 @@ async function submit() {
     if (!users.length) { error.value = '请选择用户'; return }
     body = { targets: users.map(u => ({ user_id: u.user_id, binding_id: u.binding_id ?? 0, remaining: String(u.remaining ?? '0') })) }
   }
+  if (settlement.value) body = { ...body, async: true }
   saving.value = true
   try {
     const fingerprint = JSON.stringify([target, op, body])
@@ -220,12 +282,18 @@ async function submit() {
     }
     const run = () => resellerAPI(target).change(op, body, operationKey)
     const result = await (target == null ? run() : stepUp.run(run))
-    if (op === 'preview') { preview.value = result; action.value = 'settle' }
-    else if (op === 'member-preview') { preview.value = result; action.value = 'member-settle' }
+    if (settlement.value) showSettlement(result)
     else if (op === 'notes') emit('done', '用户备注已保存')
     else if (op === 'global-costs') emit('done', '已保存全局成本，自动上调 ' + result.adjusted_rates + ' 条用户倍率')
     else emit('done')
-  } catch (e) { if (!isStepUpCancelled(e)) error.value = (e as Error).message }
+  } catch (e) {
+    if (isStepUpCancelled(e)) return
+    const failure = e as { status?: number; code?: string; message: string }
+    if (settlement.value && failure.status === 0) {
+      const timeout = failure.code === 'ECONNABORTED' || failure.code === 'ETIMEDOUT'
+      error.value = (timeout ? '提交超时' : '连接中断') + '，结果尚未确认。可在本窗口重试同一操作，系统会防止重复入账。'
+    } else error.value = failure.message
+  }
   finally { saving.value = false }
 }
 </script>

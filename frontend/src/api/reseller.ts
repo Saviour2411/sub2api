@@ -3,6 +3,10 @@ import { apiClient } from './client'
 export interface ReportRow {
   [key: string]: string | number | boolean | null | undefined
   id?: number
+  operation_id?: number
+  settlement_id?: number
+  status?: string
+  message?: string
   user_id?: number
   reseller_id?: number
   binding_id?: number
@@ -35,6 +39,8 @@ export function resellerAPI(agent: number | null) {
   const prefix = agent === null ? '/reseller' : '/admin/resellers/' + agent
   const report = async (resource: Resource, params: ReportParams = {}) =>
     (await apiClient.get<Report>(prefix + '/' + resource, { params, paramsSerializer: { indexes: null } })).data
+  const settlementStatus = async (operationID = 0) =>
+    (await apiClient.get<ReportRow>(prefix + '/settlement-status', { params: { operation_id: operationID } })).data
   const balanceHistory = async (member: ReportRow, kind: string, page: number) =>
     (await apiClient.get<MemberHistory>(prefix + '/balance-history', {
       params: { user_id: member.user_id, binding_id: member.binding_id, kind, page, page_size: 10 }
@@ -52,7 +58,7 @@ export function resellerAPI(agent: number | null) {
       headers: { 'Idempotency-Key': key }
     })).data
   }
-  return { report, all, change, balanceHistory }
+  return { report, all, change, balanceHistory, settlementStatus }
 }
 
 export function beijingDate(offset = 0) {

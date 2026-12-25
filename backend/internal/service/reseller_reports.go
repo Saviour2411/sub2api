@@ -17,6 +17,7 @@ type ResellerFilter struct {
 	Kind         string  `form:"kind"`
 	GroupID      int64   `form:"group_id"`
 	SettlementID int64   `form:"settlement_id"`
+	OperationID  int64   `form:"operation_id"`
 	Search       string  `form:"search"`
 	Model        string  `form:"model"`
 	Start        string  `form:"start"`
@@ -162,6 +163,11 @@ func resellerStats(dim string, statement bool) string {
 func resellerReportQuery(a ResellerAccess, resource string, f ResellerFilter) string {
 	if a.Admin {
 		switch resource {
+		case "settlement-status":
+			return `SELECT result FROM reseller_audit_logs
+				WHERE reseller_id=$1 AND actor_id=$2 AND action IN ('preview','member-preview','settle','member-settle')
+				AND ((id=$3 AND result ? 'status') OR ($3=0 AND action IN ('settle','member-settle') AND result->>'status'='pending'))
+				ORDER BY id DESC LIMIT 1`
 		case "agents":
 			return resellerSummary + " ORDER BY p.reseller_id DESC"
 		case "totals":
@@ -182,7 +188,8 @@ func resellerReportQuery(a ResellerAccess, resource string, f ResellerFilter) st
             LEFT JOIN reseller_global_costs shared ON shared.group_id=g.id
             WHERE g.deleted_at IS NULL AND g.subscription_type='standard' ORDER BY g.sort_order ASC,g.id ASC`
 		case "audit":
-			return `SELECT id,actor_id,action,payload,result,created_at FROM reseller_audit_logs
+			return `SELECT id,actor_id,action,payload,result,created_at,
+				CASE WHEN result IS NOT NULL THEN coalesce(result->>'status','succeeded') END status FROM reseller_audit_logs
                 WHERE reseller_id IS NOT DISTINCT FROM NULLIF($1,0) ORDER BY id DESC`
 		}
 	}
@@ -262,6 +269,14 @@ func (s *ResellerService) Report(ctx context.Context, a ResellerAccess, resource
 	}
 	var data json.RawMessage
 	switch resource {
+	case "settlement-status":
+		err = tx.QueryRowContext(ctx, q, a.ResellerID, a.ActorID, f.OperationID).Scan(&data)
+		if errors.Is(err, sql.ErrNoRows) {
+			if f.OperationID != 0 {
+				return nil, resellerInvalid("结算任务不存在或无权查看")
+			}
+			data, err = json.RawMessage(`{}`), nil
+		}
 	case "members":
 		err = tx.QueryRowContext(ctx, q, a.ResellerID, f.Search, f.UserID, f.Size, (f.Page-1)*f.Size).Scan(&data)
 	case "balance-history":

@@ -16,12 +16,13 @@ import (
 )
 
 type ResellerService struct {
-	db        *sql.DB
-	auth      APIKeyAuthCacheInvalidator
-	billing   *BillingCacheService
-	resolvers []*userGroupRateResolver
-	cancel    context.CancelFunc
-	wg        sync.WaitGroup
+	db             *sql.DB
+	auth           APIKeyAuthCacheInvalidator
+	billing        *BillingCacheService
+	resolvers      []*userGroupRateResolver
+	settlementWake chan struct{}
+	cancel         context.CancelFunc
+	wg             sync.WaitGroup
 }
 
 type ResellerAccess struct {
@@ -49,6 +50,7 @@ type ResellerChange struct {
 	PreviousCosts map[int64]string `json:"previous_costs,omitempty"`
 	Cutoff        string           `json:"cutoff,omitempty"`
 	SettlementID  int64            `json:"settlement_id,omitempty"`
+	Async         bool             `json:"async,omitempty"`
 }
 
 func resellerInvalid(msg string) error { return infraerrors.BadRequest("RESELLER_INVALID", msg) }
@@ -83,7 +85,24 @@ func (a ResellerAccess) check(ctx context.Context, tx *sql.Tx, write bool) error
 	return err
 }
 
-// 所有变更先校验角色及幂等键。请求正文与结果在业务事务一起提交，失败可安全重试。
+func (a ResellerAccess) checkChange(ctx context.Context, tx *sql.Tx, lock bool) (bool, error) {
+	if err := a.check(ctx, tx, lock); err != nil || a.ResellerID == 0 {
+		return false, err
+	}
+	q := `SELECT u.status='active' FROM reseller_profiles p JOIN users u ON u.id=p.reseller_id
+		WHERE p.reseller_id=$1 AND u.role='reseller' AND u.deleted_at IS NULL`
+	if lock {
+		q += " FOR SHARE OF u"
+	}
+	var enabled bool
+	err := tx.QueryRowContext(ctx, q, a.ResellerID).Scan(&enabled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, resellerInvalid("代理不存在或已撤销")
+	}
+	return enabled, err
+}
+
+// 变更先校验角色及幂等键。异步结算先提交待处理记录，最终结果与入账在同一事务提交。
 func (s *ResellerService) Change(ctx context.Context, a ResellerAccess, action, key string, in ResellerChange) (json.RawMessage, error) {
 	if !a.Admin && action != "balance" && action != "rate" && action != "notes" {
 		return nil, infraerrors.Forbidden("RESELLER_ADMIN", "仅管理员可执行该操作")
@@ -100,18 +119,13 @@ func (s *ResellerService) Change(ctx context.Context, a ResellerAccess, action, 
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err = a.check(ctx, tx, true); err != nil {
-		return nil, err
+	settlement := action == "preview" || action == "member-preview" || action == "settle" || action == "member-settle"
+	if in.Async && !settlement {
+		return nil, resellerInvalid("仅结算支持后台处理")
 	}
-	var enabled bool
-	if !global {
-		err = tx.QueryRowContext(ctx, `SELECT u.status='active' FROM reseller_profiles p JOIN users u ON u.id=p.reseller_id WHERE p.reseller_id=$1 AND u.role='reseller' AND u.deleted_at IS NULL FOR SHARE OF u`, a.ResellerID).Scan(&enabled)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, resellerInvalid("代理不存在或已撤销")
-		}
-		if err != nil {
-			return nil, err
-		}
+	enabled, err := a.checkChange(ctx, tx, !settlement)
+	if err != nil {
+		return nil, err
 	}
 	// 先固定归属和配置，再读取成本及更新用户倍率。消费、流水和结算不竞争这把锁。
 	switch action {
@@ -176,35 +190,33 @@ func (s *ResellerService) Change(ctx context.Context, a ResellerAccess, action, 
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, infraerrors.Conflict("RESELLER_NOTES_CHANGED", "用户备注已变更，请刷新后重新编辑")
 		}
-	case "preview", "member-preview":
-		if action == "member-preview" {
-			if in.UserID <= 0 || in.BindingID <= 0 {
-				return nil, resellerInvalid("请选择当前绑定的用户")
-			}
-		} else if in.UserID != 0 || in.BindingID != 0 {
-			return nil, resellerInvalid("整体结算不能指定用户")
+	case "preview", "member-preview", "settle", "member-settle":
+		if err = validateResellerSettlement(action, in); err != nil {
+			return nil, err
 		}
-		result, err = previewReseller(ctx, tx, a, in)
-	case "settle", "member-settle":
-		if in.SettlementID <= 0 || in.UserID != 0 || in.BindingID != 0 || in.Cutoff != "" {
-			return nil, resellerInvalid("请使用预览生成的结算单确认")
+		if in.Async {
+			err = queueResellerSettlement(ctx, tx, a, action, in, result)
+		} else {
+			result, err = runResellerSettlement(ctx, tx, a, action, in, op)
 		}
-		err = settleReseller(ctx, tx, a, in.SettlementID, action == "member-settle")
 	default:
 		return nil, resellerInvalid("不支持的代理操作")
 	}
 	if err != nil {
 		return nil, err
 	}
-	raw, err := json.Marshal(result)
+	raw, err := saveResellerResult(ctx, tx, op, result)
 	if err != nil {
-		return nil, err
-	}
-	if _, err = tx.ExecContext(ctx, `UPDATE reseller_audit_logs SET result=$1 WHERE id=$2`, string(raw), op); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
+	}
+	if in.Async {
+		select {
+		case s.settlementWake <- struct{}{}:
+		default:
+		}
 	}
 	switch action {
 	case "rate", "global-costs", "configure", "bind", "transfer", "unbind":
@@ -217,6 +229,15 @@ func (s *ResellerService) Change(ctx context.Context, a ResellerAccess, action, 
 	}
 	s.invalidateUsers(repriced)
 	return raw, nil
+}
+
+func saveResellerResult(ctx context.Context, tx *sql.Tx, op int64, result map[string]any) (json.RawMessage, error) {
+	raw, err := json.Marshal(result)
+	if err != nil {
+		return nil, err
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE reseller_audit_logs SET result=$1 WHERE id=$2", string(raw), op)
+	return raw, err
 }
 
 // 多组同时涨价时每位用户只清理一次，共用原有的三秒缓存处理预算。
