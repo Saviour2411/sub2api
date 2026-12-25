@@ -291,3 +291,69 @@ func TestInflightRedisLegacyAndTwoInstancesSwitchModes(t *testing.T) {
 	require.True(t, ok)
 	require.InDelta(t, 0.35, sum, 1e-9)
 }
+
+// 两槽同时为同一用户预留，切流和回滚只更换 owner，不得各自放行一份余额。
+func TestInflightRedisSharedGeneration(t *testing.T) {
+	rdb := inflightRealRedis(t)
+	other := redis.NewClient(rdb.Options())
+	t.Cleanup(func() { _ = other.Close() })
+	ctx := context.Background()
+	caches := []*billingCache{{rdb: rdb}, {rdb: other}}
+	uid := time.Now().UnixNano()
+	z, h := billingInflightKeys(uid)
+	generation := uuid.NewString()
+	setInflightMode(t, caches[0], "aggregate", generation)
+	require.NoError(t, rdb.HSet(ctx, billingInflightAccountingKey, "owner", "blue").Err())
+	// 先留下跨槽长请求，再让两边同时争用剩下的 63 份。
+	ok, _, err := caches[0].ReserveInflightBalance(ctx, uid, "long", 0.25, 16, time.Minute)
+	require.NoError(t, err)
+	require.True(t, ok)
+	start := make(chan struct{})
+	admitted := make(chan string, 256)
+	var wg sync.WaitGroup
+	for i := range 256 {
+		wg.Go(func() {
+			<-start
+			id := fmt.Sprint(i)
+			ok, _, err := caches[i%2].ReserveInflightBalance(ctx, uid, id, 0.25, 16, time.Minute)
+			if err != nil {
+				t.Error(err)
+			} else if ok {
+				admitted <- id
+			}
+		})
+	}
+	close(start)
+	require.NoError(t, other.HSet(ctx, billingInflightAccountingKey, "owner", "green").Err())
+	wg.Wait()
+	close(admitted)
+	require.Len(t, admitted, 63)
+	assertTotal := func(n int64) {
+		t.Helper()
+		require.Equal(t, n, rdb.ZCard(ctx, z).Val())
+		require.Equal(t, n, rdb.HLen(ctx, h).Val())
+		require.Equal(t, generation, rdb.HGet(ctx, z+":total", "generation").Val())
+		require.Equal(t, fmt.Sprint(n), rdb.HGet(ctx, z+":total", "count").Val())
+		total, err := rdb.HGet(ctx, z+":total", "sum").Float64()
+		require.NoError(t, err)
+		require.Equal(t, float64(n)*0.25, total)
+	}
+	assertTotal(64)
+	// 另一端重试原 ID 不会重复占用，回滚后两端仍可完成收尾。
+	ok, prior, err := caches[1].ReserveInflightBalance(ctx, uid, "long", 0.25, 16, time.Minute)
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Zero(t, prior)
+	require.NoError(t, rdb.HSet(ctx, billingInflightAccountingKey, "owner", "blue").Err())
+	for id := range admitted {
+		require.NoError(t, caches[1].ReleaseInflightBalance(ctx, uid, id))
+	}
+	assertTotal(1)
+	for _, cache := range caches {
+		require.NoError(t, cache.ReleaseInflightBalance(ctx, uid, "long"))
+	}
+	alive, err := caches[0].RenewInflightBalance(ctx, uid, "long", time.Minute)
+	require.NoError(t, err)
+	require.False(t, alive)
+	assertTotal(0)
+}

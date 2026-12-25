@@ -10,6 +10,7 @@ import concurrent.futures
 import hashlib
 import http.server
 import http.client
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -230,12 +231,35 @@ def main():
 
     def docker(image, name, port, *options):
         full = tag+"-"+name
+        if name in ("pg", "redis"):
+            storage = folder/(name+"-data")
+            storage.mkdir()
+            target = "/var/lib/postgresql" if name == "pg" else "/data"
+            options = (*options, "--mount", f"type=bind,source={storage},target={target}")
         command("docker", "run", "--detach", "--name", full, "--label", "sub2api.bluegreen-test="+tag, "-p", f"127.0.0.1::{port}", *options, image)
         containers.append(full)
-        return int(command("docker", "port", full, str(port)+"/tcp").rsplit(":", 1)[1])
+        mapping = eventually(lambda: command("docker", "port", full, str(port)+"/tcp"))
+        return int(mapping.rsplit(":", 1)[1])
 
     def pg(query):
         return command("docker", "exec", tag+"-pg", "psql", "-U", "test", "-d", "test", "-Atc", query)
+
+    def redis(*args):
+        return command("docker", "exec", tag+"-redis", "redis-cli", "--raw", *args)
+
+    # 仅将发布器的 Redis 命令指向隔离容器，直接执行正式交接脚本。
+    spec = importlib.util.spec_from_file_location("deploy", ROOT/"deploy/blue-green/deploy.py")
+    bg = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bg)
+
+    def run_accounting(*args):
+        assert args[:5] == ("docker", "exec", "sub2api-redis", "redis-cli", "--raw")
+        return subprocess.CompletedProcess(args, 0, stdout=redis(*args[5:]))
+
+    deployment = object.__new__(bg.Deployment)
+    deployment.run = run_accounting
+    deployment.state_path = folder/"accounting.json"
+    deployment.state = {"active": "blue", "slots": {}}
 
     def control(slot, action="state"):
         cmd = ["curl", "-fsS", "--max-time", "5", "--unix-socket", str(folder/(slot+".sock"))]
@@ -306,10 +330,16 @@ def main():
     try:
         pg_port = docker("postgres:18.1-alpine3.23", "pg", 5432, "-e", "POSTGRES_USER=test", "-e", "POSTGRES_DB=test", "-e", "POSTGRES_PASSWORD=test-only-password")
         redis_port = docker("redis:8.4-alpine", "redis", 6379)
+        # 初始化阶段的临时 PostgreSQL 只开放本地套接字，等待正式 TCP 服务再启动应用。
+        eventually(lambda: command("docker", "exec", tag+"-pg", "pg_isready", "-h", "127.0.0.1", "-U", "test", "-d", "test"))
         eventually(lambda: pg("SELECT 1") == "1")
         start("blue")
         control("blue", "activate")
+        deployment.state["slots"]["blue"] = control("blue")
+        generation = deployment.set_inflight_mode("aggregate", control("blue")["instance_id"])["generation"]
         pg("UPDATE users SET balance=1000, concurrency=100")
+        uid = pg("SELECT id FROM users WHERE email='test@example.test'")
+        inflight = "billing:inflight:{" + uid + "}"
         token = api("/api/v1/auth/login", {"email":"test@example.test", "password":"test-only-Password-123!"})["access_token"]
         # 仅给隔离测试库中的虚构管理员建立测试确认，不代表任何生产用户作出承诺。
         api("/api/v1/admin/compliance/accept", {"phrase":"我已阅读、理解并同意 Sub2API 部署与运营合规承诺", "language":"zh"}, token)
@@ -350,6 +380,8 @@ def main():
         for index in range(args.cycles):
             candidate = "green" if active == "blue" else "blue"
             start(candidate)
+            for slot in (active, candidate):
+                assert "billing_inflight_aggregate_v1" in control(slot)["capabilities"]
             session = f"cycle-{index}"
             ws = ClientWS(proxy_port, api_key, session)
             ws.turn(session+"-ws-before")
@@ -366,11 +398,22 @@ def main():
                 assert Upstream.holds[hold_name][0].wait(20), "长流未抵达模拟上游"
                 try:
                     latency = switch(candidate)
+                    deployment.state["slots"][candidate] = control(candidate)
+                    next_owner = deployment.state["slots"][candidate]["instance_id"]
+                    accounting = deployment.set_inflight_mode("aggregate", next_owner, preserve=True)
+                    assert accounting == {"owner": next_owner, "mode": "aggregate", "generation": generation}
+                    deployment.save(active=candidate, inflight_accounting=accounting)
                     control(active, "drain")
                     drain_started = time.monotonic()
                     snapshot = control(active)
                     assert snapshot["state"] == "draining" and snapshot["work"].get("ws_connections", 0) > 0 and snapshot["work"].get("sse", 0) > 0, snapshot
                     stream(session+"-new-request")
+                    if index == 0:
+                        # 留住旧槽长流，同时让新实例为同一用户并发预留、结算。
+                        with concurrent.futures.ThreadPoolExecutor(max_workers=16) as burst:
+                            list(burst.map(stream, ["burst-"+str(i) for i in range(64)]))
+                        assert redis("HGET", inflight+":total", "generation") == generation
+                        assert int(redis("ZCARD", inflight)) > 0
                     ws.turn(session+"-ws-after")
                     # 新入口建立的同会话 WS 必须转发到旧实例，不能重复调度和计费。
                     forwarded = ClientWS(direct_port, api_key, session)
@@ -395,6 +438,10 @@ def main():
         eventually(lambda: int(pg("SELECT count(*) FROM usage_logs")) == expected)
         assert all(count == 1 for count in Upstream.seen.values()), Upstream.seen
         assert pg("SELECT count(*) FROM usage_logs WHERE input_tokens<>7 OR output_tokens<>3 OR total_cost<=0") == "0"
+        assert pg("SELECT count(DISTINCT (api_key_id,request_id)) FROM usage_logs WHERE request_id<>''") == str(expected)
+        eventually(lambda: redis("ZCARD", inflight) == "0")
+        assert redis("HLEN", "billing:inflight_amt:{"+uid+"}") == "0"
+        assert redis("HMGET", inflight+":total", "generation", "sum", "count").splitlines() == [generation, "0", "0"]
         health_stop.set()
         health_thread.join(timeout=5)
         assert not health_errors, health_errors
@@ -406,6 +453,7 @@ def main():
         assert max(sample["switch_seconds"] for sample in samples) < 2, samples
         legacy_result = None
         if args.legacy_binary:
+            deployment.set_inflight_mode("compat")
             start("blue",old=True)
             legacy_proxy = (f"server {{ listen unix:/test/legacy.sock; location / {{ proxy_pass http://host.docker.internal:{ports['blue']}; "
                             "proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection $upgrade_connection; "

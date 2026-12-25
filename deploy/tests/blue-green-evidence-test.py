@@ -15,6 +15,26 @@ spec.loader.exec_module(e)
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_inflight_proof_binds_reviewed_writers_and_image(self):
+        base, sha, image = "a"*40, "b"*40, "app@sha256:"+"1"*64
+        tree = "\n".join(f"100644 blob {blob}\t{path}" for path, blob in e.INFLIGHT_V1.items())
+        def git(*args):
+            if args[0] == "ls-tree":
+                return tree
+            self.assertEqual(args[0], "grep")
+            return args[4]+":backend/internal/repository/billing_inflight_cache.go"
+        proof = e.inflight_evidence(base, sha, image, git)
+        self.assertEqual({"name":"billing_inflight_aggregate_v1", "base":base, "sha":sha, "image":image},
+                         proof["inflight_protocol"])
+        for commit in (base, sha):
+            for operation in ("ls-tree", "grep"):
+                def changed(*args):
+                    if args[0] == operation and commit in args:
+                        return git(*args) + "\nunknown"
+                    return git(*args)
+                with self.subTest(commit=commit, operation=operation):
+                    self.assertEqual({}, e.inflight_evidence(base, sha, image, changed))
+
     def test_image257_fixed_upgrade(self):
         base, sha = e.IMAGE257_BASE, "b"*40
         self.assertEqual("e0f4be71c6933995988cc9bfbb0fdd8fa14dd261", base)
