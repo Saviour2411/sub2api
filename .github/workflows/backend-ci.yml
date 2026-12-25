@@ -15,8 +15,8 @@ permissions:
 
 jobs:
   shell:
-    # 首次使用 Intel，重跑切换到同版 ARM64，保留全部 macOS 脚本检查。
-    runs-on: ${{ github.run_attempt == '1' && 'macos-15-intel' || 'macos-15' }}
+    # 使用当前 macOS 26，首次 Intel、重跑 ARM64，保留全部 macOS 脚本检查。
+    runs-on: ${{ github.run_attempt == '1' && 'macos-26-intel' || 'macos-26' }}
     steps:
       - uses: actions/checkout@v6
       - name: Check deployment scripts
