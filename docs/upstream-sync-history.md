@@ -17419,3 +17419,188 @@ M	frontend/src/views/admin/orders/__tests__/PlanEditDialog.spec.ts
 [PR #87](https://github.com/Saviour2411/sub2api/pull/87) 的依赖修复提交为 `239c4dbb3de2fa4ff2dcb0f1fc396701e4066d9b`。北京时间 2026-12-23 04:39 至 04:43，主站与 Canvas 在独立快照执行 `pnpm install --frozen-lockfile --prefer-offline` 均返回 0。主站首轮 `pnpm run build` 的嵌套命令误用另一版 pnpm，因覆盖配置不同返回 1。内外层都固定到 9.15.9 后，离线冻结安装与生产构建均返回 0。Canvas 生产构建返回 0。两端仍有分包体积提示。复核四个依赖和锁文件均与修复提交相同。
 
 [安全扫描](https://github.com/Saviour2411/sub2api/actions/runs/51164994031) 两项通过。同期 [CI](https://github.com/Saviour2411/sub2api/actions/runs/51164994335) 有八项成功，部署脚本首次和六次重跑均因未分配到 macOS 执行器而取消，未计为通过。正式发布仍须核对最终主线提交的完整 CI 和安全扫描。
+
+## 2026-12-28 本地完整同步上游 0.2.33
+
+### 范围与决定
+
+- 北京时间 2026-12-28 03:01:40 至 04:16:10（UTC+08:00）。方案 A 的本地集成及验收通过，记录提交后仅允许快进本地 `main`。本轮无推送、PR、标签、发布、生产连接或真实业务调用。
+- 本地目标 `main`，`LOCAL_PRE_SYNC_SHA=ce6da8fe89d7d8d901f65836087f8dcb116f6b23`。预检时相对本地跟踪引用 `origin/main` 的 `a5238e5b422306a8d1dd283056b7079a2a4f1d07` 领先 1、落后 0。已获准保留原工作树 73 个未跟踪文件，其中 `.analysis_tmp/` 1 个、`.release_288_tmp/` 72 个。范围以执行前的文件列表为准。
+- 上游 [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) 的默认分支为 `main`。HTTPS 抓取连接断开后经 GitHub SSH 只读抓取，未修改 remote。固定 `UPSTREAM_OLD_SHA=998890b2d8841464191cea06a297b27d39adb2f6`（0.2.32），`UPSTREAM_NEW_SHA=efc24fdc0bc22376cb0c5652960c4637269155b9`（0.2.33）。`ACTUAL_MERGE_BASE=998890b2d8841464191cea06a297b27d39adb2f6`。旧基线为双方祖先，实际合并与审批范围一致。
+- 备份分支 `backup/pre-upstream-sync-20261228-030140-ce6da8fe8`，隔离分支 `sync/upstream-20261228-efc24fdc0`。执行 `git -c rerere.enabled=false merge --no-ff --no-commit efc24fdc0bc22376cb0c5652960c4637269155b9`，因预期冲突返回 1。预演和实际均为 36 个文件的 66 处冲突，按块核对并解决。合并提交 `6f5a8ba89fd4d49c4cbf1e5da7d33a1898e5fb49` 的第一、第二父提交分别为上述本地基线、上游目标。树为 `e9db1d9db5371d165718f63557f16a2c9782f7eb`。
+- `LAST_FULLY_INTEGRATED_UPSTREAM_SHA=efc24fdc0bc22376cb0c5652960c4637269155b9`。上游 100 个普通提交和 91 个合并提交全部保留祖先关系。按审批分类为 Low Risk 3 个、Review 41 个、Conflict 147 个。按功能组计入 `Applied` 88 个，`Applied + Overridden` 103 个。后者包含整组内的兼容适配及其测试，不代表组内每个文件均被覆盖。`Already Applied`、`Skipped`、`Deferred`、未解决的 `Conflict` 各 0 个。8K 的单项等价迁移随整组计入覆盖。
+
+### 提交对应表
+
+以下按上游第一父链首次引入的提交分为 71 组。每行包含该组全部短 SHA，最后一个是第一父链提交。逐组通过 `git rev-list <上一组末提交>..<本组末提交>` 校对，无重复或缺漏。所有行均映射至 `6f5a8ba89`。审批分类反映合并前风险，处置列记录合并结果。
+
+| 组 | 上游提交 | 审批分类 | 处置 | 合并内容与本地处理 |
+|---|---|---|---|---|
+| 1 | `488613f97` | Low Risk | Applied | 更新赞助说明和图标，只涉及资料。 |
+| 2 | `16ce1caeb` `f6ad4e66c` | Conflict | Applied + Overridden | 主站升级 axios 和 es-toolkit。沿用本地 pnpm 覆盖项及冻结锁，Canvas 不变。 |
+| 3 | `ca0a0e7b8` `f5e14e3df` `1343e47ea` `2a86ae5fb` `4c51d5641` `e22976f47` `93f713612` `3232c85f2` `8397b2945` `dc7127af6` `fbe9b7575` `c37df1e26` `bd38f4f08` `179b9c16c` `02d7e55b6` `c497ed356` `810ba8cc1` `28915a0e4` `ac208dec9` `a5a9cbbd5` `f05fbb5ff` `b45056f4e` `64bd74324` | Conflict | Applied + Overridden | 批量修复监控、请求转换、流错误分类及模型识别。三处协议入口保留本地采样、输出上限、失败归因与兼容重试。 |
+| 4 | `78d2cb14f` `982146888` `7320e7b70` `11b246609` `54ca3c435` | Conflict | Applied + Overridden | 识别上游流内用量限制，接入现有冷却、账号运行态和本地换号条件。 |
+| 5 | `6e4db5bf0` `7b3c83c7f` `7c874acaf` | Conflict | Applied | 对齐 Antigravity 在 Linux 下的传输行为，沿用代理配置。 |
+| 6 | `8d3fac9b3` `77e4d8af1` | Conflict | Applied + Overridden | 用量表改为压缩字节导出。文件名和筛选取本地秒级导出参数。 |
+| 7 | `7271aa2ca` `158913ae6` | Review | Applied | 调整 Responses 流错误分类，复用本地运维错误记录。 |
+| 8 | `2fd4238c6` `0ec28d130` | Review | Applied | 处理 Anthropic 请求体中的大整数，防止数字精度丢失。 |
+| 9 | `62732160f` `7738f5672` | Conflict | Applied + Overridden | Claude OAuth 和 setup token 轮换后复核。沿用本地协议校验、重试预算和最终失败停调度判定。 |
+| 10 | `951bdbc3d` `eb7d2ce2c` | Conflict | Applied | 修复 OpenAI 额度暂停阈值关闭后的判断。 |
+| 11 | `918cbacda` `a6a9252fb` `75937fb3f` | Conflict | Applied | 实测零图免图费，保留未测数量及图片输出用量计费。 |
+| 12 | `caa5993d5` `fadb5dc8f` | Conflict | Applied + Overridden | 接入首输出换号配置，仅 OpenAI HTTP Responses 使用新上限。本地未提交的超时错误保持 504，其他平台不放宽。 |
+| 13 | `3c76cb01b` `33914040c` | Conflict | Applied | 用量页兼容 8K，保留本地分辨率和费用明细。 |
+| 14 | `d95608664` `826e46bd0` | Review | Applied | 渠道监控兼容带版本后缀的基础地址。 |
+| 15 | `f3e5604c0` `e98629523` | Review | Applied | 识别 CommandCode 会话标识，保留既有会话来源。 |
+| 16 | `4e7f139c5` `3426644b7` | Conflict | Applied | 修正 Gemini 数组结构中 items 的处理。 |
+| 17 | `10e1913d8` `3ee2ffa1d` | Conflict | Applied + Overridden | 兼容旧 Claude 推理字段，保留本地请求规范化、采样和输出上限。 |
+| 18 | `6ec27003a` `07227860b` `dcecc0797` | Conflict | Applied | 合入 Anthropic 限流恢复及仓储查询，保留本地账号读取逻辑。 |
+| 19 | `20af939ef` `45b6a51c6` `89971aa62` | Conflict | Applied + Overridden | Gemini 原生搜索按去重查询数计费，仅取明确正价，沿用请求型号、分组倍率与串行结算。 |
+| 20 | `704f9b91a` `38bf1d1bf` `a41163afd` `688b749b8` `451e720f9` `831238856` `3f28b96ee` `5e227cb2b` `1bd88e455` `6532c098b` `2c9fd1687` `0aee6555b` `59a0500f3` `b21fc9a1e` | Conflict | Applied + Overridden | 接入 Chat 音频解析及能力校验，保留本地参数策略和排队心跳格式。校验失败不发起上游请求。 |
+| 21 | `80791199a` `1964a3777` | Conflict | Applied | 合并缓存期限覆写提示及用量表原有测试。 |
+| 22 | `15063f462` `0bd8c12ec` | Review | Applied | 修复账号筛选测试收尾。 |
+| 23 | `566769346` `f2cee3a5e` | Review | Applied | 对齐测试 Redis 地址及配套配置。 |
+| 24 | `467227ba5` `a84b446b4` | Review | Applied | 支持 multipart 带引号文件名。 |
+| 25 | `d8dea1874` `bc353eb13` | Review | Applied | 保留请求元数据键名大小写。 |
+| 26 | `7f845e5eb` `c051573bd` | Review | Applied | 按允许范围处理服务等级交集。 |
+| 27 | `3c316d7f7` `16c405f78` | Review | Applied | 修正工具引用重写。 |
+| 28 | `8184819f0` `9d8d3bb16` | Conflict | Applied + Overridden | 计数接口复用上游错误处理，保留本地 Beta 拒绝类型和凭据失败策略。 |
+| 29 | `6c968b530` `c12d3addb` | Conflict | Applied | 价卡别名只参与价格解析，业务路由与请求型号不变。 |
+| 30 | `0b9b7ec2d` `f0d71cd3b` | Conflict | Applied | 补充 Gemini 离线价与优先级系数。 |
+| 31 | `7b03b804d` `113a0d749` | Conflict | Applied + Overridden | 流内失败保留错误消息，沿用本地终止帧、透传和客户端型号约定。 |
+| 32 | `d38fdb109` `b7319d665` | Conflict | Applied + Overridden | OpenAI 兼容排队改用注释心跳。与本地首字暂存、心跳记账和已写内容保护合并。 |
+| 33 | `6c936745f` `9aa2c726c` `6abfade19` | Conflict | Applied + Overridden | 读取故障在首内容前可换号。保留插件已派发不重放、超时优先级、断连收尾和本地 response.failed 帧。 |
+| 34 | `5e67bc6e4` `f88c51e48` `bd33ca7fe` | Conflict | Applied | 修复 OpenAI 额度自动刷新循环。 |
+| 35 | `519d6180c` `3d4639b92` | Conflict | Applied | 接入 Antigravity 流式累计用量，兼容原生搜索观察。 |
+| 36 | `26a1caa8a` `3a5280e66` | Review | Applied | 共享池补充 OpenCode 模型发现。 |
+| 37 | `f7517abbe` | Conflict | Applied | Anthropic 拒答映射为 incomplete 与 content_filter。 |
+| 38 | `1828347bb` | Review | Applied | 金额按十进制精确比较，未履约订单不计入对账恢复。 |
+| 39 | `fc7f69b07` | Conflict | Applied | 裸 Gemini 4 兼容 XHIGH 推理档位。 |
+| 40 | `7ba395d95` | Review | Applied | 分组候选型号合并已有可调度账号的模型。 |
+| 41 | `6e3fcb815` `f8da4d44a` | Review | Applied | 支付结果页核对履约状态，保留本地支付入口。 |
+| 42 | `46a50202f` `58a2b0137` | Conflict | Applied | Alpha Search 按进程内用户限制并发，默认 3 个，等待 15 秒。 |
+| 43 | `9b6be18b5` `879d26024` `e94571549` | Conflict | Applied | 粘性账号不支持辅助模型时回退，保留原有组内调度和访问边界。 |
+| 44 | `0162807a3` `5669c0e67` | Conflict | Applied | 限制 WS 无效加密上下文的影响范围，按请求归属隔离。 |
+| 45 | `22ec8bd09` | Low Risk | Applied | 更新赞助资料。 |
+| 46 | `e8b19ae85` `96879b722` | Review | Applied | 重置密码前端地址白名单默认空，校验并规范化配置。 |
+| 47 | `7851aa9f7` | Low Risk | Applied | 更新赞助资料。 |
+| 48 | `42b73f4fb` `cb06cf9f9` `cc876da07` | Conflict | Applied + Overridden | 合入拒答识别和留证。普通 OpenAI 及图片拒绝不计次、不处罚、不通知，历史统计也排除。Cyber 和 Claude 保留本地策略。 |
+| 49 | `31628681e` `c14f577e8` | Conflict | Applied + Overridden | 推理档位持久化与用量日志兼容，保留请求值和真实映射值的区分。 |
+| 50 | `9f5f7d624` `dbbc96158` `ef6ec3cc0` | Review | Applied | 完善 multipart 文件名转义。 |
+| 51 | `60e687538` `1486a39dd` | Review | Applied | 修复充值金额半分舍入。 |
+| 52 | `ce97007f2` `618f0a772` | Review | Applied + Overridden | 接入 Claude 后台状态分类提示词检测。仍执行本地严格的客户端头、能力标识及元数据校验。 |
+| 53 | `af4ae0c23` `56a5d599a` | Review | Applied + Overridden | 账号数字输入可清空，预览按本地有效并发值展示。 |
+| 54 | `2ef4a46cc` `366d01eed` | Review | Applied | 重新授权保留账号配置。 |
+| 55 | `23ff086a7` `126fb3f19` | Review | Applied | 受限管理密钥补充 Claude 重置数据只读权限。 |
+| 56 | `5fefd86d1` `662c27c3d` | Conflict | Applied | 保留推理摘要的段落边界。 |
+| 57 | `7821cc625` `62317820f` | Conflict | Applied | 按 Antigravity 最终目标处理签名，换号不污染原始 Claude 签名。 |
+| 58 | `0d5e5e5c0` `41a00d217` | Conflict | Applied | 保留自定义推理内容。 |
+| 59 | `715641950` `390e9c4c5` | Conflict | Applied + Overridden | 识别流内错误事件，沿用本地终态归因及禁止重复写帧逻辑。 |
+| 60 | `0a6c15b85` `5675593aa` | Conflict | Applied + Overridden | Messages 首内容前读失败可换号，插件已派发和客户端断开不重放。 |
+| 61 | `e1e5193cd` `26862c2ae` `d1370ac6e` | Conflict | Applied | 账号绑定的历史仅在可安全恢复时重试。 |
+| 62 | `6c2ff57bc` `52f1f86df` | Conflict | Applied + Overridden | Grok 远端压缩 V2 支持推理项转换。保留流客户端、非流上游、首字和保活保护。 |
+| 63 | `c22b693fb` `0b90b613e` `8446a4c9a` `5041f25cd` `49f25c4f0` | Conflict | Applied + Overridden | Chat 桥接回放思考内容，保留本地显式正数输出上限、概率和摘要。 |
+| 64 | `0f4dd0e0c` `9ff443cb3` | Conflict | Applied + Overridden | 指定主机过滤重试默认关闭。启用后按用户请求型号复核渠道权限，不按账号映射结果放宽。 |
+| 65 | `5ad224530` `ee371269b` | Conflict | Applied + Overridden | 上游迁移 254 的 8K 约束已由本地 258 等价实现。保留上游测试，不重复增加 SQL 或改写原 254 至 258。 |
+| 66 | `3ee9ebe2d` `c449ae39a` | Conflict | Applied | 接入 Responses 与 Messages 的拒答转换，日志沿用本地留证策略。 |
+| 67 | `804df4ce4` `5562c0772` | Conflict | Applied + Overridden | 管理员用量异步查询避免过期错误覆盖，保留秒级过滤和按需计数跳页。 |
+| 68 | `23eb6da7c` `97961b436` | Conflict | Applied | WS 桥接的压缩历史按轮保留。 |
+| 69 | `3b3d5e74b` `8da4f8c47` `7d3bf64af` | Conflict | Applied + Overridden | 接入发布前修复。合并 WS 逐轮图片统计、零图保护、心跳扣除与拒答留证，避免重复计量或处罚。 |
+| 70 | `46d7ce0e3` `9905ea8d3` `4c99b20c4` `586fb9d83` `53708d6c1` `3caa977e5` `adcae6723` `7b84bbc67` `466cf3305` | Conflict | Applied + Overridden | 组合分组映射推理策略保留本地渠道选择、分组计费例外和实际请求上下文。 |
+| 71 | `efc24fdc0` | Conflict | Applied + Overridden | 上游版本记为 0.2.33，仅更新来源元数据，应用 VERSION 保留 0.1.289。 |
+
+### 合并树和定制边界
+
+上游涉及 328 个路径，新增 59、修改 269，双方都改过的有 144 个。本次合并相对原主线变更 329 个文件，新增 58、修改 271、删除 0。后端 277、前端 43、赞助图标 3、README 3、文档 2、配置示例 1。末次只追加这份记录，整轮涉及 330 个文件。可用 `git diff --name-status ce6da8fe8 6f5a8ba89` 复核代码清单。
+
+- 后端集中在 `backend/internal/` 下的 `handler`、`service`、`pkg/apicompat`、`repository` 及其测试，逐个协调 Chat、Responses、Messages、Gemini、WS 的请求和响应契约。通用首字保护、流式心跳、账号失败归因、请求模型、组合分组例外、独立长上下文及图片倍率、代理结算、预留、用户串行扣费和 5 秒用量任务超时继续保留。
+- 风控保留人工审核和 Cyber 逐轮阻断。普通 OpenAI 拒答与生图拒绝只留证，计数为零，不处罚、不通知。保留英文开关原义，补充中文说明。Claude 后台分类器不能跳过本地严格协议头校验。
+- 本轮保留 `backend/cmd/server/VERSION` 为 `0.1.289`，更新 `backend/internal/pkg/buildmeta/upstream-sync.json`。上游新增的 `backend/migrations/254_allow_8k_image_usage.sql` 与本地 254 编号冲突，约束已有 258 等价覆盖。相对原主线，迁移、Ent、蓝绿发布器、生产 Compose、CI 配置及 Canvas 文件无差异。网页自更新仍禁用，未触碰独立 EPUSDT。
+- `frontend/package.json`、`pnpm-lock.yaml` 保留本地覆盖。账号输入、重新授权、用量表、风控、系统设置及支付结果与本地 UI 结合。`deploy/config.example.yaml` 仅为示例。`docs/admin-api-keys.md` 补充受限读取说明。`docs/custom-development-history.md` 在合并提交内更新 42 个相关条目及变更记录，保留全部 75 个稳定编号。
+- 变更路径白名单、冲突标记、意外删除、生成物及新增行敏感信息模式检查未发现待处理项。命中带用户信息的地址均为白名单拒绝测试使用的示例地址。没有使用生产凭据或数据。
+
+### 同步前后验收
+
+本地后端使用 WSL Ubuntu 24.04、Go 1.27.5 和 golangci-lint 2.14.0，前端固定 Node 24 与 pnpm 9.15.9。基线和合并后的代码分别从 `ce6da8fe8`、`6f5a8ba89` 归档。测试数据使用工作目录内临时环境与仅监听本机的专用 PostgreSQL 18.1、Redis 8.4 容器。用量、支付、邮件及模型请求均在隔离环境或模拟接口中验证。
+
+| 检查 | 同步前 | 合并提交 | 结论 |
+|---|---|---|---|
+| 后端单测与静态检查 | 67 包，vet 通过，lint 0 项 | 67 包，vet 通过，lint 0 项 | 最终退出均为 0，另核对变更的 274 个 Go 文件格式 |
+| 集成及 API 契约 | 21,064 条通过，21 条跳过 | 21,747 条通过，21 条跳过 | 按输出行含子用例计数。另列补跑情况 |
+| 代理结算、Redis、质量与权限、提示词、图片终态 | 通过 | 通过 | 独立数据库和缓存，不计作全套之外的不重复新增用例 |
+| 竞态 | 5 个包通过 | 5 个包通过，另补 2 个包 | 覆盖队列、首输出、流断开、WS 计量、凭据轮换、插件已派发和拒答留证 |
+| 服务构建与嵌入资源 | 修正 Git 元数据后通过 | 通过 | 二进制版本分别对应两次源码，`vcs.modified=false` |
+| 主站冻结安装、lint、类型、测试、构建 | 445 文件，3,876 项 | 448 文件，3,909 项 | 最终均通过，保留构建体积提示 |
+| Canvas 冻结安装、类型、测试、构建 | 8 文件，34 项 | 8 文件，34 项 | 均通过 |
+| 上游元数据与蓝绿脚本 | 通过 | 通过 | 校验祖先及版本，4、32、3、94 项脚本测试和隔离强退演练 |
+| 真实应用切流 | 20 轮，10,700 个普通请求无错误，185 次模拟上游对应 185 行用量 | 20 轮，11,167 个普通请求无错误，185 次模拟上游对应 185 行用量 | 包含 HTTP、SSE、WS、双入口就绪探测与用量核对，仅为本地观察 |
+
+#### 异常和重跑
+
+- 基线第一次构建因源码归档缺少 Git 信息退出 1。补齐真实工作树引用后成功，未关闭 VCS 检查。主站首次离线安装缺少升级包，按已审查锁文件补齐后重跑冻结离线安装。中间候选出现类型检查、3 项前端用例和构建失败，修正并发预览、测试间状态清理和弹层选择器后重跑通过。
+- 合并过程中先处理 Claude 导入、Grok 流标记、重复错误分类、构造参数和测试替身接口。随后对齐显式价卡、停调度策略重读、首字守卫、心跳和拒答断言。保持协议、计费、权限及白名单约束，未删除失败用例。新增 4 组模拟插件读错误用例先复现错误换号，再验证已发请求不重放。扩展竞态检测发现并行子测试写 Gin 全局模式，移除共享写入后定向连续两轮通过。
+- 固定提交首次验收并行编译耗尽 WSL 内存，编译进程被系统结束。后续恢复阶段发行版保留了内存失败计数，导致多轮会话被终止。原始子命令缺少退出码的轮次均不计成功。虚拟机自然退出后检查新会话计数清零，未更改系统设置。重建专用挂载和临时服务，改用磁盘缓存并限制编译并行度。在独立工作目录重验归档、代码树和双亲。Windows 换行造成的 4 项元数据状态差异经内容比较和独立索引复核为零。未连接远程服务器。
+
+- 额外核对 8K 迁移。使用 `compare-8k.sh` 在本轮专用 PostgreSQL 内创建两张会话临时表，分别执行上游 254 和本地 258，核对 `pg_get_constraintdef` 和未验证标记。8K、混合、零图、两种视频豁免均通过，16K 均被拒绝，最终回滚事务。保留 258 的 `NOWAIT` 取锁保护。
+- 集成测试的 21 项跳过与基线同名。补跑 5 项在途 Redis、9 项提示词及 1 项图片终态。图片首次补跑退出 0 但未找到 Redis 可执行文件，实际跳过。通过 `redis8.sh` 从本轮专用 Redis 容器复制运行文件及依赖至测试目录，使用独立 Unix socket 重跑，8 条含子用例全部通过。补验后的 6 项及 3 项明确未执行的外部测试见下文。
+- 通过 `git diff --check`、`git ls-files -u`、`git merge-base --is-ancestor`、提交清单与源码元数据核验。最终服务二进制的 `vcs.revision=6f5a8ba89fd4d49c4cbf1e5da7d33a1898e5fb49`，SHA-256 为 `4a9199fca8898f67525db160ca00c49f75def81888a2335bab6d9786b0f49762`。未生成或发布生产镜像。
+
+#### 验收命令与退出状态
+
+按相同命令归并各次执行。编号与本地日志前缀一致，等号后为原始退出码。 `base` 和 `base2` 对应同步前，`m1` 至 `m11`、`candidate` 和 `final` 为合并中间检查。`accept`、`verify`、`run2`、`run3` 和 `ok` 均对应合并提交，前端以 `accept`、后端以 `ok` 为最终验收。标记“中断”的宿主命令退出 1，子进程没有可靠退出码。Go 命令在 `backend/` 执行，其余在源码根目录执行。`$B` 代表工作目录内专用的 Linux 测试目录。`$T` 代表工作目录内的验收临时目录。
+
+```text
+[base=0, verify=0, run2=0, ok=0] timeout 5m python3 deploy/tests/blue-green-evidence-test.py
+[base=0, ok=0] timeout 5m python3 deploy/tests/blue-green-force-integration.py
+[base=0, verify=0, run2=0, ok=0] timeout 5m python3 deploy/tests/blue-green-local-test.py
+[base=0, verify=0, run2=0, ok=0] timeout 5m python3 deploy/tests/blue-green-preflight-test.py
+[base=0, verify=中断, run2=中断, ok=0] timeout 5m python3 deploy/tests/blue-green-test.py
+[base=1, base2=0] env CGO_ENABLED=0 go build -trimpath -o "$B/bin/base" ./cmd/server
+[base=0, candidate=0, final=0, accept=0] pnpm --dir canvas run build
+[base=0, m1=0, candidate=0, final=0, accept=0] pnpm --dir canvas install --frozen-lockfile --offline
+[base=0, candidate=0, final=0, accept=0] pnpm --dir canvas run test
+[base=0, candidate=0, final=0, accept=0] pnpm --dir canvas run typecheck
+[base=0, ok=0] go test -tags=unit,embed ./internal/handler ./internal/web -run 'TestBuildVersion|TestWeb|TestEmbed' -count=1
+[base=0, candidate=1, final=0, accept=0] pnpm --dir frontend run build
+[base=0, m1=1, candidate=0, final=0, accept=0] pnpm --dir frontend install --frozen-lockfile --offline
+[base=0, candidate=0, final=0, accept=0] pnpm --dir frontend run lint:check
+[base=0, candidate=1, final=0, accept=0] pnpm --dir frontend run test:run --maxWorkers=4 --minWorkers=1
+[base=0, candidate=2, final=0, accept=0] pnpm --dir frontend run typecheck
+[base=0, m8=0, ok=0] golangci-lint run --timeout=30m ./...
+[base=0, ok-image=0（跳过）, ok-image-recheck=0（通过）] go test -tags=integration -count=1 -v ./internal/repository -run '^TestImageTerminalIsolation$'
+[base=0, accept=中断, ok=0] timeout 24m go test -tags=integration -count=1 -timeout=20m -v -skip '^(TestJA3Fingerprint|TestAllProfiles|TestDialerAgainstCaptureServer)$' ./...
+[base=0, ok=0] python3 -m unittest discover -s tools -p test_check_upstream_sync_metadata.py
+[base=0, ok=0] python3 tools/check_upstream_sync_metadata.py
+[base=0, ok=0] go test -tags=integration -count=1 -v ./internal/securityaudit
+[base=0] timeout 25m python3 deploy/tests/blue-green-integration.py --binary "$B/bin/base" --cycles 20
+[base=0, m8=0, ok=0] timeout 26m go test -race -tags=unit -count=1 -timeout=18m ./internal/pkg/lifecycle ./internal/pkg/cleanupqueue ./internal/service ./internal/repository ./internal/handler -run 'TestKimi|TestOpsErrorLoggerMiddleware_Kimi|TestAnthropicStreamSafeRetry|TestFirstTokenCleanup|TestGatewayService_AnthropicAPIKeyPassthrough_StreamingIdleTimeout|TestDecompressResponseBodyStreamClose|TestDecompressedBodyClose|TestOpenAIStreamTransportEvent|TestOpsErrorLoggerMiddleware_StreamTransportCodesAreUpstream|TestOpenAIFailoverExhaustedPreservesStreamTransportCode|TestMonitorStream_|TestPeer|TestAffinity|TestPublicPeer|TestLongSSE|TestHijacked|TestDetachedProducer|TestControl|TestDrain|TestNewInstance|TestLegacyWaits|TestRenewal|TestUsageRecordWorkerPool_StopRace|TestStoppedKeyed|TestOpenAIResponsesWebSocket_Ingress|TestUpstreamVersion|TestChannelMonitorRunnerRejected|TestInflight|TestCleanupQueue|TestConcurrencySlowWait|TestConcurrencyRenewal|TestSlotAcquire|TestBalanceInflight|TestSlotBackend|TestBackup|TestStartBackup|TestAlphaSearch|TestOpenAIFirstOutput|TestOpenAIChatKeepalive|TestGatewayHandler_.*Failover|TestOpenAI.*Sticky|TestOpenAI.*Keepalive|TestResponsesRequestFiltered|Test.*Grounding|Test.*ImageOutput|Test.*ContentModeration.*(Allowlist|Safety)|TestOpenAI.*(Lineage|AccountBound)'
+[base=0, accept=0, verify=中断, ok=0] timeout 8m go test -tags=integration -count=1 -v ./internal/resellertest
+[base=0, ok=0] timeout 12m go test -tags=unit -count=1 -v ./internal/repository ./internal/service -run 'TestInflightRedis|TestModelQuality|TestScopedAdmin|TestCustomAdminKey'
+[base=0, m8=0, accept=中断, run2=中断, run3=中断, ok=0] timeout 35m go test -count=1 -tags=unit ./...
+[base=0, m8=0, ok=0] go vet -tags=unit ./...
+[m1=1, m2=1] go test -tags=unit -run '^$' ./internal/pkg/apicompat ./internal/service ./internal/handler/... ./internal/repository ./internal/server/... ./cmd/server
+[m2=0] pnpm --dir canvas install --frozen-lockfile --prefer-offline
+[m2=0] pnpm --dir frontend install --frozen-lockfile --prefer-offline
+[m3=1] timeout 15m go test -count=1 -tags=unit -timeout=13m ./internal/pkg/apicompat ./internal/service ./internal/handler/... ./internal/repository ./internal/server/... ./cmd/server -run 'Test.*(Pricing|Billing|Image|Stream|Keepalive|Claude|Chat|Grok|Anthropic|Audio|Grounding|Gemini|RateLimit|Moderation|Safety|Cyber|Refusal|Reasoning|Sticky|OpenAI|Account|Payment|Usage|Gateway|Compact|PasswordReset|ScopedAdmin|AdminKey|Composite|Upstream|Session|Models|Quota|FirstToken|FirstOutput|AlphaSearch|WebSocket|Monitor|Protocol|APIContract|Auth)'
+[m4=1] timeout 12m go test -count=1 -tags=unit ./internal/handler ./internal/server ./internal/server/routes
+[m5=1] timeout 15m go test -count=1 -tags=unit -timeout=13m ./internal/pkg/apicompat ./internal/service -run 'Test.*(Pricing|Billing|Image|Stream|Keepalive|Claude|Chat|Grok|Anthropic|Audio|Grounding|Gemini|RateLimit|Moderation|Safety|Cyber|Refusal|Reasoning|Sticky|OpenAI|Account|Payment|Usage|Gateway|Compact|PasswordReset|ScopedAdmin|AdminKey|Composite|Upstream|Session|Models|Quota|FirstToken|FirstOutput|AlphaSearch|WebSocket|Monitor|Protocol|APIContract|Auth)'
+[m6=1] timeout 6m go test -count=1 -tags=unit -timeout=5m ./internal/handler -run 'Test.*(RecordCyberPolicy|RecordOpenAISafety|ImageGeneration400|HandleCC|GeminiV1BetaModels|AudioValidation|Keepalive|StreamReadError|FirstOutputSwitchLimit|FirstTokenTimeout|QueuePing|QueueHeartbeat)'
+[m7=0] timeout 6m go test -count=1 -tags=unit -timeout=5m ./internal/service ./internal/handler -run 'Test.*(ClaudeCodeValidator|RotatedClaudeToken|GeminiNativeGrounding|GeminiV1BetaModels|CompactStopsWatchdog|GrokResponsesRemote|PreContentReadError|RequestFiltered|ResponsesStreamReadError|ZeroImage|FirstOutputSwitch|QueueHeartbeat)'
+[m8=1] timeout 12m go test -count=1 -tags=unit -race -timeout=10m ./internal/handler ./internal/service -run 'Test.*(QueuePing|QueueHeartbeat|FirstOutputSwitch|StreamReadError|PreContentReadError|GrokResponsesRemote|WS.*Image|CompactStopsWatchdog|RotatedClaudeToken|Refusal|SafetyCapture|SafetyOnNonClaude|ImageGeneration400|CompactSSEKeepalive)'
+[m9=1] timeout 5m go test -count=1 -tags=unit ./internal/service -run 'TestCompatStreamReadErrorAfterPluginRequestSentDoesNotReplay|TestChatStreamReadErrorBeforeOutputFailsOver|Test.*RequestSent'
+[m10=0] timeout 5m go test -count=1 -tags=unit ./internal/service ./internal/handler -run 'TestCompatStreamReadErrorAfterPluginRequestSentDoesNotReplay|TestChatStreamReadErrorBeforeOutputFailsOver|Test.*RequestSent|Test.*FirstOutput|Test.*StreamReadError|Test.*QueueHeartbeat|Test.*Grok.*Failover'
+[m11=0] timeout 10m go test -race -count=2 -tags=unit -timeout=7m ./internal/handler -run 'TestOpenAIChatStreamReadError|Test.*QueueHeartbeat|Test.*FirstOutputSwitch|TestOpenAIMessagesStreamReadError'
+[accept=中断] env CGO_ENABLED=0 go build -trimpath -o "$B/bin/accept" ./cmd/server
+[ok=0] env CGO_ENABLED=0 go build -trimpath -o "$B/bin/ok" ./cmd/server
+[ok=0] bash "$T/compare-8k.sh"
+[ok=0] gofmt -l <本次 274 个变更 Go 文件> 并校验空输出
+[ok=0] timeout 25m python3 deploy/tests/blue-green-integration.py --binary "$B/bin/ok" --cycles 20
+[ok=0] timeout 12m go test -count=1 -tags=unit -race -timeout=10m ./internal/handler ./internal/service -run 'Test.*(QueuePing|QueueHeartbeat|FirstOutputSwitch|StreamReadError|PreContentReadError|GrokResponsesRemote|WS.*Image|CompactStopsWatchdog|RotatedClaudeToken|Refusal|SafetyCapture|SafetyOnNonClaude|ImageGeneration400|CompactSSEKeepalive|RequestSent)'
+[ok=0] bash "$T/redis8.sh"
+```
+
+#### 未验证项和风险
+
+- 未调用外部 TLS 回显服务，故基线和合并后都未执行 `TestJA3Fingerprint`、`TestAllProfiles`、`TestDialerAgainstCaptureServer`。未验证真实网络的上游握手和代理差异。
+- 补验后仍跳过 `TestDingTalkOAuthStart_Disabled`（占位）、`TestConcurrencyCacheSuite/TestGetAccountsLoadBatch`（用例显式跳过）、`TestFFmpegFixturesValidate`（无 FFmpeg）、`TestPluginRuntimeIntegration`（未提供插件包）、`TestContentModerationTypeSafeLive`、`TestEstimateOpenAIInputTokens_CompareWithOpenAIAPI`（未调用真实服务）。模拟插件验证不能替代真实插件进程验收。
+- 没有生产流量、真实支付及账务、收发邮件、真实身份提供方、跨机发布或浏览器全流程人工验收。没有运行 GitHub CI 或远程安全扫描。本地构建、自动化测试和代码核对覆盖了本轮相关路径，未对全部 75 个功能逐项执行端到端测试。
+- WSL 会话中断期间，所在发行版中的其他本地服务也可能短暂中断。恢复后观察到原有容器在运行，带健康探针的容器状态为健康，未单独验证其他业务。切流数据只代表本地模拟环境，不对生产容量、长连接无损或真实账务结果作保证。后续发布应重新核对生产基线、配置、迁移兼容性、依赖审计和正常发布门禁。
