@@ -598,7 +598,11 @@ const applyFilters = () => {
   if (activeTab.value === 'errors') {
     loadAdminErrors()
   } else {
+    // A pending response must not repopulate the hidden tab under new filters.
+    errReqSeq++
+    errLoading.value = false
     errRows.value = []
+    errTotal.value = 0
   }
 }
 const refreshData = () => {
@@ -692,7 +696,18 @@ const exportToExcel = async () => {
       }
       const wb = XLSX.utils.book_new()
       XLSX.utils.book_append_sheet(wb, ws, 'Usage')
-      saveAs(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `usage_${exportParams.start_date}_to_${exportParams.end_date}.xlsx`)
+      // 压缩后直接输出字节数组，避免大表导出时构造超长的中间字符串。
+      const workbookBytes = XLSX.write(wb, {
+        bookType: 'xlsx',
+        type: 'buffer',
+        compression: true
+      })
+      saveAs(
+        new Blob([workbookBytes], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        }),
+        `usage_${exportParams.start_date}_to_${exportParams.end_date}.xlsx`
+      )
       appStore.showSuccess(t('usage.exportSuccess'))
     }
   } catch (error) {
@@ -878,6 +893,7 @@ const switchTab = (tab: DetailTab) => {
 }
 
 // Error tab state
+let errReqSeq = 0
 const errRows = ref<OpsErrorLog[]>([])
 const errLoading = ref(false)
 const errPage = ref(1)
@@ -889,6 +905,7 @@ const showErrorModal = ref(false)
 const selectedErrorId = ref<number | null>(null)
 
 const loadAdminErrors = async () => {
+  const seq = ++errReqSeq
   errLoading.value = true
   try {
     const resp = await listErrorLogs({
@@ -908,13 +925,15 @@ const loadAdminErrors = async () => {
       sort_by: errSortBy.value,
       sort_order: errSortOrder.value,
     })
+    if (seq !== errReqSeq) return
     errRows.value = resp.items
     errTotal.value = resp.total
   } catch (error) {
+    if (seq !== errReqSeq) return
     console.error('Failed to load admin errors:', error)
     appStore.showError(t('usage.errors.failedToLoad'))
   } finally {
-    errLoading.value = false
+    if (seq === errReqSeq) errLoading.value = false
   }
 }
 
@@ -941,6 +960,7 @@ onMounted(() => {
   loadSavedErrColumns()
 })
 onUnmounted(() => {
+  errReqSeq++
   abortController?.abort()
   countAbortController?.abort()
   exportAbortController?.abort()

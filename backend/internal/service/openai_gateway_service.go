@@ -298,7 +298,12 @@ type OpenAIForwardResult struct {
 	ClientDisconnect      bool
 	UpstreamOutcome       *UpstreamOutcomeError
 	ImageCount            int
-	// ImageEndpoint 标记专用图片请求，混合请求仍沿用原有 token 计费。
+	// ImageCountUnmeasured 标记转发路径未对响应体做结构化生图张数统计（如原生
+	// Chat Completions 透传/回退路径），避免 BillingModeImage 误将 ImageCount==0
+	// 判定为零图免单。
+	ImageCountUnmeasured bool
+	// ImageEndpoint 标记请求来自专用图片端点；分组 image_count_billing 开关
+	// 只对这类请求生效，混合 Responses/Chat/WS 请求仍按 token 计费。
 	ImageEndpoint      bool
 	ImageSize          string
 	ImageInputSize     string

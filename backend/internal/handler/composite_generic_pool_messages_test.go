@@ -155,6 +155,11 @@ func (f *platformScopedSchedulerCache) GetSnapshot(_ context.Context, bucket ser
 
 func newCompositePoolMessagesHarness(t *testing.T, accounts []*service.Account) *compositePoolMessagesHarness {
 	t.Helper()
+	return newCompositePoolMessagesHarnessWithHeartbeat(t, accounts, false)
+}
+
+func newCompositePoolMessagesHarnessWithHeartbeat(t *testing.T, accounts []*service.Account, preContentKeepalive bool) *compositePoolMessagesHarness {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 
 	groupID := int64(41011)
@@ -186,6 +191,10 @@ func newCompositePoolMessagesHarness(t *testing.T, accounts []*service.Account) 
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 	)
 
+	var rateLimit *service.RateLimitService
+	if preContentKeepalive {
+		rateLimit = preContentHeartbeatRateLimit(nil, cfg)
+	}
 	openAIGatewayService := service.NewOpenAIGatewayService(
 		nil,
 		usageRepo, // usageLogRepo：委派链结果按 OpenAI 计费链入账
@@ -193,7 +202,7 @@ func newCompositePoolMessagesHarness(t *testing.T, accounts []*service.Account) 
 		cfg,
 		nil, nil,
 		billingService,
-		nil, nil,
+		rateLimit, nil,
 		openAIUpstream,                          // httpUpstream：委派链假上游
 		service.NewDeferredService(nil, nil, 0), // deferredService：SIMPLE 模式入账后登记 last_used
 		nil, nil, nil, nil, nil, nil, nil,

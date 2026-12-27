@@ -143,6 +143,11 @@ func TestOpenAIGatewayForwardBodySignalCompactStopsWatchdogOnMeaningfulDelta(t *
 	body := []byte(`{"model":"gpt-5.5","instructions":"compact-test","input":[{"type":"compaction_trigger"}]}`)
 	for _, tt := range compactFirstTokenTestCases() {
 		t.Run(tt.name, func(t *testing.T) {
+			itemType := "compaction"
+			if tt.account.Platform == PlatformGrok {
+				// Grok 的压缩数据来自推理项，转换后再向客户端返回压缩项。
+				itemType = "reasoning"
+			}
 			upstream := &compactFirstTokenTestUpstream{
 				do: func(req *http.Request) (*http.Response, error) {
 					reader, writer := io.Pipe()
@@ -170,10 +175,10 @@ func TestOpenAIGatewayForwardBodySignalCompactStopsWatchdogOnMeaningfulDelta(t *
 						}
 						_, _ = io.WriteString(writer, strings.Join([]string{
 							`event: response.output_item.done`,
-							`data: {"type":"response.output_item.done","output_index":0,"item":{"id":"cmp_ft","type":"compaction","status":"completed","encrypted_content":"compact-payload"}}`,
+							`data: {"type":"response.output_item.done","output_index":0,"item":{"id":"cmp_ft","type":"` + itemType + `","status":"completed","encrypted_content":"compact-payload"}}`,
 							``,
 							`event: response.completed`,
-							`data: {"type":"response.completed","response":{"id":"resp_compact_ft","object":"response","status":"completed","output":[{"id":"cmp_ft","type":"compaction","status":"completed","encrypted_content":"compact-payload"}],"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}}`,
+							`data: {"type":"response.completed","response":{"id":"resp_compact_ft","object":"response","status":"completed","output":[{"id":"cmp_ft","type":"` + itemType + `","status":"completed","encrypted_content":"compact-payload"}],"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}}`,
 							``,
 						}, "\n")+"\n")
 					}()
