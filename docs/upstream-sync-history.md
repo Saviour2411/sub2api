@@ -17604,3 +17604,10 @@ M	frontend/src/views/admin/orders/__tests__/PlanEditDialog.spec.ts
 - 补验后仍跳过 `TestDingTalkOAuthStart_Disabled`（占位）、`TestConcurrencyCacheSuite/TestGetAccountsLoadBatch`（用例显式跳过）、`TestFFmpegFixturesValidate`（无 FFmpeg）、`TestPluginRuntimeIntegration`（未提供插件包）、`TestContentModerationTypeSafeLive`、`TestEstimateOpenAIInputTokens_CompareWithOpenAIAPI`（未调用真实服务）。模拟插件验证不能替代真实插件进程验收。
 - 没有生产流量、真实支付及账务、收发邮件、真实身份提供方、跨机发布或浏览器全流程人工验收。没有运行 GitHub CI 或远程安全扫描。本地构建、自动化测试和代码核对覆盖了本轮相关路径，未对全部 75 个功能逐项执行端到端测试。
 - WSL 会话中断期间，所在发行版中的其他本地服务也可能短暂中断。恢复后观察到原有容器在运行，带健康探针的容器状态为健康，未单独验证其他业务。切流数据只代表本地模拟环境，不对生产容量、长连接无损或真实账务结果作保证。后续发布应重新核对生产基线、配置、迁移兼容性、依赖审计和正常发布门禁。
+
+### 2026-12-28 后续主线 CI 与正式发布补记
+
+- 用户在本地同步完成后追加授权推送代码、通过 CI，并明确要求更新标签自动蓝绿部署。本地与 GitHub `main` 均已包含上游合并提交 `6f5a8ba89fd4d49c4cbf1e5da7d33a1898e5fb49` 以及同步记录提交 `c3f0099162d67a3b7bb5de831026bdfd9348c6fd`。
+- 固定源码的 [Push CI](https://github.com/Saviour2411/sub2api/actions/runs/52166137951) 9 项和[安全扫描](https://github.com/Saviour2411/sub2api/actions/runs/52166137894) 2 项全部成功。附注标签 [v0.1.290](https://github.com/Saviour2411/sub2api/releases/tag/v0.1.290) 指向该固定源码，[正式 Release](https://github.com/Saviour2411/sub2api/actions/runs/52204786651) 的 10 个作业全部成功，包含五个平台构建、正式发布、版本回写及生产蓝绿部署。
+- 09:57:34 自动切至蓝槽，新实例 `i3c07800e5a5f4a71a22e988c1d56d64b`，生产版本 `0.1.290`。本次没有新增数据库迁移，保留既有 8K 约束、原累计代次及生产数据挂载。10:57:34 旧绿槽一小时仍未排空，按本轮用户授权强退，10:59:11 恢复 `stable` 且 `pending=null`。旧容器退出 137、非 OOM，退役前 HTTP 7、SSE 5，用量完整性未知。
+- 自动版本回写为主线提交 `ccc2a73776e597f4f0f1a6a5cfafdc97432b1979`。本次补记不移动上游基线、不改变 191 个上游提交的处置结果，也不改动已发布的标签源码。完整生产与退役证据见 [v0.1.290 自动蓝绿发布记录](operations/2026-12-28-v0.1.290-upstream-0.2.33-blue-green.md)。
