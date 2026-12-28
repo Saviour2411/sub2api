@@ -53,7 +53,7 @@ FRONTEND_CRITICAL_VITEST := \
 	src/api/__tests__/admin.customFeatures.gateway.spec.ts \
 	src/utils/__tests__/anthropicStreamDiagnostic.spec.ts \
 	src/views/admin/ops/components/__tests__/OpsErrorDetailModal.spec.ts \
-	src/utils/__tests__/usageOutputRate.spec.ts \
+	src/utils/__tests__/latencyHealth.spec.ts \
 	src/utils/__tests__/usageExport.spec.ts \
 	src/views/user/__tests__/UsageView.spec.ts \
 	src/views/admin/__tests__/UsageView.spec.ts \
