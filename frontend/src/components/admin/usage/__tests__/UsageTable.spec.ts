@@ -33,8 +33,8 @@ const localizedMessages: Record<'en' | 'zh', Record<string, string>> = {
 }
 
 const messages: Record<string, string> = {
-  'usage.outputRate': '输出速率',
   'usage.outputTps': 'Output TPS',
+  'usage.outputTpsHint': 'Output tokens divided by total duration, including first-token wait.',
   'admin.usage.userDeletedBadge': 'Deleted',
   'usage.costDetails': 'Cost Breakdown',
   'usage.cacheTtlOverriddenLabel': 'TTL Override',
@@ -196,28 +196,33 @@ describe('admin UsageTable tooltip', () => {
       wrapper.unmount()
     }
   })
-  it('在总耗时下方显示输出速率', () => {
+  it('按官方完整耗时口径在总耗时下方显示输出TPS', () => {
     const wrapper = mount(UsageTable, {
       props: { data: [{ ...baseImageRow, image_count: 0, billing_mode: 'token', request_type: 'stream', stream: true, output_tokens: 1000, duration_ms: 12000, first_token_ms: 2000 }] as any, columns: [] },
       global: { stubs: { DataTable: DataTableStub } }
     })
-    expect(wrapper.get('[data-test="output-rate"]').text()).toBe('100.00 tk/s')
-    expect(wrapper.text().indexOf('usage.latencyDuration')).toBeLessThan(wrapper.text().indexOf('100.00 tk/s'))
+    expect(wrapper.get('[data-testid="output-tps"]').text()).toBe('83.3 tok/s')
+    expect(wrapper.get('[title="Output tokens divided by total duration, including first-token wait."]').exists()).toBe(true)
+    expect(wrapper.text().indexOf('usage.latencyDuration')).toBeLessThan(wrapper.text().indexOf('83.3 tok/s'))
     wrapper.unmount()
   })
-  it('输出速率排除首字等待并保留缺失耗时和图片请求的不可用状态', () => {
+  it('使用完整耗时且不依赖首字计时，并保留缺失耗时和媒体请求的不可用状态', () => {
     const row = { ...baseImageRow, image_count: 0, billing_mode: 'token', stream: true, request_type: 'stream', output_tokens: 1000, duration_ms: 20_000, first_token_ms: 10_000 }
     const wrapper = mount(UsageTable, {
       props: {
-        data: [row, { ...row, request_id: 'no-duration', duration_ms: null }, { ...row, request_id: 'image', image_count: 1 }],
+        data: [
+          row,
+          { ...row, request_id: 'no-duration', duration_ms: null },
+          { ...row, request_id: 'image', image_count: 1 },
+          { ...row, request_id: 'no-first-token', first_token_ms: null },
+        ],
         loading: false,
         columns: [{ key: 'latency', label: 'Latency' }],
       },
       global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
     })
-    expect(wrapper.findAll('[data-test="output-rate"]').map(cell => cell.text())).toEqual(['100.00 tk/s', '-', '-'])
-    expect(wrapper.text()).toContain('输出速率')
-    expect(wrapper.text()).not.toContain('50.0 tok/s')
+    expect(wrapper.findAll('[data-testid="output-tps"]').map(cell => cell.text())).toEqual(['50.0 tok/s', '—', '—', '50.0 tok/s'])
+    expect(wrapper.text()).toContain('Output TPS')
     wrapper.unmount()
   })
 
