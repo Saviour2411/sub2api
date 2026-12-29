@@ -1120,49 +1120,35 @@ func parseSSEUsagePassthrough(data string, usage *ClaudeUsage) {
 	}
 
 	parsed := gjson.Parse(data)
-	switch parsed.Get("type").String() {
-	case "message_start":
-		msgUsage := parsed.Get("message.usage")
-		if msgUsage.Exists() {
-			usage.InputTokens = int(msgUsage.Get("input_tokens").Int())
-			// 与通用解析一致：保留 message_start 已上报的输出用量，message_delta 的累计值随后覆盖。
-			if v := msgUsage.Get("output_tokens").Int(); v > 0 {
-				usage.OutputTokens = int(v)
-			}
-
-			mergeRawAnthropicCacheCreationUsage(msgUsage, usage)
-		}
-	case "message_delta":
-		deltaUsage := parsed.Get("usage")
-		if deltaUsage.Exists() {
-			if v := deltaUsage.Get("input_tokens").Int(); v > 0 {
-				usage.InputTokens = int(v)
-			}
-			if v := deltaUsage.Get("output_tokens").Int(); v > 0 {
-				usage.OutputTokens = int(v)
-			}
-			mergeRawAnthropicCacheCreationUsage(deltaUsage, usage)
-		}
-	default:
-		usageNode := parsed.Get("usage")
-		if !usageNode.Exists() || usageNode.Type == gjson.Null {
-			usageNode = parsed.Get("message.usage")
-		}
-		mergeRawAnthropicCacheCreationUsage(usageNode, usage)
+	eventType := parsed.Get("type").String()
+	var usageNode gjson.Result
+	if eventType != "message_start" {
+		usageNode = parsed.Get("usage")
 	}
+	if !usageNode.Exists() || usageNode.Type == gjson.Null {
+		usageNode = parsed.Get("message.usage")
+	}
+	if !usageNode.IsObject() {
+		return
+	}
+
+	usage.removeCompaction()
+	if eventType == "message_start" || eventType == "message_delta" {
+		if v := usageNode.Get("input_tokens").Int(); v > 0 || eventType == "message_start" {
+			usage.InputTokens = int(v)
+		}
+		// message_start 可能是中断前唯一的用量，后续 message_delta 按累计值覆盖。
+		if v := usageNode.Get("output_tokens").Int(); v > 0 {
+			usage.OutputTokens = int(v)
+		}
+	}
+	mergeRawAnthropicCacheCreationUsage(usageNode, usage)
 
 	// Kimi's Anthropic-compatible stream uses input_tokens with two meanings:
 	// message_start reports total prompt input, while message_delta reports only
 	// uncached input. prompt_tokens remains the total in both events. Normalize
 	// to ClaudeUsage's mutually-exclusive buckets so downstream billing does not
 	// subtract cache tokens from an already-uncached value.
-	usageNode := parsed.Get("usage")
-	if parsed.Get("type").String() == "message_start" {
-		usageNode = parsed.Get("message.usage")
-	}
-	if !usageNode.Exists() || usageNode.Type == gjson.Null {
-		usageNode = parsed.Get("message.usage")
-	}
 	for _, path := range []string{"cache_read_input_tokens", "cached_tokens", "prompt_tokens_details.cached_tokens", "prompt_cache_hit_tokens"} {
 		if value := usageNode.Get(path); value.Exists() && value.Type != gjson.Null {
 			if tokens := int(value.Int()); tokens > 0 {
@@ -1172,6 +1158,7 @@ func parseSSEUsagePassthrough(data string, usage *ClaudeUsage) {
 		}
 	}
 	normalizeAnthropicCompatiblePromptUsage(usageNode, usage)
+	usage.includeCompaction(anthropicCompactionTokens(usageNode.Get("iterations")))
 }
 
 // normalizeAnthropicCompatiblePromptUsage converts provider-native OpenAI-style
@@ -1235,6 +1222,7 @@ func parseClaudeUsageFromResponseBody(body []byte) *ClaudeUsage {
 		}
 	}
 	normalizeAnthropicCompatiblePromptUsage(usageNode, usage)
+	usage.includeCompaction(anthropicCompactionTokens(usageNode.Get("iterations")))
 	return usage
 }
 

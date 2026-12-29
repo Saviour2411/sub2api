@@ -235,20 +235,24 @@ type AnthropicUsage struct {
 	CacheCreationInputTokensPresent bool `json:"-"`
 	CacheReadInputTokensPresent     bool `json:"-"`
 	CachedTokensPresent             bool `json:"-"`
+	// 仅用于解析上游压缩用量，不把原始明细写入转换后的响应。
+	Iterations json.RawMessage `json:"-"`
 }
 
 func (usage *AnthropicUsage) UnmarshalJSON(data []byte) error {
 	type usageAlias AnthropicUsage
 	var decoded struct {
 		usageAlias
-		CacheCreationInputTokens *int `json:"cache_creation_input_tokens"`
-		CacheReadInputTokens     *int `json:"cache_read_input_tokens"`
-		CachedTokens             *int `json:"cached_tokens"`
+		CacheCreationInputTokens *int            `json:"cache_creation_input_tokens"`
+		CacheReadInputTokens     *int            `json:"cache_read_input_tokens"`
+		CachedTokens             *int            `json:"cached_tokens"`
+		Iterations               json.RawMessage `json:"iterations"`
 	}
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
 	*usage = AnthropicUsage(decoded.usageAlias)
+	usage.Iterations = decoded.Iterations
 	if decoded.CacheCreationInputTokens != nil {
 		usage.CacheCreationInputTokens = *decoded.CacheCreationInputTokens
 		usage.CacheCreationInputTokensPresent = true

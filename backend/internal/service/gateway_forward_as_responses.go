@@ -394,6 +394,7 @@ func mergeAnthropicUsage(dst *ClaudeUsage, src apicompat.AnthropicUsage) {
 		return
 	}
 
+	dst.removeCompaction()
 	cacheReadTokens := max(src.CacheReadInputTokens, 0)
 	hasCacheReadTokens := src.CacheReadInputTokensPresent || src.CacheReadInputTokens != 0
 	if cacheReadTokens == 0 && (src.CachedTokensPresent || src.CachedTokens != 0) {
@@ -435,6 +436,7 @@ func mergeAnthropicUsage(dst *ClaudeUsage, src apicompat.AnthropicUsage) {
 		dst.thinkingTokens = src.OutputTokensDetails.ThinkingTokens
 		dst.thinkingTokensPresent = true
 	}
+	dst.includeCompaction(anthropicCompactionTokens(gjson.ParseBytes(src.Iterations)))
 }
 
 func normalizeAnthropicPromptTotal(usage *ClaudeUsage, promptTokens int, promptCacheMissTokens *int) {
