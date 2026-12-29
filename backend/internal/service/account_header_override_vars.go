@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,10 +19,8 @@ import (
 // 网关身份，用于把"是哪个用户发的请求"逐层上报给上游，便于排错与违规溯源。
 //
 // 不变式（改动前必读）：
-//   - 仅 api_key 账号解析变量。其它类型（含 Grok OAuth）即使配置了带变量的覆写值，
-//     该请求头也整条不发送：官方订阅上游绝不能收到网关内部身份。
-//   - 变量取不到值（无用户上下文的后台请求、未知变量名）时整条请求头不发送，并且
-//     同名的既有请求头仍会被删除——客户端不能借此伪造上报头。
+//   - 仅 API Key 账号解析变量。取不到值只跳过当前规则，覆盖组仍清除原有值。
+//   - 只有首行显式追加才读取不可信入站值，审计只记录本层成功展开的变量。
 //   - 只对管理员配置的模板做替换，替换结果不再二次解析；客户端请求内容永远不参与插值。
 const (
 	headerOverrideVarOpen  = "{{"
@@ -46,18 +45,25 @@ type HeaderOverrideRequestScope struct {
 	userID   int64
 	apiKeyID int64
 	groupID  int64
+	inbound  http.Header // 认证时拍下的只读副本，不参与变量解析。
 
 	mu       sync.Mutex
-	reported map[int64]map[string]string // accountID -> 请求头名(小写) -> 实际发送的值
+	attempts map[int64]map[string]headerOverrideReport
+}
+
+// expected 仅用于在协议处理结束后核对出站值。只有 reported 可以进入运维记录。
+type headerOverrideReport struct {
+	reported []string
+	expected []string
 }
 
 type headerOverrideScopeKey struct{}
 
 type headerOverrideConnectionScopeKey struct{}
 
-// withHeaderOverrideConnectionScope 标记 ctx 用于构造"连接级"请求头（OpenAI WS 握手）。
+// withHeaderOverrideConnectionScope 标记 ctx 用于构造连接级请求头（OpenAI 和 Grok 的 WS 握手）。
 // 一条上游连接会承载多次请求，{{request_id}} 在握手头里无法如实表达，因此不解析，
-// 含它的请求头整条不发送；user_id 等在连接生命周期内稳定的变量照常解析。
+// 含它的规则单独跳过；user_id 等在连接生命周期内稳定的变量照常解析。
 func withHeaderOverrideConnectionScope(ctx context.Context) context.Context {
 	return context.WithValue(ctx, headerOverrideConnectionScopeKey{}, true)
 }
@@ -70,6 +76,24 @@ func WithHeaderOverrideRequestScope(ctx context.Context, userID, apiKeyID int64,
 		scope.groupID = *groupID
 	}
 	return context.WithValue(ctx, headerOverrideScopeKey{}, scope)
+}
+
+// WithHeaderOverrideRequestScopeHeaders 在认证成功后保存受控的入站请求头来源。
+// 只保存不在禁止名单中的值，入站值只参与显式 append 的转发，不进入身份审计。
+func WithHeaderOverrideRequestScopeHeaders(ctx context.Context, userID, apiKeyID int64, groupID *int64, headers http.Header) context.Context {
+	ctx = WithHeaderOverrideRequestScope(ctx, userID, apiKeyID, groupID)
+	scope := headerOverrideScopeFromContext(ctx)
+	if scope == nil || len(headers) == 0 {
+		return ctx
+	}
+	scope.inbound = make(http.Header)
+	for name, values := range headers {
+		lower := strings.ToLower(name)
+		if !isHeaderOverrideBlockedName(lower) && !isHeaderOverrideAppendBlockedName(lower) {
+			scope.inbound[name] = slices.Clone(values)
+		}
+	}
+	return ctx
 }
 
 // withoutHeaderOverrideRequestScope 去掉 ctx 中的入站用户身份。
@@ -90,69 +114,55 @@ func headerOverrideScopeFromContext(ctx context.Context) *HeaderOverrideRequestS
 	return scope
 }
 
-func (s *HeaderOverrideRequestScope) record(accountID int64, lowerName, value string) {
+// 每次构造出站请求都替换该账号的记录，重试不会累计上一次发送的值。
+func (s *HeaderOverrideRequestScope) record(accountID int64, audit map[string]headerOverrideReport) {
 	if s == nil || accountID <= 0 {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.reported == nil {
-		s.reported = make(map[int64]map[string]string)
+	if len(audit) == 0 {
+		delete(s.attempts, accountID)
+		return
 	}
-	headers := s.reported[accountID]
-	if headers == nil {
-		headers = make(map[string]string)
-		s.reported[accountID] = headers
+	if s.attempts == nil {
+		s.attempts = make(map[int64]map[string]headerOverrideReport)
 	}
-	headers[lowerName] = value
+	s.attempts[accountID] = audit
 }
 
-// reconcileHeaderOverrideReportedHeaders 清理构造后被模拟身份头覆盖的变量记录。
-// 只比较实际头与展开结果；继续使用原有脱敏记录，不把模板固定文本写入审计。
+// 最终协议头可能覆盖变量，核对时绝不从实际头反推审计值。
 func (a *Account) reconcileHeaderOverrideReportedHeaders(ctx context.Context, headers http.Header) {
-	if a == nil {
-		return
-	}
 	scope := headerOverrideScopeFromContext(ctx)
-	if scope == nil {
-		return
-	}
-	templates := a.GetHeaderOverrides()
-	if len(templates) == 0 {
+	if a == nil || scope == nil || !a.IsHeaderOverrideEnabled() {
 		return
 	}
 	scope.mu.Lock()
 	defer scope.mu.Unlock()
-	for name := range scope.reported[a.ID] {
-		expanded, _, ok := expandHeaderOverrideTemplate(ctx, templates[name])
-		values := headerValuesFold(headers, name)
-		if !ok || len(values) != 1 || values[0] != expanded {
-			delete(scope.reported[a.ID], name)
+	for name, report := range scope.attempts[a.ID] {
+		if !slices.Equal(headerValuesFold(headers, name), report.expected) {
+			delete(scope.attempts[a.ID], name)
 		}
 	}
 }
 
-// reportedHeaders 返回本次请求上报给指定账号的请求头副本；没有上报时返回 nil。
-func (s *HeaderOverrideRequestScope) reportedHeaders(accountID int64) map[string]string {
-	if s == nil || accountID <= 0 {
+// 返回脱敏值的独立副本，后续重试不影响已记录的错误事件。
+func headerOverrideReportedHeaders(ctx context.Context, accountID int64) map[string][]string {
+	scope := headerOverrideScopeFromContext(ctx)
+	if scope == nil || accountID <= 0 {
 		return nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	headers := s.reported[accountID]
+	scope.mu.Lock()
+	defer scope.mu.Unlock()
+	headers := scope.attempts[accountID]
 	if len(headers) == 0 {
 		return nil
 	}
-	out := make(map[string]string, len(headers))
-	for name, value := range headers {
-		out[name] = value
+	out := make(map[string][]string, len(headers))
+	for name, report := range headers {
+		out[name] = slices.Clone(report.reported)
 	}
 	return out
-}
-
-// headerOverrideReportedHeaders 返回 ctx 所属请求上报给指定账号的请求头。
-func headerOverrideReportedHeaders(ctx context.Context, accountID int64) map[string]string {
-	return headerOverrideScopeFromContext(ctx).reportedHeaders(accountID)
 }
 
 func headerOverrideHasVariable(value string) bool {
@@ -312,48 +322,63 @@ func ValidateHeaderOverrideVariableUsage(accountType string, credentials map[str
 	if accountType == AccountTypeAPIKey || credentials == nil {
 		return nil
 	}
-	for name, value := range stringMappingFromRaw(credentials[credKeyHeaderOverrides]) {
-		if headerOverrideHasVariable(value) {
+	rules, _ := parseHeaderOverrideRules(credentials, false)
+	for _, rule := range rules {
+		if headerOverrideHasVariable(rule.Value) {
 			return infraerrors.Newf(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE",
-				"header %q uses variables, which are only available on API key accounts", name)
+				"header %q uses variables, which are only available on API key accounts", rule.Name)
 		}
 	}
 	return nil
 }
 
-// headerOverrideReportedIdentity 返回出站请求头中由覆写变量生成的部分的规范串
-// （按名排序的 name=value）。用于会跨请求复用的上游连接（OpenAI WS 连接池）：
-// 握手头在建连时固定，上报身份不同的请求不得共用同一条连接。
+// 握手会被复用。带变量或保留入站值的头都可能逐请求变化，连接池必须区分它们。
 func (a *Account) headerOverrideReportedIdentity(h http.Header) string {
 	if !a.supportsHeaderOverrideVariables() {
 		return ""
 	}
-	var names []string
-	for name, value := range a.GetHeaderOverrides() {
-		if headerOverrideHasVariable(value) {
-			names = append(names, name)
-		}
-	}
-	if len(names) == 0 {
+	cached := a.headerOverrides()
+	if cached == nil {
 		return ""
+	}
+	var names []string
+	for _, group := range cached.groups {
+		if group.hasVariable || (group.keepExisting && len(group.values) > 0) {
+			names = append(names, group.name)
+		}
 	}
 	sort.Strings(names)
 	var b strings.Builder
 	for _, name := range names {
+		values := headerValuesFold(h, name)
 		_, _ = b.WriteString(name)
 		_ = b.WriteByte('=')
-		_, _ = b.WriteString(strings.Join(headerValuesFold(h, name), ","))
+		// 使用长度前缀，避免值中包含分隔符时产生连接池键碰撞。
+		for _, value := range values {
+			_, _ = b.WriteString(strconv.Itoa(len(value)))
+			_ = b.WriteByte(':')
+			_, _ = b.WriteString(value)
+			_ = b.WriteByte('|')
+		}
 		_ = b.WriteByte('\n')
 	}
 	return b.String()
 }
 
 func headerValuesFold(h http.Header, lowerName string) []string {
-	var values []string
-	for existing, vals := range h {
-		if strings.EqualFold(existing, lowerName) {
-			values = append(values, vals...)
+	// 同一键里的值顺序稳定。多种大小写同时存在时先取线上使用的写法，
+	// 其余键按字典序合并，避免 Go 的 map 遍历顺序影响审计和连接复用。
+	wire := resolveWireCasing(lowerName)
+	values := slices.Clone(h[wire])
+	var others []string
+	for key := range h {
+		if key != wire && strings.EqualFold(key, lowerName) {
+			others = append(others, key)
 		}
+	}
+	sort.Strings(others)
+	for _, key := range others {
+		values = append(values, h[key]...)
 	}
 	return values
 }

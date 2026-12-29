@@ -1687,11 +1687,9 @@ import {
 } from '@/composables/useModelWhitelist'
 import HeaderOverrideEditor from '@/components/account/HeaderOverrideEditor.vue'
 import {
-  buildHeaderOverridesObject,
+  applyHeaderOverride,
   isHeaderOverrideCapable,
   validateHeaderOverrideRows,
-  HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY,
-  HEADER_OVERRIDES_CREDENTIAL_KEY,
   type HeaderOverrideRow
 } from '@/components/account/credentialsBuilder'
 import GrokBaseUrlPresets from '@/components/account/GrokBaseUrlPresets.vue'
@@ -2330,11 +2328,7 @@ const buildUpdatePayload = (): Record<string, unknown> | null => {
   }
 
   if (enableHeaderOverride.value) {
-    // 后端使用 JSONB || merge 语义：关闭时显式写入 false + 空对象以清除旧配置
-    credentials[HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY] = headerOverrideEnabled.value
-    credentials[HEADER_OVERRIDES_CREDENTIAL_KEY] = headerOverrideEnabled.value
-      ? buildHeaderOverridesObject(headerOverrideRows.value)
-      : {}
+    applyHeaderOverride(credentials, headerOverrideEnabled.value, headerOverrideRows.value, 'bulk')
     credentialsChanged = true
   }
 
@@ -2552,7 +2546,7 @@ const handleSubmit = async () => {
   }
 
   if (enableHeaderOverride.value && headerOverrideEnabled.value) {
-    // 批量保存对 header_overrides 是整键替换：开启但没有任何有效行会把所选账号的
+    // 批量保存会整体替换规则，开启但没有任何有效行会把所选账号的
     // 既有覆写配置静默清空，必须显式拦截（清空请走关闭开关的路径，有专门提示）
     if (!headerOverrideRows.value.some((row) => row.name.trim())) {
       appStore.showError(t('admin.accounts.headerOverride.bulkEmptyRows'))

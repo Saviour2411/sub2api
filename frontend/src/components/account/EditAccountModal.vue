@@ -3705,6 +3705,8 @@ import {
   isCNProviderPlatform,
   HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY,
   HEADER_OVERRIDES_CREDENTIAL_KEY,
+  HEADER_OVERRIDE_RULES_CREDENTIAL_KEY,
+  splitHeaderOverrideRules,
   type CnAccountMode,
   type CnApiProtocol,
   type CnNativeApiProtocol,
@@ -5236,9 +5238,9 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   if (newAccount.credentials && isHeaderOverrideCapable(newAccount.platform, newAccount.type)) {
     const overrideCreds = newAccount.credentials as Record<string, unknown>
     headerOverrideEnabled.value = overrideCreds[HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY] === true
-    headerOverrideRows.value = splitHeaderOverridesObject(
-      overrideCreds[HEADER_OVERRIDES_CREDENTIAL_KEY]
-    )
+    headerOverrideRows.value = HEADER_OVERRIDE_RULES_CREDENTIAL_KEY in overrideCreds
+      ? splitHeaderOverrideRules(overrideCreds[HEADER_OVERRIDE_RULES_CREDENTIAL_KEY]) ?? []
+      : splitHeaderOverridesObject(overrideCreds[HEADER_OVERRIDES_CREDENTIAL_KEY])
   }
 
   // Load Grok OAuth custom upstream URL state（存储的官方地址视同未定制）

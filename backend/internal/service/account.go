@@ -73,7 +73,7 @@ type Account struct {
 	// copied by value, so it must not embed a mutex or an atomic.Pointer.
 	preparedMapping     *accountMappingSnapshot
 	modelMappingCache   *accountMappingSnapshot
-	headerOverrideCache *accountMappingSnapshot
+	headerOverrideCache *headerOverrideSnapshot
 }
 
 type OpenAIEndpointCapability string

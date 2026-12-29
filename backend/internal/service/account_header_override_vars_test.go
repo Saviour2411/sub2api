@@ -51,9 +51,9 @@ func TestApplyHeaderOverridesExpandsVariables(t *testing.T) {
 	require.Empty(t, h.Values("X-End-User"), "client-supplied casing must be replaced, not kept alongside")
 
 	// 只记录变量生成的请求头，静态覆写值（可能是中转密钥）不进记录
-	require.Equal(t, map[string]string{
-		"x-end-user": "7",
-		"x-trace":    "…user_id=7…api_key_id=31…group_id=9…request_id=req-abc",
+	require.Equal(t, map[string][]string{
+		"x-end-user": {"7"},
+		"x-trace":    {"…user_id=7…api_key_id=31…group_id=9…request_id=req-abc"},
 	}, headerOverrideReportedHeaders(ctx, acc.ID))
 	require.Nil(t, headerOverrideReportedHeaders(ctx, acc.ID+1))
 }
@@ -161,10 +161,10 @@ func TestHeaderOverrideReportedHeadersRedactLiterals(t *testing.T) {
 	acc.ApplyHeaderOverrides(ctx, h)
 
 	require.Equal(t, []string{"sk-relay-secret-7"}, h["x-relay-auth"], "upstream still gets the full value")
-	require.Equal(t, map[string]string{
-		"x-relay-auth": "…user_id=7",
-		"x-trace":      "…api_key_id=31…request_id=req-abc",
-		"x-end-user":   "731",
+	require.Equal(t, map[string][]string{
+		"x-relay-auth": {"…user_id=7"},
+		"x-trace":      {"…api_key_id=31…request_id=req-abc"},
+		"x-end-user":   {"731"},
 	}, headerOverrideReportedHeaders(ctx, acc.ID))
 }
 
@@ -295,7 +295,7 @@ func TestAppendOpsUpstreamErrorCapturesReportedHeaders(t *testing.T) {
 	events, ok := raw.([]*OpsUpstreamErrorEvent)
 	require.True(t, ok)
 	require.Len(t, events, 2)
-	require.Equal(t, map[string]string{"x-end-user": "7"}, events[0].ReportedHeaders)
+	require.Equal(t, ReportedHeaderValues{"x-end-user": {"7"}}, events[0].ReportedHeaders)
 	require.Nil(t, events[1].ReportedHeaders, "another account's attempt reported nothing")
 }
 

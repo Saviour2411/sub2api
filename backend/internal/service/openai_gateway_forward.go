@@ -1947,6 +1947,7 @@ func (s *OpenAIGatewayService) buildUpstreamRequest(ctx context.Context, c *gin.
 	if err := applyMappedGPT55LiteCompatibility(req, account, body); err != nil {
 		return nil, err
 	}
+	account.reconcileHeaderOverrideReportedHeaders(req.Context(), req.Header)
 	return req, nil
 }
 

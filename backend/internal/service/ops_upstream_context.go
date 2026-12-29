@@ -524,17 +524,43 @@ type OpsUpstreamErrorEvent struct {
 	Message string `json:"message,omitempty"`
 	Detail  string `json:"detail,omitempty"`
 
-	// ReportedHeaders are the request headers this attempt sent upstream that
-	// were produced by header-override variables ({{user_id}} etc.), keyed by
-	// lowercase header name. Only variable-driven headers are captured: static
-	// override values may hold relay secrets and must never be logged here.
-	ReportedHeaders map[string]string `json:"reported_headers,omitempty"`
+	// 只记录本层变量生成的脱敏值，按小写头名分组。入站值和静态密钥不得进入日志。
+	ReportedHeaders ReportedHeaderValues `json:"reported_headers,omitempty"`
 
 	// SkipMonitoring is request-local rule state. It is intentionally excluded
 	// from persisted attempt JSON. The logger consults it only when this event is
 	// the final client-visible failure; recovered attempts remain provider-health
 	// telemetry and do not count as failed requests.
 	SkipMonitoring bool `json:"-"`
+}
+
+// ReportedHeaderValues 保存每个请求头的有序上报值，兼容旧错误记录中单个字符串的格式。
+type ReportedHeaderValues map[string][]string
+
+func (v *ReportedHeaderValues) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		*v = nil
+		return nil
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	values := make(ReportedHeaderValues, len(raw))
+	for name, item := range raw {
+		var many []string
+		if err := json.Unmarshal(item, &many); err == nil {
+			values[name] = many
+			continue
+		}
+		var single string
+		if err := json.Unmarshal(item, &single); err != nil {
+			return err
+		}
+		values[name] = []string{single}
+	}
+	*v = values
+	return nil
 }
 
 const (

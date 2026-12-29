@@ -367,6 +367,44 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(createAccountMock.mock.calls[0]?.[0]?.extra).not.toHaveProperty('upstream_request_id_header')
   })
 
+  it('新建账号时按 JSON 顺序提交同名请求头，旧配置只投影覆盖值', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    await selectButtonByText(wrapper, 'API Key')
+    await wrapper.get('[data-tour="account-form-name"]').setValue('请求头测试')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('test-api-key')
+    const toggle = wrapper.findAll('button').find(button =>
+      button.element.previousElementSibling?.querySelector('label')?.textContent === 'admin.accounts.headerOverride.title'
+    )
+    if (!toggle) throw new Error('找不到请求头覆写开关')
+    await toggle.trigger('click')
+
+    // jsdom 没有实现导入面板的滚动方法。
+    const needsScrollStub = typeof HTMLElement.prototype.scrollIntoView !== 'function'
+    if (needsScrollStub) HTMLElement.prototype.scrollIntoView = vi.fn()
+    try {
+      await selectButtonByText(wrapper, 'admin.accounts.headerOverride.importJson')
+      await flushPromises()
+    } finally {
+      if (needsScrollStub) Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+    }
+    const rules = [
+      { name: 'x-user', value: '{{user_id}}', mode: 'append' },
+      { name: 'x-trace', value: 'fixed', mode: 'replace' },
+      { name: 'x-user', value: '{{user_id}}', mode: 'append' }
+    ]
+    await wrapper.getComponent({ name: 'HeaderOverrideJsonTools' }).get('textarea').setValue(JSON.stringify(rules))
+    await selectButtonByText(wrapper, 'admin.accounts.headerOverride.importJsonApply')
+    await wrapper.get('#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(createAccountMock).toHaveBeenCalledOnce()
+    const credentials = createAccountMock.mock.calls[0][0].credentials
+    expect(credentials.header_override_enabled).toBe(true)
+    expect(credentials.header_override_rules).toEqual(rules)
+    expect(credentials.header_overrides).toEqual({ 'x-trace': 'fixed' })
+  })
+
   it('同时保存请求标识头、图片回填开关和既有账号参数', async () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'OpenAI')

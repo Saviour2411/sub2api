@@ -3625,6 +3625,10 @@ func (r *accountRepository) BulkUpdate(ctx context.Context, ids []int64, updates
 				credExpr = "CASE WHEN platform = 'ollama_cloud' AND jsonb_typeof(credentials -> 'api_base_urls') = 'object' THEN (" + credExpr + ") || jsonb_build_object('api_base_urls', jsonb_build_object('chat_completions', " + baseExpr + ", 'responses', " + baseExpr + ", 'anthropic', " + anthropicBaseExpr + ")) ELSE " + credExpr + " END"
 			}
 		}
+		// 批量更新只合并顶层键。关闭覆写时还需要删除数据库中已有的两种规则。
+		if enabled, ok := updates.Credentials["header_override_enabled"].(bool); ok && !enabled {
+			credExpr = "(" + credExpr + ") - 'header_override_rules' - 'header_overrides'"
+		}
 		setClauses = append(setClauses, "credentials = "+credExpr)
 		args = append(args, payload)
 		idx++

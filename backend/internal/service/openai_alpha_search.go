@@ -451,6 +451,7 @@ func (s *OpenAIGatewayService) buildOpenAIAlphaSearchRequest(ctx context.Context
 
 	account.ApplyHeaderOverrides(req.Context(), req.Header)
 	stripOpenAIAlphaSearchResponsesHeaders(req.Header)
+	account.reconcileHeaderOverrideReportedHeaders(req.Context(), req.Header)
 	return req, nil
 }
 
@@ -475,7 +476,8 @@ func stripOpenAIAlphaSearchResponsesHeaders(headers http.Header) {
 		"X-Codex-Turn-State",
 		responsesLiteHeaderKey,
 	} {
-		headers.Del(key)
+		// 账号规则会按线上大小写直接写入，需同时清除小写键和 Go 规范键。
+		deleteHeaderAllForms(headers, strings.ToLower(key))
 	}
 }
 

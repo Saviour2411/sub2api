@@ -97,7 +97,7 @@ describe('OpsErrorDetailModal', () => {
           account_id: 5,
           account_name: 'relay-a',
           upstream_status_code: 400,
-          reported_headers: { 'x-gateway-user-id': '7' }
+          reported_headers: { 'x-gateway-user-id': ['7', '31', '7'] }
         }
       ])
     })
@@ -111,7 +111,14 @@ describe('OpsErrorDetailModal', () => {
     const section = wrapper.get('[data-testid="error-detail-reported-headers"]')
     expect(section.text()).toContain('relay-a')
     expect(section.text()).toContain('x-gateway-user-id')
-    await section.get('button').trigger('click')
+    const buttons = section.findAll('button')
+    expect(buttons).toHaveLength(3)
+    await buttons[1].trigger('click')
+    expect(mocks.copyToClipboard).toHaveBeenLastCalledWith(
+      'x-gateway-user-id: 31',
+      'admin.ops.errorDetail.reportedHeaders.copied'
+    )
+    await buttons[2].trigger('click')
     expect(mocks.copyToClipboard).toHaveBeenCalledWith(
       'x-gateway-user-id: 7',
       'admin.ops.errorDetail.reportedHeaders.copied'

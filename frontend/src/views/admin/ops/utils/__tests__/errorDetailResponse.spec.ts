@@ -162,4 +162,24 @@ describe('extractReportedHeaderGroups', () => {
     expect(extractReportedHeaderGroups('{"a":1}')).toEqual([])
     expect(extractReportedHeaderGroups('[{"account_id":1,"reported_headers":[]},null]')).toEqual([])
   })
+
+  it('keeps repeated header values as separate ordered entries', async () => {
+    const { extractReportedHeaderGroups } = await import('../errorDetailResponse')
+    expect(extractReportedHeaderGroups(JSON.stringify([
+      {
+        account_id: 9,
+        reported_headers: { 'x-user': ['7', '8'], 'x-trace': ['a', 'a'] }
+      }
+    ]))).toMatchObject([
+      {
+        accountId: 9,
+        headers: [
+          { name: 'x-trace', value: 'a', index: 0 },
+          { name: 'x-trace', value: 'a', index: 1 },
+          { name: 'x-user', value: '7', index: 0 },
+          { name: 'x-user', value: '8', index: 1 }
+        ]
+      }
+    ])
+  })
 })

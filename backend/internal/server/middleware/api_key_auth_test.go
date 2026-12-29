@@ -393,14 +393,14 @@ func TestAPIKeyAuthSetsGroupContext(t *testing.T) {
 			Type:     service.AccountTypeAPIKey,
 			Credentials: map[string]any{
 				"header_override_enabled": true,
-				"header_overrides": map[string]any{
-					"x-identity": "{{user_id}}/{{api_key_id}}/{{group_id}}",
+				"header_override_rules": []any{
+					map[string]any{"name": "x-identity", "value": "{{user_id}}/{{api_key_id}}/{{group_id}}", "mode": "append"},
 				},
 			},
 		}
 		upstreamHeaders := http.Header{}
 		account.ApplyHeaderOverrides(c.Request.Context(), upstreamHeaders)
-		if got := upstreamHeaders["x-identity"]; len(got) != 1 || got[0] != "7/100/101" {
+		if got := upstreamHeaders["x-identity"]; len(got) != 3 || got[0] != "prior" || got[1] != "prior" || got[2] != "7/100/101" {
 			c.JSON(http.StatusInternalServerError, gin.H{"ok": false, "identity": got})
 			return
 		}
@@ -410,6 +410,8 @@ func TestAPIKeyAuthSetsGroupContext(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/t", nil)
 	req.Header.Set("x-api-key", apiKey.Key)
+	req.Header.Add("X-Identity", "prior")
+	req.Header.Add("X-Identity", "prior")
 	router.ServeHTTP(w, req)
 
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())

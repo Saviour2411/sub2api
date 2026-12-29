@@ -43,10 +43,14 @@ export function applyAntigravityProjectID(
 
 export const HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY = 'header_override_enabled'
 export const HEADER_OVERRIDES_CREDENTIAL_KEY = 'header_overrides'
+export const HEADER_OVERRIDE_RULES_CREDENTIAL_KEY = 'header_override_rules'
+
+export type HeaderOverrideMode = 'replace' | 'append'
 
 export interface HeaderOverrideRow {
   name: string
   value: string
+  mode?: HeaderOverrideMode
 }
 
 /** 请求头覆写资格（与后端 IsHeaderOverrideEligible 保持一致） */
@@ -93,6 +97,23 @@ const HEADER_OVERRIDE_BLOCKED_NAMES = new Set([
   'x-client-request-id',
   'x-grok-conv-id'
 ])
+
+/** 协议和会话头由网关按单值处理，与后端 headerOverrideAppendBlockedNames 保持一致。 */
+const HEADER_OVERRIDE_REPLACE_ONLY = new Set([
+  'user-agent',
+  'anthropic-beta',
+  'openai-beta',
+  'originator',
+  'x-codex-beta-features',
+  'x-codex-routing-hint',
+  'x-opencode-session',
+  'commandcode-session-id'
+])
+
+export function isHeaderAppendAllowed(name: string): boolean {
+  const lower = name.trim().toLowerCase()
+  return !HEADER_OVERRIDE_BLOCKED_NAMES.has(lower) && !HEADER_OVERRIDE_REPLACE_ONLY.has(lower)
+}
 
 /** RFC 7230 token：合法的 HTTP header 名称字符集 */
 const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
@@ -174,7 +195,8 @@ export function parseHeaderOverrideTemplate(value: string): HeaderOverrideTempla
 export type HeaderOverrideRowError =
   | 'invalidName'
   | 'blockedName'
-  | 'duplicateName'
+  | 'appendNotAllowed'
+  | 'invalidModeOrder'
   | 'invalidValue'
   | 'invalidVariable'
   | 'variableNotAllowed'
@@ -187,7 +209,7 @@ export interface HeaderOverrideValidationOptions {
 /**
  * 逐行校验，返回与 rows 等长的错误数组（无错误为 null）。
  * 名称为空但值非空 / 名称非法 → invalidName；禁止覆写 → blockedName；
- * 大小写不敏感重名 → duplicateName（后出现的行）；值含控制字符或超长 → invalidValue；
+ * 同名首行之后只允许追加，特殊协议头只允许覆盖。
  * 变量写法或变量名不对 → invalidVariable；账号类型不支持变量 → variableNotAllowed。
  */
 export function getHeaderOverrideRowErrors(
@@ -205,7 +227,9 @@ export function getHeaderOverrideRowErrors(
     }
     const lower = name.toLowerCase()
     if (HEADER_OVERRIDE_BLOCKED_NAMES.has(lower)) return 'blockedName'
-    if (seen.has(lower)) return 'duplicateName'
+    const append = row.mode === 'append'
+    if (append && !isHeaderAppendAllowed(lower)) return 'appendNotAllowed'
+    if (seen.has(lower) && !append) return 'invalidModeOrder'
     seen.add(lower)
     if (
       HEADER_VALUE_INVALID_PATTERN.test(value) ||
@@ -233,15 +257,39 @@ export function validateHeaderOverrideRows(
   return null
 }
 
-/** 行数组 → credentials 存储对象（名称小写化，丢弃空行） */
+/** 规范化规则，保留每行的动作、顺序和重复值。 */
+export function buildHeaderOverrideRules(rows: HeaderOverrideRow[]): Required<HeaderOverrideRow>[] {
+  return rows
+    .filter((row) => row.name.trim())
+    .map((row) => ({
+      name: row.name.trim().toLowerCase(),
+      value: row.value.trim(),
+      mode: row.mode ?? 'replace'
+    }))
+}
+
+/** 旧版实例只读取每个名称的首条覆盖值，追加项不写入兼容对象。 */
 export function buildHeaderOverridesObject(rows: HeaderOverrideRow[]): Record<string, string> {
-  const result: Record<string, string> = {}
+  const projection: Record<string, string> = Object.create(null)
   for (const row of rows) {
     const name = row.name.trim().toLowerCase()
-    if (!name) continue
-    result[name] = row.value.trim()
+    if (name && row.mode !== 'append' && !(name in projection)) projection[name] = row.value.trim()
   }
-  return result
+  return projection
+}
+
+/** 数组必须显式声明动作。格式错误时整份拒绝，避免误把追加转换成覆盖。 */
+export function splitHeaderOverrideRules(raw: unknown): HeaderOverrideRow[] | null {
+  if (!Array.isArray(raw)) return null
+  const rows: HeaderOverrideRow[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return null
+    const { name, value, mode } = item
+    if (typeof name !== 'string' || typeof value !== 'string') return null
+    if (mode !== 'replace' && mode !== 'append') return null
+    rows.push({ name: name.trim(), value: value.trim(), mode })
+  }
+  return rows
 }
 
 /** credentials 存储对象 → 行数组（按名称排序保证稳定展示） */
@@ -249,14 +297,13 @@ export function splitHeaderOverridesObject(record: unknown): HeaderOverrideRow[]
   if (!record || typeof record !== 'object' || Array.isArray(record)) return []
   return Object.entries(record as Record<string, unknown>)
     .filter(([, value]) => typeof value === 'string')
-    .map(([name, value]) => ({ name, value: value as string }))
+    .map(([name, value]) => ({ name, value: value as string, mode: 'replace' as const }))
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
 /**
  * 解析粘贴的 JSON 文本为请求头覆写行。
- * 仅接受扁平 JSON 对象；值允许 string/number/boolean（统一转字符串），
- * 其余类型或非对象输入返回 null 表示格式非法。键为空白的条目直接丢弃。
+ * 规则数组保留顺序，旧扁平对象按名称排序后转成覆盖行。
  */
 export function parseHeaderOverridesJson(text: string): HeaderOverrideRow[] | null {
   let parsed: unknown
@@ -265,7 +312,8 @@ export function parseHeaderOverridesJson(text: string): HeaderOverrideRow[] | nu
   } catch {
     return null
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+  if (Array.isArray(parsed)) return splitHeaderOverrideRules(parsed)
+  if (!parsed || typeof parsed !== 'object') return null
   const rows: HeaderOverrideRow[] = []
   for (const [rawName, rawValue] of Object.entries(parsed as Record<string, unknown>)) {
     const name = rawName.trim()
@@ -277,20 +325,14 @@ export function parseHeaderOverridesJson(text: string): HeaderOverrideRow[] | nu
     ) {
       return null
     }
-    rows.push({ name, value: String(rawValue).trim() })
+    rows.push({ name, value: String(rawValue).trim(), mode: 'replace' })
   }
   return rows.sort((a, b) => a.name.localeCompare(b.name))
 }
 
 /** 请求头覆写行 → 便于迁移/备份的 JSON 文本（跳过名称为空的占位行） */
 export function serializeHeaderOverrideRows(rows: HeaderOverrideRow[]): string {
-  const record: Record<string, string> = {}
-  for (const row of rows) {
-    const name = row.name.trim()
-    if (!name) continue
-    record[name] = row.value.trim()
-  }
-  return JSON.stringify(record, null, 2)
+  return JSON.stringify(buildHeaderOverrideRules(rows), null, 2)
 }
 
 // ========== Grok 自定义转发地址（base_url 仅改写转发端点，凭证生命周期不受影响） ==========
@@ -719,20 +761,23 @@ export function cnBalanceCellVisible(account: CNUsageCellAccount): boolean {
 
 /**
  * 将请求头覆写写入 credentials。
- * create 模式：关闭时不写入任何字段；edit 模式：关闭时删除字段（全量替换语义）。
+ * 单账号编辑为全量替换。批量关闭须发送显式清空标记，以兼容旧版合并逻辑。
  */
 export function applyHeaderOverride(
   credentials: Record<string, unknown>,
   enabled: boolean,
   rows: HeaderOverrideRow[],
-  mode: 'create' | 'edit'
+  mode: 'create' | 'edit' | 'bulk'
 ): void {
-  if (enabled) {
-    credentials[HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY] = true
-    credentials[HEADER_OVERRIDES_CREDENTIAL_KEY] = buildHeaderOverridesObject(rows)
+  if (enabled || mode === 'bulk') {
+    const rules = enabled ? buildHeaderOverrideRules(rows) : []
+    credentials[HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY] = enabled
+    credentials[HEADER_OVERRIDE_RULES_CREDENTIAL_KEY] = rules
+    credentials[HEADER_OVERRIDES_CREDENTIAL_KEY] = buildHeaderOverridesObject(rules)
   } else if (mode === 'edit') {
     delete credentials[HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY]
     delete credentials[HEADER_OVERRIDES_CREDENTIAL_KEY]
+    delete credentials[HEADER_OVERRIDE_RULES_CREDENTIAL_KEY]
   }
 }
 

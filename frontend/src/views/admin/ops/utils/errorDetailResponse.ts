@@ -95,7 +95,7 @@ export interface ReportedHeaderGroup {
   key: string
   accountId: number | null
   accountName: string
-  headers: Array<{ name: string; value: string }>
+  headers: Array<{ name: string; value: string; index?: number }>
 }
 
 /**
@@ -121,9 +121,16 @@ export function extractReportedHeaderGroups(
     const reported = raw?.reported_headers
     if (!raw || !reported || typeof reported !== 'object' || Array.isArray(reported)) continue
     const headers = Object.entries(reported)
-      .filter(([name, value]) => !!name && typeof value === 'string' && value !== '')
-      .map(([name, value]) => ({ name, value }))
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .flatMap(([name, rawValue]) => {
+        if (!name) return []
+        const values = Array.isArray(rawValue)
+          ? rawValue.filter((value): value is string => typeof value === 'string' && value !== '')
+          : typeof rawValue === 'string' && rawValue !== ''
+            ? [rawValue]
+            : []
+        return values.map((value, index) => (values.length > 1 ? { name, value, index } : { name, value }))
+      })
+      .sort((a, b) => a.name.localeCompare(b.name) || (a.index ?? 0) - (b.index ?? 0))
     if (!headers.length) continue
     const accountId = typeof raw.account_id === 'number' && raw.account_id > 0 ? raw.account_id : null
     const key = JSON.stringify([accountId, headers])

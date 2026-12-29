@@ -235,6 +235,37 @@ describe('BulkEditAccountModal', () => {
     expect(wrapper.find('#bulk-edit-header-override-enabled').exists()).toBe(false)
   })
 
+  it('批量开启时保存同名变量和旧版覆盖投影', async () => {
+    const wrapper = mountModal({ selectedPlatforms: ['openai'] })
+    await wrapper.get('#bulk-edit-header-override-enabled').setValue(true)
+    await wrapper.get('#bulk-edit-header-override-body > button').trigger('click')
+    const variable = wrapper.get('[data-testid="header-override-variable-user_id"]')
+    await variable.trigger('click')
+    await variable.trigger('click')
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+      credentials: {
+        header_override_enabled: true,
+        header_override_rules: [
+          { name: 'x-gateway-user-id', value: '{{user_id}}', mode: 'replace' },
+          { name: 'x-gateway-user-id', value: '{{user_id}}', mode: 'append' }
+        ],
+        header_overrides: { 'x-gateway-user-id': '{{user_id}}' }
+      }
+    })
+  })
+
+  it('批量关闭时显式清空两种格式', async () => {
+    const wrapper = mountModal({ selectedPlatforms: ['openai'] })
+    await wrapper.get('#bulk-edit-header-override-enabled').setValue(true)
+    await wrapper.get('#bulk-edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(adminAPI.accounts.bulkUpdate).toHaveBeenCalledWith([1, 2], {
+      credentials: { header_override_enabled: false, header_override_rules: [], header_overrides: {} }
+    })
+  })
+
   it('全部目标为 Grok OAuth 时，第三方 base_url 正常提交', async () => {
     const wrapper = mountModal({
       selectedPlatforms: ['grok'],
