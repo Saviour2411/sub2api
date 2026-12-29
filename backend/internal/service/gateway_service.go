@@ -749,6 +749,7 @@ type ClaudeUsage struct {
 	cacheCreationInputTokensFromDetails bool
 	promptTotalTokens                   int
 	promptTotalPresent                  bool
+	compaction                          *UsageTokens // 已计入各字段的压缩快照，仅在有压缩用量时保留
 }
 
 // ForwardResult 转发结果

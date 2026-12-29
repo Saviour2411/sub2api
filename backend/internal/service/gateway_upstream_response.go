@@ -1348,6 +1348,7 @@ func (s *GatewayService) parseSSEUsage(data string, usage *ClaudeUsage) {
 }
 
 type sseUsagePatch struct {
+	compaction               *UsageTokens
 	promptTokens             int
 	promptCacheMissTokens    *int
 	inputTokens              int
@@ -1451,7 +1452,7 @@ func (s *GatewayService) extractSSEUsagePatch(event map[string]any) *sseUsagePat
 }
 
 func extractAnthropicPromptPatch(usageObj map[string]any) *sseUsagePatch {
-	patch := &sseUsagePatch{}
+	patch := &sseUsagePatch{compaction: anthropicCompactionFromMap(usageObj)}
 	patch.promptTokens, _ = parseSSEUsageInt(usageObj["prompt_tokens"])
 	if value, ok := parseSSEUsageInt(usageObj["prompt_cache_miss_tokens"]); ok {
 		patch.promptCacheMissTokens = &value
@@ -1477,6 +1478,7 @@ func mergeSSEUsagePatch(usage *ClaudeUsage, patch *sseUsagePatch) {
 		return
 	}
 
+	usage.removeCompaction()
 	if patch.hasInputTokens {
 		usage.InputTokens = patch.inputTokens
 	}
@@ -1502,6 +1504,7 @@ func mergeSSEUsagePatch(usage *ClaudeUsage, patch *sseUsagePatch) {
 		usage.cacheCreationInputTokensFromDetails = true
 	}
 	normalizeAnthropicPromptTotal(usage, patch.promptTokens, patch.promptCacheMissTokens)
+	usage.includeCompaction(patch.compaction)
 }
 
 func parseSSEUsageInt(value any) (int, bool) {
@@ -1617,9 +1620,9 @@ func (s *GatewayService) handleNonStreamingResponse(ctx context.Context, resp *h
 		return nil, fmt.Errorf("parse response: %w", err)
 	}
 
-	mergeRawAnthropicCacheCreationUsage(gjson.GetBytes(body, "usage"), &response.Usage)
-	normalizeAnthropicCompatiblePromptUsage(gjson.GetBytes(body, "usage"), &response.Usage)
-	MarkClaudeRefusalPayload(c, claudeAccountPlatform(account), body, &response.Usage)
+	usageNode := gjson.GetBytes(body, "usage")
+	mergeRawAnthropicCacheCreationUsage(usageNode, &response.Usage)
+	normalizeAnthropicCompatiblePromptUsage(usageNode, &response.Usage)
 
 	// 兼容 Kimi cached_tokens → cache_read_input_tokens
 	if response.Usage.CacheReadInputTokens == 0 {
@@ -1645,6 +1648,10 @@ func (s *GatewayService) handleNonStreamingResponse(ctx context.Context, resp *h
 			}
 		}
 	}
+
+	// 压缩用量仅用于结算，保留客户端收到的顶层 usage 和迭代明细。
+	response.Usage.includeCompaction(anthropicCompactionTokens(usageNode.Get("iterations")))
+	MarkClaudeRefusalPayload(c, claudeAccountPlatform(account), body, &response.Usage)
 
 	// 如果有模型映射，替换响应中的model字段
 	if originalModel != mappedModel {

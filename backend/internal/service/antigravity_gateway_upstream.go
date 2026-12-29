@@ -365,6 +365,7 @@ func (s *AntigravityGatewayService) extractSSEUsage(line string, usage *ClaudeUs
 	if u == nil {
 		return
 	}
+	usage.removeCompaction()
 	if v, ok := u["input_tokens"].(float64); ok && int(v) > 0 {
 		usage.InputTokens = int(v)
 	}
@@ -377,6 +378,7 @@ func (s *AntigravityGatewayService) extractSSEUsage(line string, usage *ClaudeUs
 	if v, ok := u["cache_creation_input_tokens"].(float64); ok && (int(v) > 0 || usage.CacheCreationInputTokens <= 0) {
 		usage.CacheCreationInputTokens = int(v)
 		usage.cacheCreationInputTokensPresent = true
+		usage.cacheCreationInputTokensFromDetails = false
 	}
 	// 解析嵌套的 cache_creation 对象中的 5m/1h 明细
 	if cc, ok := u["cache_creation"].(map[string]any); ok {
@@ -387,6 +389,7 @@ func (s *AntigravityGatewayService) extractSSEUsage(line string, usage *ClaudeUs
 			usage.CacheCreation1hTokens = int(v)
 		}
 	}
+	usage.includeCompaction(anthropicCompactionFromMap(u))
 }
 
 // extractClaudeUsage 从非流式 Claude 响应提取 usage
@@ -419,6 +422,7 @@ func (s *AntigravityGatewayService) extractClaudeUsage(body []byte) *ClaudeUsage
 				usage.CacheCreation1hTokens = int(v)
 			}
 		}
+		usage.includeCompaction(anthropicCompactionFromMap(u))
 	}
 	return usage
 }
