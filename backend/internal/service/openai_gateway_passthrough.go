@@ -799,6 +799,7 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 	if err := applyMappedGPT55LiteCompatibility(req, account, body); err != nil {
 		return nil, err
 	}
+	account.reconcileHeaderOverrideReportedHeaders(req.Context(), req.Header)
 	return req, nil
 }
 

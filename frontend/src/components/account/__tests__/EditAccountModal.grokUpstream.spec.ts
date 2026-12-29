@@ -333,6 +333,24 @@ describe('EditAccountModal Grok OAuth upstream config', () => {
     expect(payload?.credentials?.base_url).toBe('https://my-relay.example.com')
   })
 
+  it.each([
+    { rules: [] },
+    { rules: [{ name: 'x-trace', value: 'one', mode: 'append' }, { name: 'x-trace', value: 'one', mode: 'append' }] }
+  ])('编辑时优先读取规则数组，包含空数组 $rules', async ({ rules }) => {
+    const account = buildGrokOAuthAccount({
+      header_override_enabled: true,
+      header_override_rules: rules,
+      header_overrides: { 'x-stale': 'old' }
+    })
+    updateAccountMock.mockResolvedValue(account)
+    const wrapper = mountModal(account)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await vi.waitFor(() => expect(updateAccountMock).toHaveBeenCalledTimes(1))
+    const credentials = updateAccountMock.mock.calls[0]?.[1]?.credentials
+    expect(credentials?.header_override_rules).toEqual(rules)
+    expect(credentials?.header_overrides).toEqual({})
+  })
+
   it('keeps stored header overrides intact on an untouched save', async () => {
     const account = buildGrokOAuthAccount({
       header_override_enabled: true,

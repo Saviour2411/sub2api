@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest'
 import {
   ANTIGRAVITY_PROJECT_ID_CREDENTIAL_KEY,
   HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY,
+  HEADER_OVERRIDE_RULES_CREDENTIAL_KEY,
   HEADER_OVERRIDES_CREDENTIAL_KEY,
   OPENCODE_GO_PROTOCOL_RULES_KEY,
   applyAntigravityProjectID,
@@ -217,21 +218,24 @@ describe('parseHeaderOverridesJson', () => {
     expect(
       parseHeaderOverridesJson('{"User-Agent": " my-client/1.0 ", "x-num": 3, "x-flag": true}')
     ).toEqual([
-      { name: 'User-Agent', value: 'my-client/1.0' },
-      { name: 'x-flag', value: 'true' },
-      { name: 'x-num', value: '3' }
+      { name: 'User-Agent', value: 'my-client/1.0', mode: 'replace' },
+      { name: 'x-flag', value: 'true', mode: 'replace' },
+      { name: 'x-num', value: '3', mode: 'replace' }
     ])
   })
 
   it('drops entries with blank names', () => {
     expect(parseHeaderOverridesJson('{"  ": "v", "x-app": "cli"}')).toEqual([
-      { name: 'x-app', value: 'cli' }
+      { name: 'x-app', value: 'cli', mode: 'replace' }
     ])
   })
 
-  it('rejects invalid JSON, arrays, primitives and nested values', () => {
+  it('拒绝无效规则、非字符串值、未知动作和嵌套对象', () => {
     expect(parseHeaderOverridesJson('not json')).toBeNull()
     expect(parseHeaderOverridesJson('[1,2]')).toBeNull()
+    expect(parseHeaderOverridesJson('[{"name":"x","value":"a"}]')).toBeNull()
+    expect(parseHeaderOverridesJson('[{"name":"x","value":"a","mode":"other"}]')).toBeNull()
+    expect(parseHeaderOverridesJson('[{"name":"x","value":2,"mode":"append"}]')).toBeNull()
     expect(parseHeaderOverridesJson('"str"')).toBeNull()
     expect(parseHeaderOverridesJson('null')).toBeNull()
     expect(parseHeaderOverridesJson('{"a": {"b": 1}}')).toBeNull()
@@ -250,13 +254,18 @@ describe('serializeHeaderOverrideRows', () => {
       { name: '', value: 'ignored' },
       { name: 'x-app', value: '' }
     ])
-    expect(JSON.parse(text)).toEqual({ 'user-agent': 'my-client/1.0', 'x-app': '' })
+    expect(JSON.parse(text)).toEqual([
+      { name: 'user-agent', value: 'my-client/1.0', mode: 'replace' },
+      { name: 'x-app', value: '', mode: 'replace' }
+    ])
   })
 
   it('round-trips with parseHeaderOverridesJson', () => {
     const rows = [
-      { name: 'a-header', value: '1' },
-      { name: 'b-header', value: '2' }
+      { name: 'a-header', value: '1', mode: 'replace' as const },
+      { name: 'b-header', value: '2', mode: 'append' as const },
+      { name: 'a-header', value: '1', mode: 'append' as const },
+      { name: 'a-header', value: '{{api_key_id}}', mode: 'append' as const }
     ]
     expect(parseHeaderOverridesJson(serializeHeaderOverrideRows(rows))).toEqual(rows)
   })
@@ -344,13 +353,28 @@ describe('validateHeaderOverrideRows', () => {
     expect(validateHeaderOverrideRows([{ name: 'x-goog-api-key', value: '' }])).toBe('blockedName')
   })
 
-  it('rejects duplicate names case-insensitively', () => {
+  it('同名后续行只可追加，名称不区分大小写', () => {
+    expect(validateHeaderOverrideRows([
+      { name: 'X-A', value: 'a', mode: 'append' },
+      { name: 'X-B', value: 'b', mode: 'replace' },
+      { name: 'x-a', value: 'a', mode: 'append' }
+    ])).toBeNull()
+    expect(validateHeaderOverrideRows([
+      { name: 'X-A', value: 'a', mode: 'append' },
+      { name: 'X-B', value: 'b', mode: 'replace' },
+      { name: 'x-a', value: 'a', mode: 'replace' }
+    ])).toBe('invalidModeOrder')
     expect(
       validateHeaderOverrideRows([
         { name: 'User-Agent', value: 'a' },
         { name: 'user-agent', value: 'b' }
       ])
-    ).toBe('duplicateName')
+    ).toBe('invalidModeOrder')
+  })
+
+  it.each(['User-Agent', 'Anthropic-Beta', 'OpenAI-Beta', 'Originator', 'X-Codex-Beta-Features', 'X-OpenCode-Session', 'CommandCode-Session-Id', 'X-Codex-Routing-Hint'])('%s 只支持覆盖', (name) => {
+    expect(validateHeaderOverrideRows([{ name, value: 'abc', mode: 'append' }])).toBe('appendNotAllowed')
+    expect(validateHeaderOverrideRows([{ name, value: 'abc', mode: 'replace' }])).toBeNull()
   })
 })
 
@@ -369,8 +393,8 @@ describe('buildHeaderOverridesObject / splitHeaderOverridesObject', () => {
     expect(
       splitHeaderOverridesObject({ 'x-app': 'cli', 'user-agent': 'ua', bogus: 42 })
     ).toEqual([
-      { name: 'user-agent', value: 'ua' },
-      { name: 'x-app', value: 'cli' }
+      { name: 'user-agent', value: 'ua', mode: 'replace' },
+      { name: 'x-app', value: 'cli', mode: 'replace' }
     ])
     expect(splitHeaderOverridesObject(null)).toEqual([])
     expect(splitHeaderOverridesObject(['a'])).toEqual([])
@@ -379,14 +403,29 @@ describe('buildHeaderOverridesObject / splitHeaderOverridesObject', () => {
 
   it('roundtrips through build and split', () => {
     const rows = [
-      { name: 'user-agent', value: 'ua' },
-      { name: 'x-app', value: 'cli' }
+      { name: 'user-agent', value: 'ua', mode: 'replace' as const },
+      { name: 'x-app', value: 'cli', mode: 'replace' as const }
     ]
     expect(splitHeaderOverridesObject(buildHeaderOverridesObject(rows))).toEqual(rows)
   })
 })
 
 describe('applyHeaderOverride', () => {
+  it.each(['create', 'edit', 'bulk'] as const)('%s 保存有序规则并且只投影覆盖项', (mode) => {
+    const creds: Record<string, unknown> = { header_overrides: { stale: 'old' } }
+    applyHeaderOverride(creds, true, [
+      { name: ' X-T ', value: ' one ', mode: 'replace' },
+      { name: 'x-id', value: '{{user_id}}', mode: 'append' },
+      { name: 'x-t', value: 'one', mode: 'append' }
+    ], mode)
+    expect(creds[HEADER_OVERRIDE_RULES_CREDENTIAL_KEY]).toEqual([
+      { name: 'x-t', value: 'one', mode: 'replace' },
+      { name: 'x-id', value: '{{user_id}}', mode: 'append' },
+      { name: 'x-t', value: 'one', mode: 'append' }
+    ])
+    expect(creds[HEADER_OVERRIDES_CREDENTIAL_KEY]).toEqual({ 'x-t': 'one' })
+  })
+
   it('create + enabled: writes enabled flag and overrides object', () => {
     const creds: Record<string, unknown> = { api_key: 'sk' }
     applyHeaderOverride(creds, true, [{ name: 'User-Agent', value: 'ua' }], 'create')
@@ -405,9 +444,11 @@ describe('applyHeaderOverride', () => {
     const creds: Record<string, unknown> = {
       api_key: 'sk',
       [HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY]: true,
+      [HEADER_OVERRIDE_RULES_CREDENTIAL_KEY]: [{ name: 'x', value: 'v', mode: 'append' }],
       [HEADER_OVERRIDES_CREDENTIAL_KEY]: { 'user-agent': 'ua' }
     }
     applyHeaderOverride(creds, false, [], 'edit')
+    expect(HEADER_OVERRIDE_RULES_CREDENTIAL_KEY in creds).toBe(false)
     expect(HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY in creds).toBe(false)
     expect(HEADER_OVERRIDES_CREDENTIAL_KEY in creds).toBe(false)
     expect(creds.api_key).toBe('sk')
@@ -622,7 +663,7 @@ describe('header override variables', () => {
         { name: '', value: '' },
         { name: '', value: 'orphan' }
       ])
-    ).toEqual([null, 'invalidVariable', 'duplicateName', 'blockedName', null, 'invalidName'])
+    ).toEqual([null, 'invalidVariable', 'invalidModeOrder', 'blockedName', null, 'invalidName'])
   })
 
   it('rejects variables on accounts that cannot report identity', () => {

@@ -1,11 +1,23 @@
 <template>
   <div v-if="rows.length > 0" class="space-y-2">
     <div v-for="(row, index) in rows" :key="getHeaderOverrideRowKey(row)">
-      <div class="flex items-center gap-2">
+      <div class="grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[6rem_minmax(0,1fr)_minmax(0,1.2fr)_auto]">
+        <select
+          v-model="row.mode"
+          class="input min-w-0 px-2"
+          :class="isModeError(rowErrors[index]) ? errorInputClass : ''"
+          :aria-invalid="isModeError(rowErrors[index])"
+          :aria-label="t('admin.accounts.headerOverride.modeLabel')"
+          data-testid="header-override-mode"
+        >
+          <option value="replace" :disabled="hasEarlierName(row, index)">{{ t('admin.accounts.headerOverride.modeReplace') }}</option>
+          <option value="append" :disabled="!isHeaderAppendAllowed(row.name)">{{ t('admin.accounts.headerOverride.modeAppend') }}</option>
+        </select>
         <input
           v-model="row.name"
           type="text"
-          class="input flex-1"
+          class="input min-w-0"
+          :aria-label="t('admin.accounts.headerOverride.namePlaceholder')"
           :class="isNameError(rowErrors[index]) ? errorInputClass : ''"
           :placeholder="t('admin.accounts.headerOverride.namePlaceholder')"
           :aria-invalid="isNameError(rowErrors[index])"
@@ -15,7 +27,8 @@
         <input
           v-model="row.value"
           type="text"
-          class="input flex-1"
+          class="input col-span-3 min-w-0 sm:col-span-1"
+          :aria-label="t('admin.accounts.headerOverride.valuePlaceholder')"
           :class="[
             isValueError(rowErrors[index]) ? errorInputClass : '',
             hasVariable(row) ? 'font-mono text-[13px]' : ''
@@ -29,7 +42,7 @@
         />
         <button
           type="button"
-          class="rounded-lg p-2 text-red-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20"
+          class="col-start-3 row-start-1 rounded-lg p-2 text-red-500 sm:col-start-4 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20"
           :aria-label="t('admin.accounts.headerOverride.removeRow')"
           :title="t('admin.accounts.headerOverride.removeRow')"
           @click="removeRow(index)"
@@ -157,6 +170,9 @@
   <p class="text-xs text-gray-500 dark:text-gray-400">
     {{ t('admin.accounts.headerOverride.emptyValueHint') }}
   </p>
+  <p class="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
+    {{ t('admin.accounts.headerOverride.appendSafetyHint') }}
+  </p>
 </template>
 
 <script setup lang="ts">
@@ -170,6 +186,7 @@ import {
   getHeaderOverrideRowErrors,
   headerOverrideHasVariable,
   headerOverrideVariableToken,
+  isHeaderAppendAllowed,
   parseHeaderOverrideTemplate,
   type HeaderOverrideRow,
   type HeaderOverrideRowError,
@@ -216,16 +233,17 @@ const rowErrors = computed(() =>
   )
 )
 
-const NAME_ERRORS: ReadonlySet<HeaderOverrideRowError> = new Set([
-  'invalidName',
-  'blockedName',
-  'duplicateName'
-])
+const hasEarlierName = (row: HeaderOverrideRow, index: number): boolean => {
+  const name = row.name.trim().toLowerCase()
+  return !!name && props.rows.some((other, i) => i < index && other.name.trim().toLowerCase() === name)
+}
 
 const isNameError = (error: HeaderOverrideRowError | null): boolean =>
-  error !== null && NAME_ERRORS.has(error)
+  error === 'invalidName' || error === 'blockedName'
+const isModeError = (error: HeaderOverrideRowError | null): boolean =>
+  error === 'appendNotAllowed' || error === 'invalidModeOrder'
 const isValueError = (error: HeaderOverrideRowError | null): boolean =>
-  error !== null && !NAME_ERRORS.has(error)
+  error !== null && !isNameError(error) && !isModeError(error)
 
 const hasVariable = (row: HeaderOverrideRow): boolean => headerOverrideHasVariable(row.value)
 
@@ -269,25 +287,34 @@ const insertVariable = async (variable: HeaderOverrideVariable) => {
   const input = focusedValueInput
   if (!row || !input || document.activeElement !== input || !props.rows.includes(row)) {
     // 没有正在编辑的值输入框：新增一行，带上建议的请求头名。
-    // 建议名已被占用时：同值视为已添加（连点不产生重名行），否则留空名称由管理员自行命名。
+    // 建议名已被占用时追加，允许多次上报相同变量。
     const suggested = HEADER_OVERRIDE_VARIABLE_SUGGESTED_NAMES[variable]
     const existing = props.rows.find((item) => item.name.trim().toLowerCase() === suggested)
-    if (existing?.value.trim() === token) return
-    emit('update:rows', [...props.rows, { name: existing ? '' : suggested, value: token }])
+    emit('update:rows', [
+      ...props.rows,
+      {
+        name: suggested,
+        value: token,
+        mode: existing ? 'append' : 'replace'
+      }
+    ])
     return
   }
   const current = row.value
   const start = Math.min(input.selectionStart ?? current.length, current.length)
   const end = Math.min(input.selectionEnd ?? current.length, current.length)
   row.value = current.slice(0, start) + token + current.slice(end)
-  if (!row.name.trim()) row.name = HEADER_OVERRIDE_VARIABLE_SUGGESTED_NAMES[variable]
+  if (!row.name.trim()) {
+    row.name = HEADER_OVERRIDE_VARIABLE_SUGGESTED_NAMES[variable]
+    if (hasEarlierName(row, props.rows.indexOf(row))) row.mode = 'append'
+  }
   const caret = start + token.length
   await nextTick()
   if (input.isConnected) input.setSelectionRange(caret, caret)
 }
 
 const addRow = () => {
-  emit('update:rows', [...props.rows, { name: '', value: '' }])
+  emit('update:rows', [...props.rows, { name: '', value: '', mode: 'replace' }])
 }
 
 const removeRow = (index: number) => {

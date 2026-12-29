@@ -171,7 +171,7 @@
             <div class="divide-y divide-gray-100 dark:divide-dark-700">
               <div
                 v-for="header in group.headers"
-                :key="header.name"
+                :key="`${header.name}-${header.index}`"
                 class="flex items-center gap-3 px-4 py-2"
               >
                 <span class="w-2/5 min-w-0 flex-shrink-0 break-all font-mono text-xs text-gray-500 dark:text-gray-400 sm:w-1/3">{{ header.name }}</span>

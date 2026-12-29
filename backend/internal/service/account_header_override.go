@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -10,59 +12,46 @@ import (
 	"golang.org/x/net/http/httpguts"
 )
 
-// 请求头覆写（header override）：对 Anthropic / OpenAI / Kimi / Zhipu / DeepSeek
-// 平台的 api_key 账号，以及 Grok 平台的 api_key / oauth 账号生效。
-// 管理员在账号上配置一组 header name -> value，转发到上游前用配置值覆盖同名请求头
-// （匹配不区分大小写）；value 为空的条目视为"未填写"，不参与覆盖。
+// 请求头覆写（header override）对 API Key 账号，以及 Grok 的 API Key/OAuth 账号生效。
+// header_override_rules 是规范格式，保留顺序、重复名称和每条规则的动作。
 const (
 	credKeyHeaderOverrideEnabled = "header_override_enabled"
 	credKeyHeaderOverrides       = "header_overrides"
+	credKeyHeaderOverrideRules   = "header_override_rules"
+
+	HeaderOverrideModeReplace = "replace"
+	HeaderOverrideModeAppend  = "append"
 
 	maxHeaderOverrideEntries     = 64
 	maxHeaderOverrideNameLength  = 200
 	maxHeaderOverrideValueLength = 8192
 )
 
+// HeaderOverrideRule 是一条有序的请求头规则。
+type HeaderOverrideRule struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+	Mode  string `json:"mode"`
+}
+
 // headerOverrideBlockedNames 禁止覆写的请求头（小写）。
-//   - 连接控制/逐跳头：由 HTTP 栈管理，覆写会破坏请求传输；
-//   - host/content-length：由 Go 的 Request.Host / ContentLength 字段管理，header 覆写不生效或产生冲突；
-//   - content-type：承载报文框架信息（multipart boundary 为每请求随机值），静态覆写必然与 body 不匹配；
-//   - authorization/x-api-key/cookie 等：上游认证头由账号凭据统一注入，禁止通过覆写篡改或重新引入；
-//   - accept-encoding：强制压缩会破坏网关对上游流式响应（SSE/usage）的解析；
-//   - sec-websocket-*：WebSocket 握手头由拨号器管理（OpenAI WS 模式）；
-//   - session_id/x-claude-code-session-id/x-grok-conv-id 等：逐请求会话隔离头，
-//     固定值会造成会话串扰。
 var headerOverrideBlockedNames = map[string]struct{}{
-	"host":                     {},
-	"content-length":           {},
-	"content-type":             {},
-	"transfer-encoding":        {},
-	"connection":               {},
-	"keep-alive":               {},
-	"proxy-authenticate":       {},
-	"proxy-authorization":      {},
-	"proxy-connection":         {},
-	"te":                       {},
-	"trailer":                  {},
-	"upgrade":                  {},
-	"authorization":            {},
-	"x-api-key":                {},
-	"x-goog-api-key":           {},
-	"cookie":                   {},
-	"accept-encoding":          {},
-	"sec-websocket-key":        {},
-	"sec-websocket-version":    {},
-	"sec-websocket-extensions": {},
-	"sec-websocket-protocol":   {},
-	"sec-websocket-accept":     {},
-	"session_id":               {},
-	"conversation_id":          {},
-	"x-codex-turn-state":       {},
-	"x-codex-turn-metadata":    {},
-	"chatgpt-account-id":       {},
-	"x-claude-code-session-id": {},
-	"x-client-request-id":      {},
-	"x-grok-conv-id":           {},
+	"host": {}, "content-length": {}, "content-type": {}, "transfer-encoding": {},
+	"connection": {}, "keep-alive": {}, "proxy-authenticate": {}, "proxy-authorization": {},
+	"proxy-connection": {}, "te": {}, "trailer": {}, "upgrade": {}, "authorization": {},
+	"x-api-key": {}, "x-goog-api-key": {}, "cookie": {}, "accept-encoding": {},
+	"sec-websocket-key": {}, "sec-websocket-version": {}, "sec-websocket-extensions": {},
+	"sec-websocket-protocol": {}, "sec-websocket-accept": {}, "session_id": {},
+	"conversation_id": {}, "x-codex-turn-state": {}, "x-codex-turn-metadata": {},
+	"chatgpt-account-id": {}, "x-claude-code-session-id": {}, "x-client-request-id": {},
+	"x-grok-conv-id": {},
+}
+
+// 这些协议头继续使用原来的单值覆写契约，追加会改变客户端身份配对或请求体判断。
+var headerOverrideAppendBlockedNames = map[string]struct{}{
+	"user-agent": {}, "anthropic-beta": {}, "openai-beta": {}, "originator": {},
+	"x-codex-beta-features": {}, "x-opencode-session": {}, "commandcode-session-id": {},
+	openAICodexRoutingHintHeader: {},
 }
 
 func isHeaderOverrideBlockedName(lowerName string) bool {
@@ -70,10 +59,12 @@ func isHeaderOverrideBlockedName(lowerName string) bool {
 	return blocked
 }
 
+func isHeaderOverrideAppendBlockedName(lowerName string) bool {
+	_, blocked := headerOverrideAppendBlockedNames[lowerName]
+	return blocked
+}
+
 // IsHeaderOverrideEligible 报告账号类型是否支持请求头覆写。
-// Anthropic / OpenAI / Kimi / Zhipu / DeepSeek 仅开放 api_key 账号；
-// Grok 额外开放 oauth 账号——
-// 订阅流量改发自定义转发地址时，通常需要补充中间层要求的准入头。
 func (a *Account) IsHeaderOverrideEligible() bool {
 	if a == nil {
 		return false
@@ -97,175 +88,347 @@ func (a *Account) IsHeaderOverrideEnabled() bool {
 	return ok && enabled
 }
 
-// GetHeaderOverrides 返回生效的请求头覆写表（key 统一小写）。
-// 未启用、不符合平台/类型条件或配置为空时返回 nil。
-// 空 value 的条目（模板占位）与非法/禁止的 header 名会被跳过。
-// 结果带热路径缓存（同 GetModelMapping 先例）：同一 credentials 映射在
-// 一次请求 / 一条 WS 会话内的多次调用只做一次解析与校验。
-func (a *Account) GetHeaderOverrides() map[string]string {
+// 同名规则可以交错出现。只在配置变化时分组，各组内保留原始顺序和首行动作。
+type headerOverrideGroup struct {
+	name         string
+	keepExisting bool
+	values       []string
+	hasVariable  bool
+}
+
+type headerOverrideSnapshot struct {
+	credentials uintptr
+	signature   uint64
+	legacy      bool
+	rules       []HeaderOverrideRule
+	groups      []headerOverrideGroup
+}
+
+// 只缓存 JSONB 反序列化后的两种容器。签名按行计算，可识别切片原地修改和调序，
+// 避免每次转发都重新序列化包含静态密钥的整个配置。
+func headerOverrideSignature(credentials map[string]any) (signature uint64, legacy, cacheable bool) {
+	raw, exists := credentials[credKeyHeaderOverrideRules]
+	if !exists {
+		m, ok := credentials[credKeyHeaderOverrides].(map[string]any)
+		return modelMappingSignature(m), true, ok
+	}
+	rows, ok := raw.([]any)
+	if !ok || len(rows) > maxHeaderOverrideEntries {
+		return 0, false, false
+	}
+	signature = modelMappingSignatureFNVOffset
+	for _, row := range rows {
+		entry, ok := row.(map[string]any)
+		if !ok {
+			return 0, false, false
+		}
+		signature = (signature ^ modelMappingSignature(entry)) * modelMappingSignatureFNVPrime
+	}
+	return signature, false, true
+}
+
+func (a *Account) headerOverrides() *headerOverrideSnapshot {
 	if !a.IsHeaderOverrideEnabled() {
 		return nil
 	}
-	rawMapping, rawIsAnyMap := a.Credentials[credKeyHeaderOverrides].(map[string]any)
-	if !rawIsAnyMap {
-		// 非 JSON 反序列化产物（如直接注入的 map[string]string）：直接解析，不缓存
-		return resolveHeaderOverrides(stringMappingFromRaw(a.Credentials[credKeyHeaderOverrides]))
-	}
-
-	credentialsPtr := mapPtr(a.Credentials)
-	rawPtr := mapPtr(rawMapping)
-	sig := modelMappingSignature(rawMapping)
-	mu := mappingLock(credentialsPtr)
-	mu.Lock()
-	defer mu.Unlock()
-	if c := a.headerOverrideCache; c != nil && c.credentials == credentialsPtr && c.raw == rawPtr && c.length == len(rawMapping) && c.signature == sig {
-		return c.values
-	}
-	overrides := resolveHeaderOverrides(stringMappingFromRaw(rawMapping))
-	a.headerOverrideCache = &accountMappingSnapshot{credentials: credentialsPtr, raw: rawPtr, length: len(rawMapping), signature: sig, values: overrides}
-	return overrides
-}
-
-// resolveHeaderOverrides 解析并防御性过滤原始覆写表：保存路径已做校验，
-// 这里兜底未经 Normalize 落库的数据（含名单扩充前保存的旧配置），非法条目直接跳过。
-func resolveHeaderOverrides(raw map[string]string) map[string]string {
-	if len(raw) == 0 {
-		return nil
-	}
-	result := make(map[string]string, len(raw))
-	for name, value := range raw {
-		lowerName, value, err := normalizeHeaderOverrideEntry(name, value)
-		if err != nil || lowerName == "" || value == "" {
-			continue
+	ptr := mapPtr(a.Credentials)
+	sig, legacy, cacheable := headerOverrideSignature(a.Credentials)
+	if cacheable {
+		mu := mappingLock(ptr)
+		mu.Lock()
+		defer mu.Unlock()
+		if c := a.headerOverrideCache; c != nil && c.credentials == ptr && c.legacy == legacy && c.signature == sig {
+			return c
 		}
-		result[lowerName] = value
 	}
-	if len(result) == 0 {
+	rules, _ := parseHeaderOverrideRules(a.Credentials, false)
+	snapshot := &headerOverrideSnapshot{credentials: ptr, signature: sig, legacy: legacy, rules: rules}
+	indices := make(map[string]int, len(rules))
+	for _, rule := range rules {
+		i, seen := indices[rule.Name]
+		if !seen {
+			i = len(snapshot.groups)
+			indices[rule.Name] = i
+			snapshot.groups = append(snapshot.groups, headerOverrideGroup{
+				name: rule.Name, keepExisting: rule.Mode == HeaderOverrideModeAppend,
+			})
+		}
+		if rule.Value != "" {
+			group := &snapshot.groups[i]
+			group.values = append(group.values, rule.Value)
+			group.hasVariable = group.hasVariable || headerOverrideHasVariable(rule.Value)
+		}
+	}
+	if cacheable {
+		a.headerOverrideCache = snapshot
+	}
+	return snapshot
+}
+
+// GetHeaderOverrideRules 返回副本，调用方不能修改账号的共享规则缓存。
+func (a *Account) GetHeaderOverrideRules() []HeaderOverrideRule {
+	if cached := a.headerOverrides(); cached != nil {
+		return slices.Clone(cached.rules)
+	}
+	return nil
+}
+
+// GetHeaderOverrides 只返回旧版可表达的非空覆盖项。
+func (a *Account) GetHeaderOverrides() map[string]string {
+	cached := a.headerOverrides()
+	if cached == nil {
 		return nil
 	}
-	return result
-}
-
-// HeaderOverrideValue 返回指定 header（小写名）的生效覆写值。
-// 供转发链路在 header 写入前感知覆写结果（如 anthropic-beta 需要参与 body 净化）。
-// 含变量的覆写值在此视为未覆写：它的最终值逐请求变化，不能当静态值参与 body 净化。
-func (a *Account) HeaderOverrideValue(lowerName string) (string, bool) {
-	value, ok := a.GetHeaderOverrides()[lowerName]
-	if !ok || headerOverrideHasVariable(value) {
-		return "", false
+	var values map[string]string
+	for _, rule := range cached.rules {
+		if rule.Mode == HeaderOverrideModeReplace && rule.Value != "" {
+			if values == nil {
+				values = make(map[string]string)
+			}
+			values[rule.Name] = rule.Value
+		}
 	}
-	return value, true
+	return values
 }
 
-// ApplyHeaderOverrides 将账号配置的请求头覆写应用到出站请求头。
-// 对每个覆写条目：先删除所有大小写变体（转发链路会以 wire casing 直接写入 map，
-// 可能存在非 canonical key），再按已知 wire casing 写入，避免产生重复头。
-// 账号未启用或不符合条件时为 no-op，可安全地在 OAuth/api_key 共用的构建器中调用。
-//
-// 覆写值含变量（{{user_id}} 等）时用 ctx 中的入站请求身份替换；规则见
-// account_header_override_vars.go：非 api_key 账号、或变量取不到值时，该请求头
-// 整条不发送（既有同名头照样删除，客户端无法伪造上报头）。
+// HeaderOverrideValue 供 anthropic-beta 等协议逻辑提前读取静态单值覆写。
+func (a *Account) HeaderOverrideValue(name string) (string, bool) {
+	if cached := a.headerOverrides(); cached != nil {
+		name = strings.ToLower(strings.TrimSpace(name))
+		for _, rule := range cached.rules {
+			if rule.Name == name && rule.Mode == HeaderOverrideModeReplace && rule.Value != "" && !headerOverrideHasVariable(rule.Value) {
+				return rule.Value, true
+			}
+		}
+	}
+	return "", false
+}
+
+// ApplyHeaderOverrides 以同名首行决定是否保留已有值。每组只读取一次入站头，
+// 不经过逗号拆分、拼接或配置值去重。空白占位不参与发送。
 func (a *Account) ApplyHeaderOverrides(ctx context.Context, h http.Header) {
 	if h == nil {
 		return
 	}
-	overrides := a.GetHeaderOverrides()
-	if len(overrides) == 0 {
+	cached := a.headerOverrides()
+	if cached == nil {
 		return
 	}
-	// 覆写名两两不同（大小写不敏感）且各自只操作同名键，应用顺序不影响结果。
-	// 全量 EqualFold 扫描兜底删除任意 casing 的既有键：透传链路可能保留客户端
-	// 原始 casing，非 canonical/wire casing 的键 deleteHeaderAllForms 覆盖不到。
-	for name, value := range overrides {
-		for existing := range h {
-			if strings.EqualFold(existing, name) {
-				delete(h, existing)
+	scope := headerOverrideScopeFromContext(ctx)
+	var audit map[string]headerOverrideReport
+	for _, group := range cached.groups {
+		if len(group.values) == 0 {
+			continue
+		}
+		var values, reported []string
+		if group.keepExisting {
+			values = headerValuesFold(h, group.name)
+			if scope != nil {
+				values = mergeHeaderOverrideInboundValues(values, headerValuesFold(scope.inbound, group.name))
 			}
 		}
-		if headerOverrideHasVariable(value) {
+		for _, template := range group.values {
+			if !headerOverrideHasVariable(template) {
+				values = append(values, template)
+				continue
+			}
 			if !a.supportsHeaderOverrideVariables() {
 				continue
 			}
-			expanded, loggable, ok := expandHeaderOverrideTemplate(ctx, value)
-			if !ok {
-				continue
+			value, loggable, ok := expandHeaderOverrideTemplate(ctx, template)
+			if ok {
+				values = append(values, value)
+				reported = append(reported, loggable)
 			}
-			value = expanded
-			headerOverrideScopeFromContext(ctx).record(a.ID, name, loggable)
 		}
-		h[resolveWireCasing(name)] = []string{value}
+		// 覆盖组即使全部展开失败也必须移除客户端的同名头，包括非常规大小写。
+		for existing := range h {
+			if strings.EqualFold(existing, group.name) {
+				delete(h, existing)
+			}
+		}
+		if len(values) > 0 {
+			h[resolveWireCasing(group.name)] = values
+		}
+		if len(reported) > 0 {
+			if audit == nil {
+				audit = make(map[string]headerOverrideReport)
+			}
+			audit[group.name] = headerOverrideReport{reported: reported, expected: slices.Clone(values)}
+		}
 	}
+	scope.record(a.ID, audit)
 }
 
-// NormalizeHeaderOverrideCredentials 校验并原地规范化 credentials 中的请求头覆写字段。
-// 供账号创建/更新/批量更新的保存路径调用；credentials 未携带相关字段时为 no-op。
-// 规范化内容：header 名转小写并去除首尾空白，value 去除首尾空白，丢弃名和值均为空的条目。
+// 同一客户端值可能已由白名单复制。逐个抵消已存在的次数，保留客户端真正的重复值。
+func mergeHeaderOverrideInboundValues(existing, inbound []string) []string {
+	if len(inbound) == 0 {
+		return existing
+	}
+	result := existing
+	counts := make(map[string]int, len(existing))
+	for _, value := range existing {
+		counts[value]++
+	}
+	for _, value := range inbound {
+		if counts[value] > 0 {
+			counts[value]--
+			continue
+		}
+		result = append(result, value)
+	}
+	return result
+}
+
+// NormalizeHeaderOverrideCredentials 校验规范规则，并同时写入旧对象兼容投影。
 func NormalizeHeaderOverrideCredentials(credentials map[string]any) error {
 	if credentials == nil {
 		return nil
 	}
 	if raw, ok := credentials[credKeyHeaderOverrideEnabled]; ok && raw != nil {
-		if _, isBool := raw.(bool); !isBool {
-			return infraerrors.New(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE",
-				"header_override_enabled must be a boolean")
+		enabled, isBool := raw.(bool)
+		if !isBool {
+			return infraerrors.New(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE", "header_override_enabled must be a boolean")
+		}
+		if !enabled {
+			delete(credentials, credKeyHeaderOverrideRules)
+			delete(credentials, credKeyHeaderOverrides)
+			return nil
 		}
 	}
-	raw, ok := credentials[credKeyHeaderOverrides]
-	if !ok || raw == nil {
+	if _, ok := credentials[credKeyHeaderOverrideRules]; !ok && credentials[credKeyHeaderOverrides] == nil {
 		return nil
 	}
-
-	var entries map[string]any
-	switch m := raw.(type) {
-	case map[string]any:
-		entries = m
-	case map[string]string:
-		entries = make(map[string]any, len(m))
-		for k, v := range m {
-			entries[k] = v
-		}
-	default:
-		return infraerrors.New(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE",
-			"header_overrides must be an object of header name to string value")
+	rules, err := parseHeaderOverrideRules(credentials, true)
+	if err != nil {
+		return err
 	}
-
-	if len(entries) > maxHeaderOverrideEntries {
-		return infraerrors.Newf(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE",
-			"header_overrides supports at most %d entries", maxHeaderOverrideEntries)
+	serialized := make([]any, 0, len(rules))
+	projection := make(map[string]any)
+	for _, rule := range rules {
+		serialized = append(serialized, map[string]any{"name": rule.Name, "value": rule.Value, "mode": rule.Mode})
+		if rule.Mode == HeaderOverrideModeReplace {
+			projection[rule.Name] = rule.Value
+		}
 	}
-
-	normalized := make(map[string]any, len(entries))
-	for name, rawValue := range entries {
-		value, isString := rawValue.(string)
-		if !isString {
-			return infraerrors.Newf(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE",
-				"header %q value must be a string", name)
-		}
-		lowerName, value, err := normalizeHeaderOverrideEntry(name, value)
-		if err != nil {
-			return err
-		}
-		if lowerName == "" {
-			continue // 丢弃完全为空的占位行
-		}
-		// 变量语法只在保存路径校验：应用路径必须保留模板不合法的存量条目，
-		// 由 ApplyHeaderOverrides 按"解析失败"处理（删除同名头且不发送）。
-		if err := validateHeaderOverrideTemplate(lowerName, value); err != nil {
-			return err
-		}
-		if _, dup := normalized[lowerName]; dup {
-			return infraerrors.Newf(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE",
-				"duplicate header name %q (matching is case-insensitive)", lowerName)
-		}
-		normalized[lowerName] = value
-	}
-	credentials[credKeyHeaderOverrides] = normalized
+	credentials[credKeyHeaderOverrideRules] = serialized
+	credentials[credKeyHeaderOverrides] = projection
 	return nil
 }
 
-// normalizeHeaderOverrideEntry 校验并规范化单个覆写条目，保存路径（Normalize，err → 400）
-// 与应用路径（resolveHeaderOverrides，err → 跳过）共用同一套规则，避免两处校验漂移。
-// 名和值均为空表示空占位行，返回 ("", "", nil)；空 value 的具名条目合法（模板占位）。
+// parseHeaderOverrideRules 保存时严格校验。转发时跳过非法字段，但保留无法展开的
+// 存量变量模板，让覆盖组仍然能删除客户端提供的同名值。
+func parseHeaderOverrideRules(credentials map[string]any, strict bool) ([]HeaderOverrideRule, error) {
+	raw, canonical := credentials[credKeyHeaderOverrideRules]
+	if !canonical {
+		raw = credentials[credKeyHeaderOverrides]
+	}
+	entries, err := decodeHeaderOverrideRules(raw, canonical, strict)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) > maxHeaderOverrideEntries {
+		return nil, infraerrors.Newf(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE", "请求头规则最多允许 %d 条", maxHeaderOverrideEntries)
+	}
+	seen := make(map[string]bool, len(entries))
+	rules := entries[:0]
+	for _, rule := range entries {
+		if rule.Mode != HeaderOverrideModeReplace && rule.Mode != HeaderOverrideModeAppend {
+			if strict {
+				return nil, infraerrors.New(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE", "请求头动作只能是 replace 或 append")
+			}
+			continue
+		}
+		name, value, err := normalizeHeaderOverrideEntry(rule.Name, rule.Value)
+		if err != nil {
+			if strict {
+				return nil, err
+			}
+			continue
+		}
+		switch {
+		case name == "":
+			continue
+		case rule.Mode == HeaderOverrideModeAppend && isHeaderOverrideAppendBlockedName(name):
+			err = infraerrors.Newf(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE", "请求头 %q 仅支持覆盖", name)
+		case seen[name] && rule.Mode != HeaderOverrideModeAppend:
+			err = infraerrors.Newf(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE", "请求头 %q 的后续规则只能追加", name)
+		case strict:
+			err = validateHeaderOverrideTemplate(name, value)
+		}
+		if err != nil {
+			if strict {
+				return nil, err
+			}
+			continue
+		}
+		seen[name] = true
+		rules = append(rules, HeaderOverrideRule{Name: name, Value: value, Mode: rule.Mode})
+	}
+	return rules, nil
+}
+
+func decodeHeaderOverrideRules(raw any, canonical, strict bool) ([]HeaderOverrideRule, error) {
+	if !canonical {
+		var entries map[string]any
+		switch m := raw.(type) {
+		case map[string]any:
+			entries = m
+		case map[string]string:
+			entries = make(map[string]any, len(m))
+			for k, v := range m {
+				entries[k] = v
+			}
+		case nil:
+			return nil, nil
+		default:
+			return nil, infraerrors.New(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE", "header_overrides 必须是请求头对象")
+		}
+		rules := make([]HeaderOverrideRule, 0, len(entries))
+		for _, name := range slices.Sorted(maps.Keys(entries)) {
+			value, ok := entries[name].(string)
+			if !ok {
+				if strict {
+					return nil, infraerrors.Newf(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE", "请求头 %q 的值必须为字符串", name)
+				}
+				continue
+			}
+			rules = append(rules, HeaderOverrideRule{Name: name, Value: value, Mode: HeaderOverrideModeReplace})
+		}
+		return rules, nil
+	}
+	// JSON 反序列化使用 []any，内部调用也可直接传入规则或映射切片。
+	var rows []any
+	switch v := raw.(type) {
+	case []any:
+		rows = v
+	case []HeaderOverrideRule:
+		return slices.Clone(v), nil
+	case []map[string]any:
+		rows = make([]any, len(v))
+		for i := range v {
+			rows[i] = v[i]
+		}
+	default:
+		return nil, infraerrors.New(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE", "header_override_rules 必须是规则数组")
+	}
+	rules := make([]HeaderOverrideRule, 0, len(rows))
+	for i, item := range rows {
+		entry, _ := item.(map[string]any)
+		name, nameOK := entry["name"].(string)
+		value, valueOK := entry["value"].(string)
+		mode, modeOK := entry["mode"].(string)
+		if !nameOK || !valueOK || !modeOK {
+			if strict {
+				return nil, infraerrors.Newf(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE", "第 %d 条请求头规则需要字符串 name、value 和 mode", i+1)
+			}
+			continue
+		}
+		rules = append(rules, HeaderOverrideRule{Name: name, Value: value, Mode: mode})
+	}
+	return rules, nil
+}
+
 func normalizeHeaderOverrideEntry(name, value string) (string, string, error) {
 	lowerName := strings.ToLower(strings.TrimSpace(name))
 	value = strings.TrimSpace(value)
@@ -273,28 +436,22 @@ func normalizeHeaderOverrideEntry(name, value string) (string, string, error) {
 		if value == "" {
 			return "", "", nil
 		}
-		return "", "", infraerrors.New(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE",
-			"header name must not be empty")
+		return "", "", infraerrors.New(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE", "header name must not be empty")
 	}
 	if len(lowerName) > maxHeaderOverrideNameLength {
-		return "", "", infraerrors.Newf(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE",
-			"header name %q exceeds %d characters", lowerName, maxHeaderOverrideNameLength)
+		return "", "", infraerrors.Newf(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE", "header name %q exceeds %d characters", lowerName, maxHeaderOverrideNameLength)
 	}
 	if !httpguts.ValidHeaderFieldName(lowerName) {
-		return "", "", infraerrors.Newf(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE",
-			"invalid header name %q", lowerName)
+		return "", "", infraerrors.Newf(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE", "invalid header name %q", lowerName)
 	}
 	if isHeaderOverrideBlockedName(lowerName) {
-		return "", "", infraerrors.Newf(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE",
-			"header %q is not allowed to be overridden", lowerName)
+		return "", "", infraerrors.Newf(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE", "header %q is not allowed to be overridden", lowerName)
 	}
 	if len(value) > maxHeaderOverrideValueLength {
-		return "", "", infraerrors.Newf(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE",
-			"header %q value exceeds %d characters", lowerName, maxHeaderOverrideValueLength)
+		return "", "", infraerrors.Newf(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE", "header %q value exceeds %d characters", lowerName, maxHeaderOverrideValueLength)
 	}
 	if !httpguts.ValidHeaderFieldValue(value) {
-		return "", "", infraerrors.Newf(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE",
-			"header %q has an invalid value", lowerName)
+		return "", "", infraerrors.Newf(http.StatusBadRequest, "INVALID_HEADER_OVERRIDE", "header %q has an invalid value", lowerName)
 	}
 	return lowerName, value, nil
 }

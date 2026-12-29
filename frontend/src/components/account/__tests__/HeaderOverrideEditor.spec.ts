@@ -28,21 +28,50 @@ describe('HeaderOverrideEditor', () => {
   it('adds a suggested row when no value input is being edited', async () => {
     const { wrapper, rows } = mountEditor([])
     await wrapper.get('[data-testid="header-override-variable-user_id"]').trigger('click')
-    expect(rows.value).toEqual([{ name: 'x-gateway-user-id', value: '{{user_id}}' }])
+    expect(rows.value).toEqual([{ name: 'x-gateway-user-id', value: '{{user_id}}', mode: 'replace' }])
 
-    // 连点同一个变量不产生重名行
+    // 连点同一个变量会按追加动作保留第二个值
     await wrapper.get('[data-testid="header-override-variable-user_id"]').trigger('click')
-    expect(rows.value).toHaveLength(1)
+    expect(rows.value).toEqual([
+      { name: 'x-gateway-user-id', value: '{{user_id}}', mode: 'replace' },
+      { name: 'x-gateway-user-id', value: '{{user_id}}', mode: 'append' }
+    ])
     wrapper.unmount()
   })
 
-  it('leaves the name empty when the suggested name is taken by another value', async () => {
+  it('建议的头名已有静态值时，追加变量', async () => {
     const { wrapper, rows } = mountEditor([{ name: 'X-Gateway-User-Id', value: 'fixed' }])
     await wrapper.get('[data-testid="header-override-variable-user_id"]').trigger('click')
     expect(rows.value).toEqual([
       { name: 'X-Gateway-User-Id', value: 'fixed' },
-      { name: '', value: '{{user_id}}' }
+      { name: 'x-gateway-user-id', value: '{{user_id}}', mode: 'append' }
     ])
+    wrapper.unmount()
+  })
+
+  it('首行可切换动作，后续同名行禁用覆盖，协议头禁用追加', async () => {
+    const { wrapper, rows } = mountEditor([
+      { name: 'X-Trace', value: 'a', mode: 'replace' },
+      { name: 'x-trace', value: 'b', mode: 'append' },
+      { name: 'User-Agent', value: 'ua', mode: 'replace' }
+    ])
+    const modes = wrapper.findAll('[data-testid="header-override-mode"]')
+    await modes[0].setValue('append')
+    expect(rows.value[0].mode).toBe('append')
+    expect(modes[1].get('option[value="replace"]').attributes('disabled')).toBeDefined()
+    expect(modes[2].get('option[value="append"]').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('空名称行在光标位置插入同名变量时自动使用追加', async () => {
+    const { wrapper, rows } = mountEditor([
+      { name: 'x-gateway-user-id', value: 'fixed', mode: 'replace' },
+      { name: '', value: '', mode: 'replace' }
+    ])
+    const input = wrapper.findAll('[data-testid="header-override-value"]')[1].element as HTMLInputElement
+    input.focus()
+    await wrapper.get('[data-testid="header-override-variable-user_id"]').trigger('click')
+    expect(rows.value[1]).toEqual({ name: 'x-gateway-user-id', value: '{{user_id}}', mode: 'append' })
     wrapper.unmount()
   })
 

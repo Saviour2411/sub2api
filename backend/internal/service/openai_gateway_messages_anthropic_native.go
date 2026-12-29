@@ -294,6 +294,7 @@ func (s *OpenAIGatewayService) buildNativeAnthropicUpstreamRequest(
 	filterSonnet55ToolsetBetaHeader(req.Header, body, gjson.GetBytes(body, "model").String())
 	payloads := append([][]byte{body}, sessionBodies...)
 	applyOpenCodeSessionHeader(c, account, targetURL, req.Header, payloads...)
+	account.reconcileHeaderOverrideReportedHeaders(req.Context(), req.Header)
 
 	return req, body, nil
 }
