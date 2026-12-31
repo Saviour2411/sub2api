@@ -1456,7 +1456,7 @@ func TestStreamRawChatCompletions_CoalescesFlushesWithinOneUpstreamRead(t *testi
 				result, err = svc.forwardAsRawChatCompletions(context.Background(), c, rawChatCompletionsTestAccount(), body, "")
 				wantFlushes = 2
 			} else {
-				result, err = svc.streamRawChatCompletions(c, response, rawChatCompletionsTestAccount(), "gpt-5.4", "gpt-5.4", "gpt-5.4", nil, nil, time.Now(), len(body))
+				result, err = svc.streamRawChatCompletions(c, response, rawChatCompletionsTestAccount(), "gpt-5.4", "gpt-5.4", "gpt-5.4", nil, nil, time.Now(), body)
 			}
 			require.NoError(t, err)
 			require.Equal(t, 3, result.Usage.OutputTokens)
