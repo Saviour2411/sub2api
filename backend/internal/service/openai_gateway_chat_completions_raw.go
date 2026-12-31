@@ -48,7 +48,7 @@ var openaiCCRawAllowedHeaders = map[string]bool{
 //
 //   - 不调用 apicompat.ChatCompletionsToResponses，body 仅做模型 ID 改写
 //   - 上游 URL 拼到 /v1/chat/completions 而非 /v1/responses
-//   - 流式响应 SSE 直接透传给客户端（上游 chunk 已是 CC 格式）
+//   - 流式响应保留 CC 格式，Kimi 显式请求统计时兼容合并的结束帧
 //   - 非流式响应 JSON 直接透传，仅按需提取 usage
 //   - 不应用 codex OAuth transform（APIKey 路径无 OAuth）
 //   - 不注入 prompt_cache_key（OAuth 专属机制）
@@ -301,7 +301,7 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 	var forwardErr error
 	if clientStream {
 		firstTokenAttempt.wrapResponse(resp, c, firstTokenProtocolSSE)
-		result, forwardErr = s.streamRawChatCompletions(c, resp, account, originalModel, billingModel, upstreamModel, reasoningEffort, serviceTier, startTime, len(body))
+		result, forwardErr = s.streamRawChatCompletions(c, resp, account, originalModel, billingModel, upstreamModel, reasoningEffort, serviceTier, startTime, body)
 		forwardErr = firstTokenAttempt.finish(forwardErr)
 	} else {
 		result, forwardErr = s.bufferRawChatCompletions(c, resp, account, originalModel, billingModel, upstreamModel, reasoningEffort, serviceTier, startTime)
@@ -328,9 +328,7 @@ func (s *OpenAIGatewayService) rawChatCompletionsURL(account *Account) (string, 
 // streamRawChatCompletions 透传上游 CC SSE 流到客户端，并提取 usage（包括
 // 末尾 [DONE] 之前的 chunk 中的 usage 字段，按 OpenAI CC 协议）。
 //
-// usage 字段仅在客户端请求 stream_options.include_usage=true 时出现于上游响应中。
-// 网关会对上游强制打开 include_usage 以保证计费完整，并原样向下游透传 usage，
-// 让级联代理或下游计费系统也能拿到完整用量。
+// 网关对上游强制打开 include_usage 以保证计费完整。Kimi 是否需要拆帧取自客户端原始请求。
 func (s *OpenAIGatewayService) streamRawChatCompletions(
 	c *gin.Context,
 	resp *http.Response,
@@ -341,7 +339,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	reasoningEffort *string,
 	serviceTier *string,
 	startTime time.Time,
-	requestBodyLen int,
+	requestBody []byte,
 ) (*OpenAIForwardResult, error) {
 	observer := upstreamResponseModelObserverFromContext(c)
 	if observer == nil {
@@ -371,7 +369,9 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	}
 	scanner := s.newUpstreamSSEScanner(upstreamBody)
 	pendingLines := make([]string, 0, 8)
-	refusalDetector := newOpenAIChatSilentRefusalDetector(requestBodyLen)
+	refusalDetector := newOpenAIChatSilentRefusalDetector(len(requestBody))
+	kimi := isKimiRawChat(c, account)
+	splitUsage := kimi && gjson.GetBytes(requestBody, "stream_options.include_usage").Type == gjson.True
 	var terminal openAIRawStreamTerminalState
 
 	writeLine := func(line string) {
@@ -406,17 +406,44 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		}
 	}
 
+	// 仅暂存最新的合并用量，正文照常发送。上游另发独立统计时以它为准。
+	var pendingUsage string
+	var lastLineBlank bool
+	flushUsage := func() {
+		if pendingUsage == "" {
+			return
+		}
+		if !lastLineBlank {
+			writeLine("")
+		}
+		writeLine(pendingUsage)
+		writeLine("")
+		pendingUsage = ""
+		flushPending = true
+	}
+
 	handleLine := func(line string) {
+		var hasKimiUsage bool
 		refusalDetector.ObserveSSELine(line)
 		if payload, ok := extractOpenAISSEDataLine(line); ok {
 			trimmedPayload := strings.TrimSpace(payload)
 			terminal.ObserveDataLine(trimmedPayload)
-			if trimmedPayload != "[DONE]" {
+			if trimmedPayload == "[DONE]" {
+				flushUsage()
+			} else {
 				observer.ObserveOpenAI([]byte(payload), strings.TrimSpace(gjson.Get(payload, "type").String()))
 				MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, []byte(payload), requestID)
 				usageOnlyChunk := isOpenAIChatUsageOnlyStreamChunk(payload)
 				if u := extractCCStreamUsage(payload); u != nil {
 					usage = *u
+					if kimi {
+						applyKimiChatCacheCreation(&usage, gjson.Get(payload, "usage.prompt_tokens_details"))
+						if usageOnlyChunk {
+							pendingUsage = ""
+						} else {
+							hasKimiUsage = splitUsage
+						}
+					}
 				}
 				if firstTokenMs == nil && !usageOnlyChunk {
 					elapsed := int(time.Since(startTime).Milliseconds())
@@ -428,6 +455,10 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		line = stripEmptyChatToolCallIdentityFromSSELine(line)
 
 		line = s.replaceModelInSSELine(line, upstreamModel, originalModel)
+		if hasKimiUsage {
+			line, pendingUsage = splitKimiChatUsage(line)
+		}
+		lastLineBlank = line == ""
 		writeLine(line)
 		// 不逐行 flush：scanner 下次向上游读取前统一 flush（见 flushBeforeUpstreamRead）。
 		flushPending = true
@@ -457,6 +488,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 			}
 		}
 	}
+	flushUsage()
 	flushToClient()
 
 	if errors.Is(scanErr, errAnthropicNativeStreamIdle) {
@@ -586,8 +618,7 @@ func isOpenAIChatUsageOnlyStreamChunk(payload string) bool {
 }
 
 // extractCCStreamUsage 从单个 CC 流式 chunk 的 payload 中提取 usage 字段。
-// CC 协议中 usage 仅出现在末尾 chunk（且仅当 include_usage 生效时），
-// 但上游可能在多个 chunk 中重复——总是用最新值。
+// 部分上游在多个 chunk 中重复上报，按最新值结算。
 func extractCCStreamUsage(payload string) *OpenAIUsage {
 	usageResult := gjson.Get(payload, "usage")
 	if !usageResult.Exists() || !usageResult.IsObject() {
@@ -631,6 +662,9 @@ func (s *OpenAIGatewayService) bufferRawChatCompletions(
 	var usage OpenAIUsage
 	if parsedUsage, ok := extractOpenAIUsageFromJSONBytes(respBody); ok {
 		usage = parsedUsage
+		if isKimiRawChat(c, account) {
+			applyKimiChatCacheCreation(&usage, gjson.GetBytes(respBody, "usage.prompt_tokens_details"))
+		}
 	}
 	responseModel := gjson.GetBytes(respBody, "model").String()
 	if requiresBillableGrokChatUsage(account, billingModel, upstreamModel, responseModel) && !hasBillableGrokChatUsage(usage) {
